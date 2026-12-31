@@ -122,7 +122,7 @@ fn Eval.pipe_step(mut e: Eval, op: str, target: Val, a: Args, line: u64) -> Val 
     if target is .List(_) && bare && op is "add" | "union" { return .Mesh(id) }
     a.check(pipe_rule(op))?
     let op_id = if op is "move" | "translate" | "align_z0" | "mat" | "material" { 0 } else { e.scene.next_op() }
-    let made = if op is "add" | "union" | "cut" | "sub" | "diff" | "intersect" { e.apply_boolean(op, id, a, op_id)? } else { e.change(op, id, a)? }
+    let made = if op is "add" | "union" | "cut" | "sub" | "diff" | "intersect" { e.apply_boolean(op, id, a, op_id)? } else { e.change(op, id, a, op_id)? }
     .Mesh(e.scene.meshes.put(move made))
 }
 
@@ -139,7 +139,7 @@ fn Eval.one_mesh(mut e: Eval, v: Val, ctx: str) -> u32 needs { Libm } fails { Fa
 }
 
 /// Apply an operation to a mesh that nobody else sees.
-fn Eval.change(mut e: Eval, op: str, id: u32, a: Args) -> Mesh needs { Libm } fails { Fault } {
+fn Eval.change(mut e: Eval, op: str, id: u32, a: Args, op_id: u32) -> Mesh needs { Libm } fails { Fault } {
     let ctx = a.ctx
     match op {
         "move" | "translate" => {
@@ -245,9 +245,9 @@ fn Eval.change(mut e: Eval, op: str, id: u32, a: Args) -> Mesh needs { Libm } fa
             let joins = a.flag_or(1, ["union"], true)?
             let axis = axis_index(v.as_text(ctx)?, "mirror", ctx)?
             let m = e.scene.meshes.take(id)
-            if joins { fail not_ported("$ctx: joining the halves") }
-            m.scale(v3(if axis == 0 { -1.0 } else { 1.0 }, if axis == 1 { -1.0 } else { 1.0 }, if axis == 2 { -1.0 } else { 1.0 }))
-            m
+            let half = m.clone()
+            half.scale(v3(if axis == 0 { -1.0 } else { 1.0 }, if axis == 1 { -1.0 } else { 1.0 }, if axis == 2 { -1.0 } else { 1.0 }))
+            if joins { m.join(half, .Union, "mirror", op_id) catch { Fault { msg, strict } => fail Fault { msg: "$ctx: $msg", strict } } } else { half }
         }
         "array" | "pattern_linear" => {
             let count = a.copies("array")?
@@ -256,7 +256,7 @@ fn Eval.change(mut e: Eval, op: str, id: u32, a: Args) -> Mesh needs { Libm } fa
             let joins = a.flag_or(2, ["union"], true)?
             if count == 0 || count > MAX_COPIES { fail bad_count("array", count, "inst(proto, at=[...])", ctx) }
             let m = e.scene.meshes.take(id)
-            let out = Copies.of(m, joins, "array", ctx)
+            let out = Copies.of(m, joins, "array", ctx, op_id)
             for i in 1..count {
                 let copy = m.clone()
                 copy.translate(step.mul(i.to_f64()))
@@ -277,7 +277,7 @@ fn Eval.change(mut e: Eval, op: str, id: u32, a: Args) -> Mesh needs { Libm } fa
             if count > MAX_COPIES { fail bad_count("radial array", count, "inst(proto, at=[...], rot=[...])", ctx) }
             let m = e.scene.meshes.take(id)
             if r.abs() > 1e-12 { m.translate(if axis == "x" { v3(0.0, r, 0.0) } else { v3(r, 0.0, 0.0) }) }
-            let out = Copies.of(m, joins, "radial array", ctx)
+            let out = Copies.of(m, joins, "radial array", ctx, op_id)
             for i in 1..count {
                 let copy = m.clone()
                 let angle = 360.0 * i.to_f64() / count.to_f64()
@@ -338,20 +338,34 @@ struct Copies {
     mesh: Mesh
     boxes: Vec<Bounds>
     joins: bool
+    /// How many copies touched others and were joined with them.
+    joined: u64
     what: str
     ctx: str
+    op_id: u32
 }
 
-fn Copies.of(first: Mesh, joins: bool, what: str, ctx: str) -> Copies {
-    Copies { mesh: first.clone(), boxes: [first.bounds()], joins, what: what.clone(), ctx: ctx.clone() }
+const MAX_JOINED: u64 = 64
+
+fn Copies.of(first: Mesh, joins: bool, what: str, ctx: str, op_id: u32) -> Copies {
+    Copies { mesh: first.clone(), boxes: [first.bounds()], joins, joined: 0, what: what.clone(), ctx: ctx.clone(), op_id }
 }
 
-fn Copies.add(mut c: Copies, copy: Mesh) fails { Fault } {
+fn Copies.add(mut c: Copies, copy: Mesh) needs { Libm } fails { Fault } {
     let b = copy.bounds()
-    if c.joins && c.boxes.any({ x => x.overlaps(b, 1e-5) }) { fail not_ported("${c.ctx}: joining copies that touch") }
-    c.mesh.append(copy)
+    let verb = ""
+    if c.joins && c.boxes.any({ x => x.overlaps(b, 1e-5) }) {
+        verb = " union"
+        c.joined += 1
+        if c.joined > MAX_JOINED {
+            fail fault("${c.ctx}: overlapping ${c.what} CSG unions exceed limit ($MAX_JOINED); ${if c.what == "array" { "separate instances" } else { "increase r" }} or reduce count")
+        }
+        c.mesh = c.mesh.join(copy, .Union, "", c.op_id) catch { Fault { msg, strict } => fail Fault { msg: "${c.ctx}: $msg", strict } }
+    } else {
+        c.mesh.append(copy)
+    }
     if c.mesh.faces.len() > MAX_FACES {
-        fail fault("${c.ctx}: ${c.what} exceeded face limit (${c.mesh.faces.len()} > $MAX_FACES); reduce count or simplify input")
+        fail fault("${c.ctx}: ${c.what}$verb exceeded face limit (${c.mesh.faces.len()} > $MAX_FACES); reduce count or simplify input")
     }
     c.boxes.push(b)
 }

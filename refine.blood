@@ -1,0 +1,200 @@
+namespace sculta
+
+/// The outer wall of one cylinder of a mesh.
+struct Wall {
+    surf: u32
+    origin: V3
+    axis: V3
+    radius: f64
+    faces: u64
+    /// Where it starts and ends along the axis.
+    lo: f64
+    hi: f64
+    /// The longest edge around the axis.
+    chord: f64
+}
+
+fn Mesh.outer_walls(m: Mesh) -> Vec<Wall> {
+    let out: Vec<Wall> = []
+    let slot = Vec.filled(m.surfaces.len(), NONE)
+    for i in 0..m.surfaces.len() {
+        let s = m.surfaces[i]
+        if s.kind != SurfaceKind.Cylinder || !s.radius.is_finite() || s.radius <= 1e-6 || !(s.axis.len_sq() >= 0.5) { continue }
+        slot[i] = out.len().to_u32()
+        out.push(Wall { surf: i.to_u32(), origin: s.origin, axis: s.axis.normalized(), radius: s.radius, faces: 0, lo: INF, hi: NEG_INF, chord: 0.0 })
+    }
+    if out.is_empty() { return out }
+    for f in 0..m.faces.len() {
+        let face = m.faces[f]
+        if face.surf == NO_SURFACE || !face.same_sense || slot[face.surf.to_u64()] == NONE { continue }
+        out[slot[face.surf.to_u64()].to_u64()].add_face(m, f)
+    }
+    out
+}
+
+fn Wall.add_face(mut w: Wall, m: Mesh, f: u64) {
+    w.faces += 1
+    let c = m.corners(f)
+    let p = m.at(c[c.len() - 1])
+    let s = p.sub(w.origin).dot(w.axis)
+    for v in c {
+        let q = m.at(v)
+        let t = q.sub(w.origin).dot(w.axis)
+        w.lo = w.lo.min(t)
+        w.hi = w.hi.max(t)
+        if (t - s).abs() <= 1e-4 * w.radius { w.chord = w.chord.max(q.sub(p).length()) }
+        p = q
+        s = t
+    }
+}
+
+/// Into how many pieces to divide every edge around the wall, so that a shallow cut cannot fall
+/// between its flats and the true radius. 1 when it is fine as it is.
+fn Wall.pieces_for(w: Wall, tool: Mesh, box: Bounds) -> u64 needs { Libm } {
+    let r = w.radius
+    let half = 0.5 * w.chord
+    if w.faces < 6 || !(w.hi - w.lo).is_finite() || !(w.hi > w.lo + 1e-9) || half <= 1e-9 || half >= r { return 1 }
+    let sagitta = r - (r * r - half * half).sqrt()
+    let p = w.origin.add(w.axis.mul(w.lo))
+    let q = w.origin.add(w.axis.mul(w.hi))
+    let around = Bounds { min: p, max: p }
+    around.include(q)
+    let grow = v3(r, r, r)
+    around = Bounds { min: around.min.sub(grow), max: around.max.add(grow) }
+    if sagitta <= 1e-9 * r || !box.overlaps(around, 1e-6) { return 1 }
+    let d = tool.distance_to(p, q)
+    let depth = r - d
+    // Only a cut about as deep as the flats depends on how the polygon is turned.
+    if !d.is_finite() || d >= r - 1e-7 * r || sagitta < 0.75 * depth { return 1 }
+    let now = 2.0 * Libm.asin(half / r)
+    let wanted = 2.0 * Libm.acos(((d + 0.5 * depth) / r).max(0.0).min(1.0 - 1e-9))
+    if wanted > 1e-6 { std.num.clamp((now / wanted).ceil().to_u64(), 2, 16) } else { 1 }
+}
+
+/// The distance of a mesh from the segment `p q`, measured from a number of points.
+fn Mesh.distance_to(m: Mesh, p: V3, q: V3) -> f64 {
+    let pq = q.sub(p)
+    let sq = pq.len_sq()
+    let best = INF
+    let tris: Vec<Tri> = []
+    for f in 0..m.faces.len() { m.triangulate(f, mut tris) }
+    for t in tris {
+        let a = m.at(t.a)
+        let b = m.at(t.b)
+        let c = m.at(t.c)
+        let ab = b.sub(a)
+        let ac = c.sub(a)
+        let den = ab.dot(ab) * ac.dot(ac) - ab.dot(ac) * ab.dot(ac)
+        if !den.is_finite() || den.abs() <= 1e-300 { continue }
+        for k in 0..=16 {
+            let s = p.add(pq.mul(k.to_f64() / 16.0))
+            best = best.min(closest_on(s, a, b, c).sub(s).len_sq())
+        }
+        if sq <= 1e-24 { continue }
+        for v in [a, b, c] {
+            let s = p.add(pq.mul((v.sub(p).dot(pq) / sq).max(0.0).min(1.0)))
+            best = best.min(closest_on(s, a, b, c).sub(s).len_sq())
+        }
+    }
+    best.sqrt()
+}
+
+/// A copy with finer cylinder walls where a shallow cut by `tool` needs them.
+fn Mesh.refined_for(m: Mesh, tool: Mesh) -> Option<Mesh> needs { Libm } {
+    if m.faces.is_empty() || tool.faces.is_empty() { return .None }
+    let walls = m.outer_walls()
+    if walls.is_empty() { return .None }
+    let box = tool.bounds()
+    let out: Option<Mesh> = .None
+    for w in walls {
+        let n = w.pieces_for(tool, box)
+        if n < 2 { continue }
+        let next = if out is .Some(x) { x.with_finer_wall(w, n) } else { m.with_finer_wall(w, n) }
+        if next is .None { return .None }
+        out = move next
+    }
+    if out is .Some(x) {
+        let s = x.stats()
+        if !s.watertight || s.has_no_volume() { return .None }
+    }
+    out
+}
+
+/// Divide the edges around one wall into `n` pieces with the new points on the true radius.
+fn Mesh.with_finer_wall(m: Mesh, w: Wall, n: u64) -> Option<Mesh> needs { Libm } {
+    let out = m.clone()
+    out.loops.clear()
+    out.faces.clear()
+    out.is_clear = false
+    // The first of the new points on each divided edge, which follow from the lower vertex on.
+    let cuts: Map<(u32, u32), u32> = Map.new()
+    for f in 0..m.faces.len() {
+        if m.faces[f].surf != w.surf || !m.faces[f].same_sense { continue }
+        let c = m.corners(f)
+        for i in 0..c.len() {
+            let edge = edge_of(c[i], c[(i + 1) % c.len()])
+            let s = m.at(edge.0).sub(w.origin).dot(w.axis)
+            let t = m.at(edge.1).sub(w.origin).dot(w.axis)
+            let s0 = m.at(c[i]).sub(w.origin).dot(w.axis)
+            let t0 = m.at(c[(i + 1) % c.len()]).sub(w.origin).dot(w.axis)
+            if !((t0 - s0).abs() <= 1e-4 * w.radius) || cuts.contains(edge) { continue }
+            cuts.insert(edge, out.verts.len().to_u32())
+            let center = w.origin.add(w.axis.mul(0.5 * (s + t)))
+            let r0 = m.at(edge.0).sub(center).normalized()
+            let r1 = m.at(edge.1).sub(center).normalized()
+            let angle = Libm.acos(r0.dot(r1).max(-1.0).min(1.0))
+            for k in 1..n {
+                let x = k.to_f64() / n.to_f64()
+                let dir = if angle.abs() > 1e-8 {
+                    r0.mul(Libm.sin((1.0 - x) * angle)).add(r1.mul(Libm.sin(x * angle))).mul(1.0 / Libm.sin(angle))
+                } else {
+                    r0.lerp(r1, x).normalized()
+                }
+                out.verts.push(center.add(dir.normalized().mul(w.radius)))
+            }
+        }
+    }
+    if cuts.len() == 0 { return .None }
+    for f in 0..m.faces.len() {
+        let c = m.corners(f)
+        let face = m.faces[f]
+        if face.surf == w.surf && face.same_sense && c.len() == 4 {
+            let first: u64 = if cuts.contains(edge_of(c[0], c[1])) && cuts.contains(edge_of(c[2], c[3])) {
+                0
+            } else if cuts.contains(edge_of(c[1], c[2])) && cuts.contains(edge_of(c[3], c[0])) {
+                1
+            } else {
+                4
+            }
+            if first < 4 {
+                let low = chain(cuts, c[first], c[first + 1], n)
+                let high = chain(cuts, c[(first + 3) % 4], c[(first + 2) % 4], n)
+                for k in 0..n {
+                    for v in [low[k], low[k + 1], high[k + 1], high[k]] { out.loops.push(v) }
+                    out.faces.push(Face { end: out.loops.len().to_u32(), ..face })
+                }
+                continue
+            }
+        }
+        for i in 0..c.len() {
+            let v = c[(i + 1) % c.len()]
+            if cuts.contains(edge_of(c[i], v)) {
+                let all = chain(cuts, c[i], v, n)
+                for k in 0..n { out.loops.push(all[k]) }
+            } else {
+                out.loops.push(c[i])
+            }
+        }
+        out.faces.push(Face { end: out.loops.len().to_u32(), ..face })
+    }
+    .Some(move out)
+}
+
+/// The vertices along a divided edge from `u` to `v`.
+fn chain(cuts: Map<(u32, u32), u32>, u: u32, v: u32, n: u64) -> Vec<u32> {
+    let first = cuts.lookup(edge_of(u, v)) ?? 0
+    let out: Vec<u32> = [u]
+    for k in 0..(n - 1).to_u32() { out.push(if u < v { first + k } else { first + (n - 2).to_u32() - k }) }
+    out.push(v)
+    out
+}

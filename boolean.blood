@@ -383,8 +383,9 @@ fn Frame.of(a: Mesh, b: Mesh, ba: Bounds, bb: Bounds) -> Frame {
 }
 
 /// The boolean of two meshes, without a check of the result. `exact` is off to split everything
-/// along planes.
-fn Mesh.boolean(a: Mesh, b: Mesh, op: BoolOp, tag: str, id: u32, exact: bool) -> Made needs { Libm } {
+/// along planes. `name` ends up in the tags of faces of `b`.
+fn Mesh.boolean(a: Mesh, b: Mesh, op: BoolOp, name: str, id: u32, exact: bool) -> Made needs { Libm } {
+    let tag = if name.is_empty() { "" } else { "bool:$name" }
     let job = Job { op, id }
     for f in a.faces { job.id = std.num.max(job.id, f.op + 1) }
     let ba = a.bounds()

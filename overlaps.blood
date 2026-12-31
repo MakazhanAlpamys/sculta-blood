@@ -1,0 +1,542 @@
+namespace sculta
+
+/// The answer of a check that can run out of its work budget.
+@derive(Copy, Eq)
+enum Check {
+    Clear
+    Overlap
+    Unknown
+}
+
+/// Work units, which are pairs of nearby triangles, that a pass may spend.
+const PROBE_BUDGET: u64 = 6000000
+const FULL_BUDGET: u64 = 40000000
+
+/// Two triangles whose boxes are this far apart may still be compared, in a space where the mesh
+/// has size 1.
+const NEAR: f64 = 1e-6
+
+/// Moves a mesh to where its size is 1, and turns it if `axes` are given.
+struct Unit1 {
+    shift: V3
+    inv: f64
+    axes: Option<[V3; 3]>
+}
+
+/// `None` for a mesh without a size.
+fn Unit1.of(b: Bounds, axes: Option<[V3; 3]>) -> Option<Unit1> {
+    let s = b.size()
+    let extent = s.x.max(s.y).max(s.z)
+    if !(extent > 0.0 && extent.is_finite()) { return .None }
+    let c = b.center()
+    // Moving a mesh that is near the origin already would only round its coordinates.
+    .Some(Unit1 { shift: if c.reach() > 2.0 * extent { c } else { ZERO }, inv: 1.0 / extent, axes })
+}
+
+fn Unit1.place(u: Unit1, p: V3) -> V3 {
+    let q = p.sub(u.shift).mul(u.inv)
+    if u.axes is .Some(a) { v3(q.dot(a[0]), q.dot(a[1]), q.dot(a[2])) } else { q }
+}
+
+/// Like `Facet.of` for triangles of any size.
+fn Facet.of_any_size(a: V3, b: V3, c: V3) -> Option<Facet> {
+    let e1 = b.sub(a)
+    let e2 = c.sub(a)
+    let most = e1.reach().max(e2.reach())
+    if !most.is_finite() || most <= 0.0 { return .None }
+    let inv = 1.0 / most
+    let n = e1.mul(inv).cross(e2.mul(inv))
+    let l = n.length()
+    if !l.is_finite() || l < 1e-13 { return .None }
+    let unit = n.div(l)
+    let box = Bounds { min: a, max: a }
+    box.include(b)
+    box.include(c)
+    .Some(Facet { v: [a, b, c], n: unit, w: unit.dot(a), box })
+}
+
+/// Triangles of a mesh with their vertices.
+struct Tiles {
+    tris: Vec<Facet>
+    ids: Vec<Tri>
+    /// The shell of each triangle, when there are several.
+    shell: Vec<u32>
+    corners: Vec<Tri>
+}
+
+fn Tiles.new() -> Tiles { Tiles { tris: [], ids: [], shell: [], corners: [] } }
+
+fn Tiles.add_face(mut t: Tiles, m: Mesh, f: u64, u: Unit1) {
+    t.corners.clear()
+    m.triangulate(f, mut t.corners)
+    for c in t.corners {
+        if c.a == c.b || c.b == c.c || c.c == c.a { continue }
+        if Facet.of_any_size(u.place(m.at(c.a)), u.place(m.at(c.b)), u.place(m.at(c.c))) is .Some(x) {
+            t.tris.push(x)
+            t.ids.push(c)
+        }
+    }
+}
+
+fn Tiles.tree(t: Tiles) -> Bvh {
+    let boxes = Vec.with_capacity<Bounds>(t.tris.len())
+    let centers = Vec.with_capacity<V3>(t.tris.len())
+    for x in t.tris {
+        boxes.push(x.box)
+        let c = x.v[0].add(x.v[1]).add(x.v[2])
+        // Upstream sorts by rounded centers here, and the place that is reported depends on it.
+        centers.push(v3(c.x.to_f32().to_f64(), c.y.to_f32().to_f64(), c.z.to_f32().to_f64()))
+    }
+    Bvh.build(boxes, centers)
+}
+
+@inline
+fn Tri.shares_vertex(s: Tri, t: Tri) -> bool {
+    s.a == t.a || s.a == t.b || s.a == t.c || s.b == t.a || s.b == t.b || s.b == t.c || s.c == t.a || s.c == t.b || s.c == t.c
+}
+
+/// Two triangles of one mesh pass through each other. Neighbours do not count, even if they are
+/// not joined.
+fn is_crossing(s: Tri, a: Facet, t: Tri, b: Facet) -> bool {
+    if s.shares_vertex(t) || !a.box.overlaps(b.box, 2.0 * NEAR) || !a.passes_through(b, false) { return false }
+    for p in a.v {
+        for q in b.v {
+            if p.sub(q).len_sq() <= 1e-10 { return false }
+        }
+    }
+    true
+}
+
+/// Whether two triangles share an area or cross along a line, not just touch. `are_solids` tells
+/// that they belong to two separate solids, which may not share a wedge at an edge either.
+fn Facet.passes_through(a: Facet, b: Facet, are_solids: bool) -> bool {
+    let db = distances(b, a)
+    if is_apart(db[0], db[1], db[2]) { return false }
+    let da = distances(a, b)
+    if is_apart(da[0], da[1], da[2]) { return false }
+    let line = a.n.cross(b.n)
+    let line_sq = line.len_sq()
+    if line_sq < 1e-6 {
+        if !a.box.overlaps(b.box, 0.0) { return false }
+        for i in 0..3 {
+            if da[i].abs() > PLANE_EPS || db[i].abs() > PLANE_EPS { return false }
+        }
+        return common_area(a, b) > 1e-10
+    }
+    if !(da[0] + da[1] + da[2] + db[0] + db[1] + db[2]).is_finite() { return false }
+    let lo_a = da[0].min(da[1]).min(da[2])
+    let hi_a = da[0].max(da[1]).max(da[2])
+    let lo_b = db[0].min(db[1]).min(db[2])
+    let hi_b = db[0].max(db[1]).max(db[2])
+    if lo_a > 0.0 || hi_a < 0.0 || lo_b > 0.0 || hi_b < 0.0 { return false }
+    // One that lies outside the plane of the other one only touches it.
+    if (lo_a >= -SHARP && hi_a > SHARP) || (lo_b >= -SHARP && hi_b > SHARP) { return false }
+    let is_cut_a = hi_a > SHARP && lo_a < -SHARP
+    let is_cut_b = hi_b > SHARP && lo_b < -SHARP
+    if !is_cut_a && !is_cut_b {
+        let is_inner = hi_a <= SHARP && lo_a < -SHARP && hi_b <= SHARP && lo_b < -SHARP
+        if !are_solids || !is_inner { return false }
+    }
+    let pa = along(a, line)
+    let pb = along(b, line)
+    let least = PLANE_EPS * PLANE_EPS * line_sq
+    let lo = pb[0].min(pb[1]).min(pb[2])
+    let hi = pb[0].max(pb[1]).max(pb[2])
+    if !is_longer(pa[0].min(pa[1]).min(pa[2]).max(lo), pa[0].max(pa[1]).max(pa[2]).min(hi), least) { return false }
+    let .Some(s) = span_at(pa, da) else { return false }
+    if !is_longer(s.0.max(lo), s.1.min(hi), least) { return false }
+    let .Some(t) = span_at(pb, db) else { return false }
+    is_longer(s.0.max(t.0), s.1.min(t.1), least)
+}
+
+const SHARP: f64 = 1e-12
+
+@inline
+fn is_longer(lo: f64, hi: f64, least_sq: f64) -> bool { hi - lo > 0.0 && (hi - lo) * (hi - lo) > least_sq }
+
+/// Where a triangle with the projections `p` meets a plane at the distances `d` from its corners.
+fn span_at(p: [f64; 3], d: [f64; 3]) -> Option<(f64, f64)> {
+    let lo = INF
+    let hi = NEG_INF
+    for k in 0..3 {
+        let n = NEXT[k]
+        if d[k].abs() <= SHARP {
+            lo = lo.min(p[k])
+            hi = hi.max(p[k])
+        }
+        if (d[k] > SHARP && d[n] < -SHARP) || (d[k] < -SHARP && d[n] > SHARP) {
+            let t = p[k] + (p[n] - p[k]) * (d[k] / (d[k] - d[n]))
+            lo = lo.min(t)
+            hi = hi.max(t)
+        }
+    }
+    if lo <= hi { .Some((lo, hi)) } else { .None }
+}
+
+/// The area that two triangles in one plane share, seen along the main axis of the normal of `a`.
+fn common_area(a: Facet, b: Facet) -> f64 {
+    let x = a.n.x.abs()
+    let y = a.n.y.abs()
+    let z = a.n.z.abs()
+    let axis: u64 = if x >= y && x >= z { 0 } else if y >= z { 1 } else { 2 }
+    let p = flat_corners(a, axis)
+    let q = flat_corners(b, axis)
+    if is_parted(p, q) || is_parted(q, p) { return 0.0 }
+    let poly: Vec<P2> = [p[0], p[1], p[2]]
+    for i in 0..3 {
+        poly = clip_side(poly, q[i], q[NEXT[i]])
+        if poly.len() < 3 { return 0.0 }
+    }
+    let sum: f64 = 0.0
+    for i in 0..poly.len() {
+        let s = poly[i]
+        let t = poly[(i + 1) % poly.len()]
+        sum += s.x * t.y - t.x * s.y
+    }
+    0.5 * sum.abs()
+}
+
+/// The corners without coordinate `axis`, counter-clockwise.
+fn flat_corners(t: Facet, axis: u64) -> [P2; 3] {
+    let u = ((axis + 1) % 3).to_u8()
+    let v = ((axis + 2) % 3).to_u8()
+    let p = P2 { x: t.v[0].on(u), y: t.v[0].on(v) }
+    let q = P2 { x: t.v[1].on(u), y: t.v[1].on(v) }
+    let r = P2 { x: t.v[2].on(u), y: t.v[2].on(v) }
+    if (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x) < 0.0 { [p, r, q] } else { [p, q, r] }
+}
+
+/// How far `p` is to the left of the line from `a` to `b`.
+@inline
+fn left_of(a: P2, b: P2, p: P2) -> f64 { (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) }
+
+/// A side of `p` has all of `q` on its outer side.
+fn is_parted(p: [P2; 3], q: [P2; 3]) -> bool {
+    for i in 0..3 {
+        let a = p[i]
+        let b = p[NEXT[i]]
+        if left_of(a, b, q[0]) <= 0.0 && left_of(a, b, q[1]) <= 0.0 && left_of(a, b, q[2]) <= 0.0 { return true }
+    }
+    false
+}
+
+/// The part of a polygon to the left of the line from `a` to `b`.
+fn clip_side(poly: [P2], a: P2, b: P2) -> Vec<P2> {
+    let out = Vec.with_capacity<P2>(poly.len() + 1)
+    let prev = poly[poly.len() - 1]
+    let s = left_of(a, b, prev)
+    for p in poly {
+        let t = left_of(a, b, p)
+        if (s >= 0.0) != (t >= 0.0) && (s - t).abs() > 1e-18 {
+            let k = s / (s - t)
+            out.push(P2 { x: prev.x + (p.x - prev.x) * k, y: prev.y + (p.y - prev.y) * k })
+        }
+        if t >= 0.0 { out.push(p) }
+        prev = p
+        s = t
+    }
+    out
+}
+
+/// One pass of the search for triangles that pass through each other, and a point near the first
+/// such pair.
+fn Mesh.crossing_pass(m: Mesh, axes: Option<[V3; 3]>, budget: u64) -> (Check, V3) {
+    if m.faces.len() < 2 { return (.Clear, ZERO) }
+    let .Some(u) = Unit1.of(m.bounds(), axes) else { return (.Clear, ZERO) }
+    let t = Tiles.new()
+    for f in 0..m.faces.len() { t.add_face(m, f, u) }
+    let tree = t.tree()
+    let stack: Vec<u32> = []
+    let near: Vec<u32> = []
+    let work: u64 = 0
+    for i in 0..t.tris.len() {
+        tree.near(t.tris[i].box, NEAR, mut stack, mut near)
+        work += near.len() + 1
+        if work > budget { return (.Unknown, ZERO) }
+        for k in near {
+            let j = k.to_u64()
+            if j <= i || !is_crossing(t.ids[i], t.tris[i], t.ids[j], t.tris[j]) { continue }
+            let p = t.ids[i]
+            let q = t.ids[j]
+            let sum = m.at(p.a).add(m.at(p.b)).add(m.at(p.c)).add(m.at(q.a)).add(m.at(q.b)).add(m.at(q.c))
+            return (.Overlap, sum.mul(1.0 / 6.0))
+        }
+    }
+    (.Clear, ZERO)
+}
+
+/// Whether faces of a mesh pass through each other, and where.
+fn Mesh.find_crossing(m: Mesh, budget: u64) -> (Check, V3) {
+    if m.is_clear { return (.Clear, ZERO) }
+    let probe = std.num.min(budget, PROBE_BUDGET)
+    let first = m.crossing_pass(.None, if m.faces.len() >= 100000 { budget } else { probe })
+    if first.0 != .Unknown || budget <= PROBE_BUDGET { return first }
+    // Boxes along the axes are useless for long thin parts that lie across. Try others.
+    let main = m.main_axes()
+    let next = m.crossing_pass(.Some(main), probe)
+    if next.0 != .Unknown || m.faces.len() >= 100000 { return next }
+    for a in spare_axes() {
+        next = m.crossing_pass(.Some(a), probe)
+        if next.0 != .Unknown { return next }
+    }
+    m.crossing_pass(.Some(main), budget)
+}
+
+/// Axes along the direction that most long edges share.
+fn Mesh.main_axes(m: Mesh) -> [V3; 3] {
+    let col: [V3; 3] = [ZERO; 3]
+    let tris: Vec<Tri> = []
+    for f in 0..m.faces.len() { m.triangulate(f, mut tris) }
+    for t in tris {
+        let a = m.at(t.a)
+        let b = m.at(t.b)
+        let c = m.at(t.c)
+        let side = b.sub(a)
+        if c.sub(b).len_sq() > side.len_sq() { side = c.sub(b) }
+        if a.sub(c).len_sq() > side.len_sq() { side = a.sub(c) }
+        let l = side.length()
+        if !(l >= 1e-300 && l.is_finite()) { continue }
+        let unit = side.div(l)
+        col[0] = col[0].add(unit.mul(side.x))
+        col[1] = col[1].add(unit.mul(side.y))
+        col[2] = col[2].add(unit.mul(side.z))
+    }
+    let axis = v3(0.62, 0.55, 0.47).normalized()
+    for _ in 0..64 {
+        let next = col[0].mul(axis.x).add(col[1].mul(axis.y)).add(col[2].mul(axis.z))
+        let l = next.length()
+        if !(l >= 1e-300 && l.is_finite()) { break }
+        axis = next.div(l)
+    }
+    let second = axis.cross(if axis.x.abs() < 0.6 { X_AXIS } else { Y_AXIS }).normalized()
+    [axis, second, axis.cross(second)]
+}
+
+/// Axes for meshes without a main direction.
+fn spare_axes() -> [[V3; 3]; 4] {
+    let s: f64 = 0.7071067811865476
+    let phi = 0.5 * (1.0 + (5.0f64).sqrt())
+    let g0 = v3(1.0, phi, 1.0 / phi).normalized()
+    let g1 = g0.cross(v3(-phi, 1.0, 0.0)).normalized()
+    [
+        [v3(s, s, 0.0), v3(-s, s, 0.0), Z_AXIS]
+        [v3(s, 0.0, s), Y_AXIS, v3(-s, 0.0, s)]
+        [X_AXIS, v3(0.0, s, s), v3(0.0, -s, s)]
+        [g0, g1, g0.cross(g1).normalized()]
+    ]
+}
+
+/// Whether faces of a boolean's result pass through each other. Only faces that A did not have
+/// have to be looked at when A is known to be clear.
+fn Made.check(r: Made, a: Mesh) -> Check {
+    let m = r.mesh
+    if m.faces.len() < 2 { return .Unknown }
+    if !a.is_clear && !(a.faces.len() <= 1024 && a.crossing_pass(.None, PROBE_BUDGET).0 == .Clear) {
+        return if m.faces.len() > 1024 { .Unknown } else { m.crossing_pass(.None, PROBE_BUDGET).0 }
+    }
+    let old: Set<(u64, u64)> = Set.new()
+    if r.kept > 0 {
+        for f in r.rebuilt { let _ = old.insert(a.face_mark(f.to_u64())) }
+    } else {
+        for f in 0..a.faces.len() { let _ = old.insert(a.face_mark(f)) }
+    }
+    let .Some(u) = Unit1.of(m.bounds(), .None) else { return .Unknown }
+    let is_new = Vec.filled(m.faces.len(), false)
+    let t = Tiles.new()
+    for f in r.kept..m.faces.len() {
+        if old.contains(m.face_mark(f)) { continue }
+        is_new[f] = true
+        t.add_face(m, f, u)
+    }
+    if t.tris.is_empty() { return .Clear }
+    let tree = t.tree()
+    let stack: Vec<u32> = []
+    let near: Vec<u32> = []
+    let all: u64 = 0
+    for f in 0..m.faces.len() { all += m.corners(f).len() - std.num.min(m.corners(f).len(), 2) }
+    let budget = if all * (all + 1) <= FULL_BUDGET { std.u64.MAX } else { FULL_BUDGET }
+    let work: u64 = 0
+    for i in 0..t.tris.len() {
+        tree.near(t.tris[i].box, NEAR, mut stack, mut near)
+        work += near.len() + 1
+        if work > budget { return .Unknown }
+        for k in near {
+            let j = k.to_u64()
+            if j > i && is_crossing(t.ids[i], t.tris[i], t.ids[j], t.tris[j]) { return .Overlap }
+        }
+    }
+    let one = Tiles.new()
+    for f in 0..m.faces.len() {
+        if is_new[f] { continue }
+        let b = m.face_box(f)
+        if !tree.root.overlaps(Bounds { min: u.place(b.min), max: u.place(b.max) }, 2.0 * NEAR) { continue }
+        one.tris.clear()
+        one.ids.clear()
+        one.add_face(m, f, u)
+        for i in 0..one.tris.len() {
+            tree.near(one.tris[i].box, NEAR, mut stack, mut near)
+            if near.is_empty() { continue }
+            work += near.len() + 1
+            if work > budget { return .Unknown }
+            for k in near {
+                if is_crossing(one.ids[i], one.tris[i], t.ids[k.to_u64()], t.tris[k.to_u64()]) { return .Overlap }
+            }
+        }
+    }
+    .Clear
+}
+
+/// A mark that faces share only if they have the same corners in the same order, for triangles
+/// from whichever corner on.
+fn Mesh.face_mark(m: Mesh, f: u64) -> (u64, u64) {
+    let c = m.corners(f)
+    let start: u64 = 0
+    if c.len() == 3 {
+        for i in 1..3 {
+            if spot_of(m.at(c[i])).is_before(spot_of(m.at(c[start]))) { start = i }
+        }
+    }
+    let a: u64 = 0x6A09_E667_F3BC_C908 ^ c.len()
+    let b: u64 = 0xBB67_AE85_84CA_A73B
+    for i in 0..c.len() {
+        let s = spot_of(m.at(c[(start + i) % c.len()]))
+        for w in [s.x, s.y, s.z] {
+            a = (a.rotate_left(23) ^ w).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            b = (b ^ w.rotate_left(31)).wrapping_mul(0xC2B2_AE3D_27D4_EB4F).rotate_left(29)
+        }
+    }
+    (a, b)
+}
+
+fn Spot.is_before(p: Spot, q: Spot) -> bool { p.x < q.x || (p.x == q.x && (p.y < q.y || (p.y == q.y && p.z < q.z))) }
+
+/// A part of a mesh that is connected through edges.
+struct Island {
+    faces: Vec<u32>
+    /// Volume over area to the power of 1.5; negative for a hollow.
+    fullness: f64
+}
+
+fn Mesh.islands(m: Mesh) -> Vec<Island> {
+    let sets = m.connected()
+    let slot = Vec.filled(m.faces.len(), NONE)
+    let out: Vec<Island> = []
+    for f in 0..m.faces.len() {
+        let root = sets.find(f.to_u32()).to_u64()
+        if slot[root] == NONE {
+            slot[root] = out.len().to_u32()
+            out.push(Island { faces: [], fullness: 0.0 })
+        }
+        out[slot[root].to_u64()].faces.push(f.to_u32())
+    }
+    for i in mut out { i.fullness = m.fullness_of(i.faces) }
+    out
+}
+
+fn Mesh.fullness_of(m: Mesh, faces: [u32]) -> f64 {
+    let box = Bounds.empty()
+    let tris: Vec<Tri> = []
+    for f in faces {
+        for v in m.corners(f.to_u64()) { box.include(m.at(v)) }
+        m.triangulate(f.to_u64(), mut tris)
+    }
+    let s = box.size()
+    let extent = s.x.max(s.y).max(s.z)
+    if !extent.is_finite() || extent <= 0.0 { return 0.0 }
+    let inv = 1.0 / extent
+    let vol6: f64 = 0.0
+    let area2: f64 = 0.0
+    for t in tris {
+        let a = m.at(t.a).sub(box.min).mul(inv)
+        let b = m.at(t.b).sub(box.min).mul(inv)
+        let c = m.at(t.c).sub(box.min).mul(inv)
+        vol6 += a.dot(b.cross(c))
+        area2 += b.sub(a).cross(c.sub(a)).length()
+    }
+    let area = 0.5 * area2
+    if area > 0.0 && area.is_finite() && vol6.is_finite() { vol6 / 6.0 / (area * area.sqrt()) } else { 0.0 }
+}
+
+/// The faces of an island as an operand that can tell what is inside, in a space of size 1.
+fn Mesh.island_solid(m: Mesh, i: Island, u: Unit1) -> Operand {
+    let t = Tiles.new()
+    for f in i.faces { t.add_face(m, f.to_u64(), u) }
+    Operand.of(move t.tris, [])
+}
+
+/// Whether separate shells of a mesh cross, share an area, or lie inside each other as solids.
+fn Mesh.find_overlap(m: Mesh) -> Check needs { Libm } {
+    let islands = m.islands()
+    if islands.len() < 2 { return .Clear }
+    let main = m.main_axes()
+    let check = m.overlap_pass(islands, .None, PROBE_BUDGET)
+    if check == .Unknown { check = m.overlap_pass(islands, .Some(main), PROBE_BUDGET) }
+    for a in spare_axes() {
+        if check == .Unknown { check = m.overlap_pass(islands, .Some(a), PROBE_BUDGET) }
+    }
+    if check == .Unknown { check = m.overlap_pass(islands, .Some(main), FULL_BUDGET) }
+    if check != .Clear { return check }
+    // No surfaces meet, so one point of a shell tells whether it is inside another one.
+    let .Some(u) = Unit1.of(m.bounds(), .None) else { return .Clear }
+    let solids: Vec<Operand> = []
+    for i in islands {
+        if i.fullness > 1e-12 { solids.push(m.island_solid(i, u)) }
+    }
+    let stack: Vec<u32> = []
+    for i in 0..solids.len() {
+        if solids[i].tris.is_empty() { continue }
+        let p = solids[i].tris[0].center()
+        for j in 0..solids.len() {
+            if j != i && solids[j].contains(p, mut stack) == .Some(true) { return .Overlap }
+        }
+    }
+    .Clear
+}
+
+fn Mesh.overlap_pass(m: Mesh, islands: [Island], axes: Option<[V3; 3]>, budget: u64) -> Check {
+    let .Some(u) = Unit1.of(m.bounds(), axes) else { return .Clear }
+    let t = Tiles.new()
+    for i in 0..islands.len() {
+        for f in islands[i].faces { t.add_face(m, f.to_u64(), u) }
+        for _ in t.shell.len()..t.tris.len() { t.shell.push(i.to_u32()) }
+    }
+    let tree = t.tree()
+    let stack: Vec<u32> = []
+    let near: Vec<u32> = []
+    let work: u64 = 0
+    for i in 0..t.tris.len() {
+        tree.near(t.tris[i].box, NEAR, mut stack, mut near)
+        for k in near {
+            let j = k.to_u64()
+            if j <= i || t.shell[i] == t.shell[j] { continue }
+            // A hollow may touch the wall around it.
+            let are_solids = islands[t.shell[i].to_u64()].fullness > 0.0 && islands[t.shell[j].to_u64()].fullness > 0.0
+            if t.tris[i].passes_through(t.tris[j], are_solids) { return .Overlap }
+        }
+        work += near.len() + 1
+        if work > budget { return .Unknown }
+    }
+    .Clear
+}
+
+/// Whether some shell is turned inside out: a hollow that is not inside a solid.
+fn Mesh.has_loose_hollow(m: Mesh) -> bool needs { Libm } {
+    let islands = m.islands()
+    if islands.len() < 2 || !islands.any({ i => i.fullness < -1e-12 }) { return false }
+    let .Some(u) = Unit1.of(m.bounds(), .None) else { return false }
+    let solids: Vec<Operand> = []
+    for i in islands {
+        if i.fullness > 1e-12 { solids.push(m.island_solid(i, u)) }
+    }
+    let stack: Vec<u32> = []
+    for i in islands {
+        if i.fullness >= -1e-12 { continue }
+        let hollow = m.island_solid(i, u)
+        if hollow.tris.is_empty() { continue }
+        let p = hollow.tris[0].center()
+        let around: u64 = 0
+        for s in solids { around += if s.contains(p, mut stack) == .Some(true) { 1 } else { 0 } }
+        if around % 2 == 0 { return true }
+    }
+    false
+}

@@ -7,7 +7,8 @@
   python scripts/parity.py --record        # write reference results to corpus/expected/
 The reference is oracle/sculta.exe (v0.6.0). Elapsed times and free text are ignored.
 """
-import json, math, pathlib, re, subprocess, sys
+import json, math, os, pathlib, re, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ORACLE = ROOT / "oracle" / "sculta.exe"
@@ -40,32 +41,38 @@ def diff(want, got, path=""):
         return [] if math.isclose(want, got, rel_tol=TOL, abs_tol=TOL) else [f"{path}: {want} != {got}"]
     return [] if want == got else [f"{path}: {want} != {got}"]
 
+def compare(script, text=False):
+    """The differences between our binary and the reference on one script."""
+    want = run(ORACLE, script, text)
+    try:
+        return diff(want, run(OURS, script, text))
+    except subprocess.TimeoutExpired:
+        return ["timeout"]
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     text = "--text" in sys.argv
     record = "--record" in sys.argv
     base = pathlib.Path(args[0]).resolve() if args else ROOT / "corpus"
     scripts = sorted(base.rglob("*.sculta"))
+    if not scripts:
+        sys.exit(f"no scripts in {base}")
     if not record and not OURS.exists():
         sys.exit(f"{OURS.name} not found: run `blood build` first")
+    names = [s.relative_to(ROOT / "corpus").with_suffix("") for s in scripts]
     failed = 0
-    for s in scripts:
-        name = s.relative_to(ROOT / "corpus").with_suffix("")
-        want = run(ORACLE, s, text)
+    with ThreadPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
         if record:
-            out = ROOT / "corpus" / "expected" / f"{name}.json"
-            out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_text(json.dumps(want, indent=1, sort_keys=True), encoding="utf-8")
-            print(f"recorded {name} exit={want['exit']} parts={len(want['parts'])}")
-            continue
-        try:
-            problems = diff(want, run(OURS, s, text))
-        except subprocess.TimeoutExpired:
-            problems = ["timeout"]
-        failed += bool(problems)
-        print(("FAIL " if problems else "ok   ") + str(name) + ("  " + "; ".join(problems[:3]) if problems else ""))
-    if not record:
-        print(f"\n{len(scripts) - failed}/{len(scripts)} match")
+            for name, want in zip(names, pool.map(lambda s: run(ORACLE, s, text), scripts)):
+                out = ROOT / "corpus" / "expected" / f"{name}.json"
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_text(json.dumps(want, indent=1, sort_keys=True), encoding="utf-8")
+                print(f"recorded {name} exit={want['exit']} parts={len(want['parts'])}")
+            return
+        for name, problems in zip(names, pool.map(lambda s: compare(s, text), scripts)):
+            failed += bool(problems)
+            print(("FAIL " if problems else "ok   ") + str(name) + ("  " + "; ".join(problems[:3]) if problems else ""))
+    print(f"\n{len(scripts) - failed}/{len(scripts)} match")
     sys.exit(1 if failed else 0)
 
 if __name__ == "__main__":

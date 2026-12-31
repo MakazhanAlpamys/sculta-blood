@@ -4,12 +4,22 @@ pub fn Mesh.translate(mut m: Mesh, d: V3) {
     if d == ZERO { return }
     for v in mut m.verts { v = v.add(d) }
     for s in mut m.surfaces { s.origin = s.origin.add(d) }
+    m.doubt_far()
+}
+
+/// Rounding far from the origin can make faces meet that were apart.
+fn Mesh.doubt_far(mut m: Mesh) {
+    if !m.is_clear { return }
+    let b = m.bounds()
+    let s = b.size()
+    m.is_clear = b.min.reach().max(b.max.reach()) <= 1024.0 * s.x.max(s.y).max(s.z)
 }
 
 pub fn Mesh.rotate_deg(mut m: Mesh, rx: f64, ry: f64, rz: f64) needs { Libm } {
     let r = Mat3.euler_deg(rx, ry, rz)
     for v in mut m.verts { v = r.apply(v) }
     for s in mut m.surfaces { s = s.rotated(r) }
+    m.doubt_far()
 }
 
 /// Scale by `k`. A reflection reverses the corners so that faces keep pointing out.
@@ -26,6 +36,7 @@ pub fn Mesh.scale(mut m: Mesh, k: V3) needs { Libm } {
         if f.surf != NO_SURFACE && lost[f.surf.to_u64()] { f.surf = NO_SURFACE }
     }
     if k.x * k.y * k.z < 0.0 { m.reverse_corners() }
+    m.is_clear = m.is_clear && k.x > 0.0 && k.x == k.y && k.y == k.z
 }
 
 fn Mesh.reverse_corners(mut m: Mesh) {
@@ -220,6 +231,7 @@ fn Mesh.join_spans(mut m: Mesh, other: Mesh) {
 pub fn Mesh.append(mut m: Mesh, other: Mesh) {
     if !other.faces.is_empty() {
         m.placements = 1
+        m.is_clear = false
         m.join_spans(other)
     }
     let base = m.verts.len().to_u32()

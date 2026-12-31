@@ -175,7 +175,7 @@ pub fn Scene.last_part(s: Scene) -> Option<str> { s.state.order.get_cloned(s.sta
 fn drop_name(mut names: Vec<str>, name: str) { names.retain { n => n != name } }
 
 /// Check a mesh and store it as part `name`, the newest one.
-pub fn Scene.set_part(mut s: Scene, name: str, id: u32) fails { Fault } {
+pub fn Scene.set_part(mut s: Scene, name: str, id: u32) needs { Libm } fails { Fault } {
     let faces = s.meshes.at(id).faces.len()
     if faces > MAX_FACES {
         fail fault("operation failed: part '$name' has $faces faces, exceeding safety budget ($MAX_FACES). Lower segs/subsurf levels, decimate(), or split into separate parts / inst()")
@@ -188,7 +188,10 @@ pub fn Scene.set_part(mut s: Scene, name: str, id: u32) fails { Fault } {
         stats = m.stats()
         place = s.meshes.put(move m)
     }
-    if s.strict { check_solid_part(name, s.meshes.at(place), stats)? }
+    if s.strict {
+        if flaw_of(s.meshes.at(place), stats) is .Some(why) { fail Fault { msg: broken_promise(name, why), strict: true } }
+        s.meshes.items[place.to_u64()].is_clear = true
+    }
     s.meshes.named[place.to_u64()] = true
     let _ = s.state.scalars.shift_remove(name)
     drop_name(mut s.state.consumed, name)
@@ -202,17 +205,41 @@ pub fn Scene.set_part(mut s: Scene, name: str, id: u32) fails { Fault } {
     }
 }
 
-/// The promises strict mode makes about every part.
-fn check_solid_part(name: str, m: Mesh, s: Stats) fails { Fault } {
-    let why = ""
+/// What keeps a mesh from being the sound solid that strict mode promises every part to be.
+fn flaw_of(m: Mesh, s: Stats) -> Option<str> needs { Libm } {
     if m.faces.is_empty() {
-        why = "empty result: no geometry is left (for cut/intersect the tool contains the part, the operands do not overlap, or what remains is thinner than the boolean tolerance)"
-    } else if !s.watertight {
-        why = "non-manifold result (WT=${s.watertight}, CW=${s.consistent_winding}, NM=${s.non_manifold_edges}, NMV=${s.non_manifold_verts}, B=${s.boundary_edges}, NaN=${s.nan_verts})"
-    } else if s.has_no_volume() {
-        why = "zero or negligible volume result (vol=${sci(s.signed_volume, 3)}, vol/area^1.5=${sci(s.compactness(), 1)}, minimum ${sci(MIN_COMPACTNESS, 0)})"
+        return .Some("empty result: no geometry is left (for cut/intersect the tool contains the part, the operands do not overlap, or what remains is thinner than the boolean tolerance)")
     }
-    if !why.is_empty() { fail Fault { msg: broken_promise(name, why), strict: true } }
+    if !s.watertight {
+        let has_bad_edges = s.boundary_edges > 0 || s.non_manifold_edges > 0 || !s.consistent_winding
+        let more = ""
+        if has_bad_edges && m.describe_flaws() is .Some(text) { more = "; $text" }
+        return .Some("non-manifold result (WT=${s.watertight}, CW=${s.consistent_winding}, NM=${s.non_manifold_edges}, NMV=${s.non_manifold_verts}, B=${s.boundary_edges}, NaN=${s.nan_verts})$more")
+    }
+    if s.has_no_volume() {
+        return .Some("zero or negligible volume result (vol=${sci(s.signed_volume, 3)}, vol/area^1.5=${sci(s.compactness(), 1)}, minimum ${sci(MIN_COMPACTNESS, 0)})")
+    }
+    if s.components > 1 {
+        if m.has_loose_hollow() {
+            return .Some("inverted (inside-out) outer shell in multi-shell result (${s.components} components); split shells or ensure outward winding")
+        }
+        let check = m.find_overlap()
+        if check == .Overlap {
+            return .Some("overlapping/self-intersecting multi-shell result (${s.components} components overlap). Split the shells into separate parts or use union=true with mirror, array or radial.")
+        }
+        if check == .Unknown {
+            return .Some("shell overlap check on result ran out of its work budget (${s.components} shells). Union them, split the part, or use non-strict mode")
+        }
+    }
+    let (check, p) = m.find_crossing(FULL_BUDGET)
+    match check {
+        .Clear => .None
+        .Unknown => .Some("self-intersection check on result exceeded its work budget")
+        .Overlap => {
+            let near = if p.is_finite() { " near (${fixed(p.x, 3)}, ${fixed(p.y, 3)}, ${fixed(p.z, 3)}); reduce bevel/shell/solidify thickness or widen overlap/clearance" } else { "" }
+            .Some("self-intersecting surface on result (faces of one shell pass through each other)$near")
+        }
+    }
 }
 
 pub fn broken_promise(part: str, why: str) -> str { "invariant violation on '$part': $why (auto-rolled back)" }

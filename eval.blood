@@ -232,11 +232,11 @@ fn Eval.refuse_discarded(e: Eval, start: u64, line: u64) fails { Fault } {
 }
 
 /// Store a mesh as a part, with the group and the helpers of its statement.
-fn Eval.store(mut e: Eval, name: str, id: u32, line: u64) fails { Fault } {
+fn Eval.store(mut e: Eval, name: str, id: u32, line: u64) needs { Libm } fails { Fault } {
     e.store_part(name, id) catch { Fault { msg, strict } => fail Fault { msg: "line $line: $msg", strict } }
 }
 
-fn Eval.store_part(mut e: Eval, name: str, id: u32) fails { Fault } {
+fn Eval.store_part(mut e: Eval, name: str, id: u32) needs { Libm } fails { Fault } {
     e.scene.set_part(name, id)?
     if e.group is .Some(g) {
         let path = g.0.clone()

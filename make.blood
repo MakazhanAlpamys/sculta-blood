@@ -167,6 +167,7 @@ fn Eval.primitive(mut e: Eval, name: str, a: Args, line: u64) -> Mesh needs { Li
             fail fault("$ctx: unknown function '$name'${unknown_name_hint(name, known)}")
         }
     }
+    m.is_clear = name is "box" | "cyl" | "cylinder" | "prism" | "cone" | "frustum" | "ellipsoid" | "capsule" || (name is "sphere" | "icosphere" | "torus" && m.faces.len() >= 64)
     if a.key(["rot", "rotate"]) is .Some(v) {
         let r = v.as_point(ctx)?
         m.rotate_deg(r.x, r.y, r.z)
@@ -202,7 +203,7 @@ fn Eval.placed(mut e: Eval, move m: Mesh, at: [V3], a: Args, op: u32) -> Mesh ne
         if out.faces.is_empty() {
             out = move copy
         } else if boxes.any({ x => x.overlaps(b, 1e-5) }) {
-            fail not_ported("$ctx: joining copies that touch")
+            out = out.join(copy, .Union, "", op) catch { Fault { msg, strict } => fail Fault { msg: "$ctx: $msg", strict } }
         } else {
             out.append(copy)
         }

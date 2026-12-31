@@ -1,17 +1,40 @@
 namespace sculta
 
-/// The boolean of two meshes.
-pub fn Mesh.join(a: Mesh, b: Mesh, op: BoolOp, id: u32) -> Mesh needs { Libm } fails { Fault } {
-    a.boolean(b, op, "", id, true).mesh
+/// The boolean of two meshes. A result that is clearly wrong fails. With a `tag`, faces of `b` get
+/// the tag `bool:` and its name.
+pub fn Mesh.join(a: Mesh, b: Mesh, op: BoolOp, tag: str, id: u32) -> Mesh needs { Libm } fails { Fault } {
+    if a.refined_for(b) is .Some(finer) { return finer.join_as_is(b, op, tag, id)? }
+    a.join_as_is(b, op, tag, id)?
+}
+
+fn Mesh.join_as_is(a: Mesh, b: Mesh, op: BoolOp, tag: str, id: u32) -> Mesh needs { Libm } fails { Fault } {
+    let made = a.boolean(b, op, tag, id, true)
+    if lost_result(a, b, op, made.mesh) is .Some(why) { fail fault(why) }
+    let check = made.check(a)
+    if check == .Overlap {
+        // The exact split proves its own triangles, but what it hands to the other one can still
+        // fold. Use the other one alone unless that is no better.
+        let other = a.boolean(b, op, tag, id, false)
+        if lost_result(a, b, op, other.mesh) is .None {
+            let next = other.check(a)
+            if next != .Overlap {
+                made = move other
+                check = next
+            }
+        }
+    }
+    let m = move made.mesh
+    m.is_clear = check == .Clear
+    m
 }
 
 /// Join `a` with every tool. Tools that do not touch each other are taken together when that keeps
 /// the working space small.
 pub fn Mesh.join_all(move a: Mesh, tools: [Mesh], op: BoolOp, id: u32) -> Mesh needs { Libm } fails { Fault } {
-    if tools.len() == 1 { return a.join(tools[0], op, id)? }
+    if tools.len() == 1 { return a.join(tools[0], op, "", id)? }
     let out = move a
     if op == .Intersect {
-        for t in tools { out = out.join(t, op, id)? }
+        for t in tools { out = out.join(t, op, "", id)? }
         return out
     }
     let all = out.bounds()
@@ -70,11 +93,11 @@ fn pick_group(tools: [Mesh], boxes: [Bounds], mut used: Vec<bool>, i: u64, gap: 
 /// Join a group of tools at once, or in two halves when the result is not clean.
 fn Mesh.join_group(move a: Mesh, tools: [Mesh], group: [u64], op: BoolOp, id: u32) -> Mesh needs { Libm } fails { Fault } {
     if group.len() == 0 { return a }
-    if group.len() == 1 { return a.join(tools[group[0]], op, id)? }
+    if group.len() == 1 { return a.join(tools[group[0]], op, "", id)? }
     let merged = tools[group[0]].clone()
     for g in group[1..] { merged.append(tools[g]) }
     // A failure here only means that the group has to be divided.
-    let whole: Option<Mesh> = try { .Some(a.join(merged, op, id)?) } catch { Fault { .. } => .None }
+    let whole: Option<Mesh> = try { .Some(a.join(merged, op, "", id)?) } catch { Fault { .. } => .None }
     if whole is .Some(m) && m.is_clean() { return whole ?? move a }
     let half = group.len() / 2
     a.join_group(tools, group[..half], op, id)?.join_group(tools, group[half..], op, id)?

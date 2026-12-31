@@ -1,0 +1,181 @@
+namespace sculta
+
+/// The point of a triangle that is closest to `p`.
+fn closest_on(p: V3, a: V3, b: V3, c: V3) -> V3 {
+    let ab = b.sub(a)
+    let ac = c.sub(a)
+    let ap = p.sub(a)
+    let d1 = ab.dot(ap)
+    let d2 = ac.dot(ap)
+    if d1 <= 0.0 && d2 <= 0.0 { return a }
+    let bp = p.sub(b)
+    let d3 = ab.dot(bp)
+    let d4 = ac.dot(bp)
+    if d3 >= 0.0 && d4 <= d3 { return b }
+    let vc = d1 * d4 - d3 * d2
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 { return a.add(ab.mul(d1 / (d1 - d3))) }
+    let cp = p.sub(c)
+    let d5 = ab.dot(cp)
+    let d6 = ac.dot(cp)
+    if d6 >= 0.0 && d5 <= d6 { return c }
+    let vb = d5 * d2 - d1 * d6
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 { return a.add(ac.mul(d2 / (d2 - d6))) }
+    let va = d3 * d6 - d5 * d4
+    if va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0 { return b.add(c.sub(b).mul((d4 - d3) / ((d4 - d3) + (d5 - d6)))) }
+    let k = 1.0 / (va + vb + vc)
+    a.add(ab.mul(vb * k)).add(ac.mul(vc * k))
+}
+
+/// The ratio of the size of `m` to the thinnest dimension of `probe` if some point on the surface
+/// of `probe` is clearly inside `m`, or clearly outside when `inside` is off.
+fn Mesh.clear_sample(m: Mesh, probe: Mesh, inside: bool) -> Option<f64> needs { Libm } {
+    let bm = m.bounds()
+    let bp = probe.bounds()
+    if !bm.is_valid() || !bp.is_valid() || m.signed_volume() == 0.0 || probe.signed_volume() == 0.0 { return .None }
+    let s = bp.size()
+    let reach = s.x.max(s.y).max(s.z)
+    if reach == 0.0 || reach == INF { return .None }
+    let thin = reach
+    for d in [s.x, s.y, s.z] {
+        if d > 1e-12 * reach { thin = thin.min(d) }
+    }
+    let inv = 1.0 / thin
+    let origin = bp.center()
+    let corners: Vec<Tri> = []
+    for f in 0..m.faces.len() { m.triangulate(f, mut corners) }
+    let tris = Vec.with_capacity<Facet>(corners.len())
+    for t in corners {
+        if Facet.of_any_size(m.at(t.a).sub(origin).mul(inv), m.at(t.b).sub(origin).mul(inv), m.at(t.c).sub(origin).mul(inv)) is .Some(x) { tris.push(x) }
+    }
+    let solid = Operand.of(move tris, [])
+    let stack: Vec<u32> = []
+    let near: Vec<u32> = []
+    let found = false
+    // About a hundred samples of each kind are enough.
+    let step = std.num.max(probe.verts.len() / 48, 1)
+    for i in 0..(probe.verts.len() + step - 1) / step {
+        if found { break }
+        found = solid.is_clearly(probe.verts[i * step].sub(origin).mul(inv), inside, mut stack, mut near)
+    }
+    step = std.num.max(probe.faces.len() / 48, 1)
+    for i in 0..(probe.faces.len() + step - 1) / step {
+        if found { break }
+        let sum = ZERO
+        let c = probe.corners(i * step)
+        for v in c { sum = sum.add(probe.at(v).sub(origin).mul(inv)) }
+        found = solid.is_clearly(sum.div(c.len().to_f64()), inside, mut stack, mut near)
+    }
+    let size = bm.size()
+    if found { .Some(size.x.max(size.y).max(size.z) * inv) } else { .None }
+}
+
+/// `p` is inside, or outside, and not near the surface.
+fn Operand.is_clearly(o: Operand, p: V3, inside: bool, mut stack: Vec<u32>, mut near: Vec<u32>) -> bool needs { Libm } {
+    if !p.is_finite() || o.contains(p, mut stack) != .Some(inside) { return false }
+    o.tree.near(Bounds { min: p, max: p }, 1e-3, mut stack, mut near)
+    for i in near {
+        let t = o.tris[i.to_u64()]
+        if closest_on(p, t.v[0], t.v[1], t.v[2]).sub(p).len_sq() <= 1e-3 * 1e-3 { return false }
+    }
+    true
+}
+
+/// Why `m` cannot be the true result of `a op b`, or `None` when nothing speaks against it.
+fn lost_result(a: Mesh, b: Mesh, op: BoolOp, m: Mesh) -> Option<str> needs { Libm } {
+    if a.faces.is_empty() || b.faces.is_empty() { return .None }
+    if m.faces.is_empty() {
+        if op == .Difference && b.clear_sample(a, false) is .Some(_) {
+            return .Some("cut: everything was cut away even though some of the part is outside the cutter; rescale or split the operation")
+        }
+        if op == .Intersect && a.clear_sample(b, true) is .Some(ratio) {
+            return .Some("intersect: nothing was returned although the operands overlap (part/tool size ratio ${sci(ratio, 1)}); rescale or split the operation")
+        }
+        return .None
+    }
+    if op == .Intersect || m.verts.len() != a.verts.len() || m.faces.len() > 2 * a.faces.len() { return .None }
+    let vol = a.signed_volume()
+    if (m.signed_volume() - vol).abs() > 1e-12 * vol.abs() { return .None }
+    let .Some(ratio) = a.clear_sample(b, op == .Difference) else { return .None }
+    let what = if op == .Difference { "cut: nothing was removed although the tool reaches into the part" } else { "add: nothing was added although the tool reaches out of the part" }
+    let hint = if grazing_hint(a.bounds(), b.bounds(), op) is .Some(h) { "; $h" } else { "" }
+    .Some("$what (part/tool size ratio ${sci(ratio, 1)} is beyond what the boolean tolerance resolves; rescale or split the operation)$hint")
+}
+
+const AXES: [str; 3] = ["x", "y", "z"]
+
+/// Name the planes that both boxes touch, and how to get away from them.
+fn grazing_hint(a: Bounds, b: Bounds, op: BoolOp) -> Option<str> {
+    if !a.is_valid() || !b.is_valid() { return .None }
+    let all = a
+    all.join(b)
+    let s = all.max.sub(all.min)
+    let scale = s.x.max(s.y).max(s.z).max(1e-9)
+    let tol = 1e-4 * scale
+    let hits: Vec<str> = []
+    for k in 0..3 {
+        let i = k.to_u8()
+        let lo = a.min.on(i)
+        let hi = a.max.on(i)
+        if (lo - b.min.on(i)).abs() <= tol { hits.push("${AXES[k]}=${fixed(lo, 3)} (min)") }
+        if (hi - b.max.on(i)).abs() <= tol { hits.push("${AXES[k]}=${fixed(hi, 3)} (max)") }
+        if (hi - b.min.on(i)).abs() <= tol { hits.push("${AXES[k]}=${fixed(hi, 3)} (tangent)") }
+        if (lo - b.max.on(i)).abs() <= tol { hits.push("${AXES[k]}=${fixed(lo, 3)} (tangent)") }
+    }
+    if hits.is_empty() { return .None }
+    let more = "+${fixed((0.02 * scale).max(1e-3).min(1.0), 3)}"
+    let action = match op {
+        .Difference => "extend cutter past coplanar face by $more"
+        .Union => "increase overlap past tangent/coplanar face by $more"
+        .Intersect => "widen overlap past coplanar face by $more"
+    }
+    .Some("coplanar/grazing face at ${std.text.join(hits, ", ")}; $action")
+}
+
+/// Where the edges are that do not join two faces turning the same way, with a hint.
+fn Mesh.describe_flaws(m: Mesh) -> Option<str> {
+    let table = m.edge_table()
+    let sum = ZERO
+    let box = Bounds.empty()
+    let count: u64 = 0
+    let start: u64 = 0
+    for v in 0..table.ends.len() {
+        let end = table.ends[v].to_u64()
+        let i = start
+        start = end
+        while i < end {
+            let turns: i64 = 0
+            let high = table.items[i] >> 32
+            let j = i
+            while j < end && table.items[j] >> 32 == high {
+                turns += if table.items[j] & 1 != 0 { 1 } else { -1 }
+                j += 1
+            }
+            let p = m.verts[v]
+            let q = m.verts[high]
+            if (j - i != 2 || turns != 0) && p.is_finite() && q.is_finite() {
+                sum = sum.add(p.add(q).mul(0.5))
+                box.include(p)
+                box.include(q)
+                count += 1
+            }
+            i = j
+        }
+    }
+    if count == 0 || !box.is_valid() { return .None }
+    let c = sum.mul(1.0 / count.to_f64())
+    let span = box.size()
+    let s = m.bounds().size()
+    let scale = s.x.max(s.y).max(s.z).max(1e-9)
+    let tol = 1e-4 * scale
+    let more = fixed((0.02 * scale).max(1e-3).min(1.0), 3)
+    let at = "at (${fixed(c.x, 3)}, ${fixed(c.y, 3)}, ${fixed(c.z, 3)}) [$count bad edges"
+    for k in [2u8, 0, 1] {
+        let u = (k + 1) % 3
+        let v = (k + 2) % 3
+        if span.on(k) <= tol && (span.on(u) > tol || span.on(v) > tol) {
+            let plane = "${AXES[k.to_u64()]}=${fixed(c.on(k), 3)}"
+            return .Some("$at, coplanar at $plane; extend cutter/overlap past $plane by +$more]")
+        }
+    }
+    .Some("$at, span=[${fixed(span.x, 3)},${fixed(span.y, 3)},${fixed(span.z, 3)}]]; extend cutter/overlap by +$more or nudge seam slightly")
+}
