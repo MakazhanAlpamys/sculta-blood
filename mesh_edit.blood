@@ -55,7 +55,7 @@ fn Mesh.reverse_corners(mut m: Mesh) {
 /// Turn the mesh inside out.
 pub fn Mesh.flip(mut m: Mesh) {
     m.reverse_corners()
-    for f in mut m.faces { f.same_sense = !f.same_sense }
+    for f in mut m.faces { f.same_sense = f.surf == NO_SURFACE || !f.same_sense }
 }
 
 /// Six times the signed volume over the triangles of face `f`, seen from `origin`.

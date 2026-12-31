@@ -108,6 +108,8 @@ pub struct State {
     pub smooth_deg: Option<f64>
     /// Parts that went into another part.
     pub consumed: Vec<str>
+    /// A boolean needed a shifted tool, so shapes may be slightly off.
+    pub is_shifted: bool
 }
 
 pub struct Scene {
@@ -139,6 +141,7 @@ pub fn Scene.new() -> Scene {
         pivot: .Origin
         smooth_deg: .None
         consumed: []
+        is_shifted: false
     }
     Scene {
         state
@@ -279,7 +282,10 @@ pub fn Scene.consume(mut s: Scene, part: str, by: str) {
 pub fn Scene.overlaps(s: Scene, a: str, b: str) -> bool {
     let (i, has_a) = s.slot(a)
     let (k, has_b) = s.slot(b)
-    has_a && has_b && s.state.parts[i].stats.bounds.overlaps(s.state.parts[k].stats.bounds, 0.0)
+    if !has_a || !has_b { return false }
+    let p = s.state.parts[i].stats
+    let q = s.state.parts[k].stats
+    p.verts > 0 && q.verts > 0 && p.bounds.overlaps(q.bounds, 0.0)
 }
 
 pub fn Scene.remove_part(mut s: Scene, name: str) fails { Fault } {
@@ -560,7 +566,7 @@ pub fn Scene.json(s: Scene, r: Report) -> str {
     let w = std.json.Writer.new()
     w.begin_object()
     w.field_bool("ok", r.ok)
-    w.field_bool("boolean_approximate", false)
+    w.field_bool("boolean_approximate", s.state.is_shifted)
     w.field_f64("elapsed_ms", r.elapsed_ms)
     w.key("parts")
     w.begin_object()

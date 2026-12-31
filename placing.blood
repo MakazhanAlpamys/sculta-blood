@@ -1,0 +1,183 @@
+namespace sculta
+
+const AT_ORIGIN: Placement = Placement { at: ZERO, turn: [0.0, 0.0, 0.0, 1.0], scale: V3 { x: 1.0, y: 1.0, z: 1.0 } }
+
+fn Placement.moved(d: V3) -> Placement { Placement { at: d, ..AT_ORIGIN } }
+
+/// The matrix of a unit quaternion (x, y, z, w).
+fn turn_matrix(q: [f64; 4]) -> Mat3 {
+    let x2 = q[0] + q[0]
+    let y2 = q[1] + q[1]
+    let z2 = q[2] + q[2]
+    let (xx, xy, xz) = (q[0] * x2, q[0] * y2, q[0] * z2)
+    let (yy, yz, zz) = (q[1] * y2, q[1] * z2, q[2] * z2)
+    let (wx, wy, wz) = (q[3] * x2, q[3] * y2, q[3] * z2)
+    Mat3 {
+        r0: v3(1.0 - (yy + zz), xy - wz, xz + wy)
+        r1: v3(xy + wz, 1.0 - (xx + zz), yz - wx)
+        r2: v3(xz - wy, yz + wx, 1.0 - (xx + yy))
+    }
+}
+
+fn Mat3.columns(m: Mat3) -> Mat3 {
+    Mat3 { r0: v3(m.r0.x, m.r1.x, m.r2.x), r1: v3(m.r0.y, m.r1.y, m.r2.y), r2: v3(m.r0.z, m.r1.z, m.r2.z) }
+}
+
+fn Mat3.times(a: Mat3, b: Mat3) -> Mat3 {
+    let c = b.columns()
+    Mat3 { r0: c.apply(a.r0), r1: c.apply(a.r1), r2: c.apply(a.r2) }
+}
+
+fn Mat3.determinant(m: Mat3) -> f64 {
+    m.r0.x * (m.r1.y * m.r2.z - m.r1.z * m.r2.y) - m.r0.y * (m.r1.x * m.r2.z - m.r1.z * m.r2.x)
+        + m.r0.z * (m.r1.x * m.r2.y - m.r1.y * m.r2.x)
+}
+
+fn Mat3.inverse(m: Mat3) -> Option<Mat3> {
+    let det = m.determinant()
+    if !det.is_finite() || det.abs() <= 1e-18 { return .None }
+    let k = 1.0 / det
+    let (a, b, c) = (m.r0, m.r1, m.r2)
+    .Some(Mat3 {
+        r0: v3((b.y * c.z - b.z * c.y) * k, (a.z * c.y - a.y * c.z) * k, (a.y * b.z - a.z * b.y) * k)
+        r1: v3((b.z * c.x - b.x * c.z) * k, (a.x * c.z - a.z * c.x) * k, (a.z * b.x - a.x * b.z) * k)
+        r2: v3((b.x * c.y - b.y * c.x) * k, (a.y * c.x - a.x * c.y) * k, (a.x * b.y - a.y * b.x) * k)
+    })
+}
+
+/// Turn and scale as one matrix.
+fn Placement.matrix(p: Placement) -> Mat3 {
+    let r = turn_matrix(p.turn)
+    Mat3 { r0: r.r0.scaled(p.scale), r1: r.r1.scaled(p.scale), r2: r.r2.scaled(p.scale) }
+}
+
+fn Placement.apply(p: Placement, v: V3) -> V3 { turn_matrix(p.turn).apply(v.scaled(p.scale)).add(p.at) }
+
+fn Placement.is_moved(p: Placement) -> bool { p.at.reach() > 1e-9 }
+
+fn Placement.is_turned(p: Placement) -> bool {
+    p.turn[0].abs() > 1e-7 || p.turn[1].abs() > 1e-7 || p.turn[2].abs() > 1e-7 || (p.turn[3].abs() - 1.0).abs() > 1e-7
+}
+
+fn Placement.is_scaled(p: Placement) -> bool { (p.scale.x - 1.0).abs() > 1e-7 || (p.scale.y - 1.0).abs() > 1e-7 || (p.scale.z - 1.0).abs() > 1e-7 }
+
+fn Placement.is_nothing(p: Placement) -> bool { !p.is_moved() && !p.is_turned() && !p.is_scaled() }
+
+/// The placement that does the same as the matrix `m` followed by a move, or `None` if `m` shears
+/// or mirrors.
+fn Placement.from_matrix(m: Mat3, at: V3) -> Option<Placement> {
+    let det = m.determinant()
+    if !det.is_finite() || det <= 1e-12 { return .None }
+    let c = m.columns()
+    let scale = v3(c.r0.length(), c.r1.length(), c.r2.length())
+    if scale.x <= 1e-9 || scale.y <= 1e-9 || scale.z <= 1e-9 { return .None }
+    let x = c.r0.mul(1.0 / scale.x)
+    let y = c.r1.mul(1.0 / scale.y)
+    let z = c.r2.mul(1.0 / scale.z)
+    if x.dot(y).abs() > 1e-3 || x.dot(z).abs() > 1e-3 || y.dot(z).abs() > 1e-3 { return .None }
+    if x.cross(y).dot(z) < 0.999 { return .None }
+    let u = x.normalized()
+    let v = y.sub(u.mul(u.dot(y))).normalized()
+    let w = u.cross(v).normalized()
+    .Some(Placement { at, turn: Mat3 { r0: u, r1: v, r2: w }.columns().quaternion(), scale })
+}
+
+/// First `inner`, then `p`.
+fn Placement.after(p: Placement, inner: Placement) -> Option<Placement> {
+    if p.is_nothing() { return .Some(inner.clone()) }
+    if inner.is_nothing() { return .Some(p.clone()) }
+    let m = p.matrix()
+    Placement.from_matrix(m.times(inner.matrix()), m.apply(inner.at).add(p.at))
+}
+
+/// The placement in glTF space: Y up, metres. `k` is the length of a model unit.
+fn Placement.to_gltf(p: Placement, k: f64) -> Placement {
+    let turn = AT_ORIGIN.turn
+    if p.is_turned() {
+        let r = turn_matrix(p.turn)
+        turn = Mat3 { r0: v3(r.r0.x, r.r0.z, -r.r0.y), r1: v3(r.r2.x, r.r2.z, -r.r2.y), r2: v3(-r.r1.x, -r.r1.z, r.r1.y) }.quaternion()
+    }
+    Placement { at: v3(p.at.x * k, p.at.z * k, -p.at.y * k), turn, scale: v3(p.scale.x, p.scale.z, p.scale.y) }
+}
+
+/// The mesh in world space.
+fn Mesh.placed(m: Mesh, p: Placement) -> Mesh {
+    let out = m.clone()
+    if p.is_nothing() { return out }
+    let a = p.matrix()
+    for i in 0..out.verts.len() { out.verts[i] = a.apply(out.verts[i]).add(p.at) }
+    out
+}
+
+/// What the corners of two meshes with the same topology are compared with.
+struct Basis {
+    corners: [u32; 4]
+    inverse: Mat3
+}
+
+/// The vertex that `measure` makes largest, preferring earlier ones unless a later one is 1% better.
+fn Mesh.farthest(m: Mesh, measure: V3 -> f64) -> (u64, f64) {
+    let at: u64 = 0
+    let best: f64 = 0.0
+    for i in 0..m.verts.len() {
+        let d = measure(m.verts[i])
+        if d > best * 1.01 {
+            best = d
+            at = i
+        }
+    }
+    (at, best)
+}
+
+/// Four vertices that span a volume.
+fn Mesh.frame(m: Mesh) -> Option<Basis> {
+    if m.verts.len() < 4 { return .None }
+    let diag = Bounds.of(m.verts).size().length()
+    if diag <= 1e-12 { return .None }
+    let p = m.verts[0]
+    let (i, far) = m.farthest { v => v.sub(p).len_sq() }
+    if far <= 1e-18 * diag * diag { return .None }
+    let a = m.verts[i].sub(p)
+    let (j, wide) = m.farthest { v => a.cross(v.sub(p)).len_sq() }
+    if wide <= 1e-18 * diag * diag * diag * diag { return .None }
+    let b = m.verts[j].sub(p)
+    let n = a.cross(b)
+    let (k, deep) = m.farthest { v => n.dot(v.sub(p)).abs() }
+    if deep <= 1e-12 * diag * diag * diag { return .None }
+    let .Some(inverse) = Mat3 { r0: a, r1: b, r2: m.verts[k].sub(p) }.columns().inverse() else { return .None }
+    .Some(Basis { corners: [0, i.to_u32(), j.to_u32(), k.to_u32()], inverse })
+}
+
+/// Whether two meshes differ in nothing but the positions of their vertices.
+fn Mesh.is_twin(a: Mesh, b: Mesh) -> bool {
+    if a.verts.len() != b.verts.len() || a.faces.len() != b.faces.len() || a.loops.len() != b.loops.len() { return false }
+    if a.smooth_angle != b.smooth_angle || a.weighted_normals != b.weighted_normals || a.materials != b.materials { return false }
+    for f in 0..a.faces.len() {
+        if a.faces[f].end != b.faces[f].end || a.faces[f].mat != b.faces[f].mat { return false }
+    }
+    a.loops == b.loops
+}
+
+/// How to place `a` so that it looks like `b`, a mesh with the same faces.
+fn Mesh.placement_as(a: Mesh, b: Mesh, mut frame: Option<Option<Basis>>) -> Option<Placement> {
+    let size = Bounds.of(a.verts).size().length().max(1e-6).max(Bounds.of(b.verts).size().length().max(1e-6))
+    let tol = 1e-4 * size
+    let step = b.verts[0].sub(a.verts[0])
+    let is_moved = for i in 1..a.verts.len() {
+        if a.verts[i].add(step).sub(b.verts[i]).len_sq() > tol * tol { break false }
+    } else {
+        true
+    }
+    if is_moved { return .Some(Placement.moved(step)) }
+    if frame is .None { frame = .Some(a.frame()) }
+    let .Some(.Some(f)) = frame else { return .None }
+    let q = b.at(f.corners[0])
+    let edges = Mat3 { r0: b.at(f.corners[1]).sub(q), r1: b.at(f.corners[2]).sub(q), r2: b.at(f.corners[3]).sub(q) }.columns()
+    let turn = edges.times(f.inverse)
+    let .Some(p) = Placement.from_matrix(turn, q.sub(turn.apply(a.at(f.corners[0])))) else { return .None }
+    let m = p.matrix()
+    for i in 0..a.verts.len() {
+        if m.apply(a.verts[i]).add(p.at).sub(b.verts[i]).len_sq() > tol * tol { return .None }
+    }
+    .Some(p)
+}

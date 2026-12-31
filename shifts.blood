@@ -121,6 +121,7 @@ fn Eval.accept_shift(mut e: Eval, shift: Shift, ctx: str, part: str, pair: str) 
     let text = shift.text()
     if !pair.is_empty() { text.push(" [operands: $pair]") }
     if e.scene.strict { fail Fault { msg: "$ctx: ${broken_promise(part, text)}", strict: true } }
+    e.scene.state.is_shifted = true
     e.scene.warn("$ctx: $text")
 }
 

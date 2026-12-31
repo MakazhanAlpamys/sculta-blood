@@ -1,0 +1,131 @@
+namespace sculta
+
+/// The triangles of one material as glTF stores them, Y up and in metres.
+struct Pack {
+    mat: u64
+    places: Vec<[f32; 3]>
+    normals: Vec<[f32; 3]>
+    corners: Vec<u32>
+    /// Per triangle: `NO_SURFACE` or the surface it lies on, and whether both look the same way.
+    surfaces: Vec<(u32, bool)>
+    /// The first triangle of every quad.
+    quads: Vec<u32>
+}
+
+/// The coordinates of `p` in glTF's axes.
+fn to_y_up(p: V3) -> [f32; 3] { [p.x.to_f32(), p.z.to_f32(), (-p.y).to_f32()] }
+
+fn unit_f32(n: [f32; 3]) -> Option<[f32; 3]> {
+    let v = v3(n[0].to_f64(), n[1].to_f64(), n[2].to_f64())
+    let l = v.length()
+    if !(l.is_finite() && l > 1e-6) { return .None }
+    .Some([(v.x / l).to_f32(), (v.y / l).to_f32(), (v.z / l).to_f32()])
+}
+
+fn same_direction(a: [f32; 3], b: [f32; 3]) -> bool { grid32(a[0]) == grid32(b[0]) && grid32(a[1]) == grid32(b[1]) && grid32(a[2]) == grid32(b[2]) }
+
+fn grid32(x: f32) -> i64 { (x.to_f64() * 1e4).round().to_i64() }
+
+/// For every vertex the first one at the same place.
+fn first_at_place(places: [[f32; 3]]) -> Vec<u32> {
+    let seen = Map.with_capacity<Spot, u32>(places.len())
+    let out = Vec.with_capacity<u32>(places.len())
+    for i in 0..places.len() {
+        let p = places[i]
+        // Adding zero turns -0 into 0.
+        let key = spot_of(v3(p[0].to_f64() + 0.0, p[1].to_f64() + 0.0, p[2].to_f64() + 0.0))
+        if seen.lookup(key) is .Some(k) {
+            out.push(k)
+        } else {
+            seen.insert(key, i.to_u32())
+            out.push(i.to_u32())
+        }
+    }
+    out
+}
+
+/// Split the mesh into one pack per material that has triangles, in the order of the materials.
+/// Corners with the same place and normal share a vertex. `k` is the length of a model unit.
+fn Mesh.packs(m: Mesh, k: f64) -> Vec<Pack> needs { Libm } {
+    let normals = m.corner_normals()
+    let places = Vec.with_capacity<[f32; 3]>(m.verts.len())
+    for p in m.verts { places.push(to_y_up(p.mul(k))) }
+    let same = first_at_place(places)
+    let is_exact = Vec.new<bool>()
+    for s in m.surfaces { is_exact.push(s.is_valid()) }
+    let groups = Vec.new<Vec<u32>>()
+    for _ in 0..std.num.max(m.materials.len(), 1) { groups.push([]) }
+    for f in 0..m.faces.len() { groups[std.num.min(m.faces[f].mat.to_u64(), groups.len() - 1)].push(f.to_u32()) }
+    // The vertices of the packs so far that came from each place, as linked lists. Those of the
+    // current pack have numbers from `base` on.
+    let heads = Vec.filled<u32>(m.verts.len(), std.u32.MAX)
+    let links = Vec.new<u32>()
+    let out = Vec.new<Pack>()
+    for g in 0..groups.len() {
+        let pack = Pack { mat: g, places: [], normals: [], corners: [], surfaces: [], quads: [] }
+        let base = links.len().to_u32()
+        for id in groups[g] {
+            let f = id.to_u64()
+            let from = m.start(f)
+            let surface = m.surface_of(f, is_exact)
+            let first = pack.corners.len() / 3
+            let tris = m.corner_tris(f)
+            for t in tris {
+                let ids = [0u32, 0, 0]
+                let turn = [t.a, t.b, t.c]
+                for slot in 0..3 {
+                    let c = from + turn[slot].to_u64()
+                    let v = m.loops[c].to_u64()
+                    let normal = unit_f32(to_y_up(normals[c])) ?? m.spare_normal(f, t)
+                    ids[slot] = pack.weld(places[v], normal, mut heads[same[v].to_u64()], mut links, base)
+                }
+                if ids[0] == ids[1] || ids[1] == ids[2] || ids[2] == ids[0] { continue }
+                for v in ids { pack.corners.push(v) }
+                if !m.surfaces.is_empty() { pack.surfaces.push(surface) }
+            }
+            if m.corners(f).len() == 4 && tris.len() == 2 && pack.corners.len() / 3 == first + 2 { pack.quads.push(first.to_u32()) }
+        }
+        if !pack.corners.is_empty() { out.push(move pack) }
+    }
+    out
+}
+
+fn Mesh.surface_of(m: Mesh, f: u64, is_exact: [bool]) -> (u32, bool) {
+    let face = m.faces[f]
+    if face.surf == NO_SURFACE || !is_exact[face.surf.to_u64()] { (NO_SURFACE, true) } else { (face.surf, face.same_sense) }
+}
+
+/// The normal of a corner without a usable one: that of its triangle, or of its face, or up.
+fn Mesh.spare_normal(m: Mesh, f: u64, t: Tri) -> [f32; 3] {
+    let c = m.corners(f)
+    let a = m.at(c[t.a.to_u64()])
+    let n = m.at(c[t.b.to_u64()]).sub(a).cross(m.at(c[t.c.to_u64()]).sub(a)).normalized()
+    unit_f32(to_y_up(if n.len_sq() > 1e-18 { n } else { m.normal(f) })) ?? [0.0, 1.0, 0.0]
+}
+
+/// The vertex of the pack with this place and normal.
+fn Pack.weld(mut p: Pack, place: [f32; 3], normal: [f32; 3], mut head: u32, mut links: Vec<u32>, base: u32) -> u32 {
+    let at = head
+    while at != std.u32.MAX && at >= base {
+        if same_direction(p.normals[(at - base).to_u64()], normal) { return at - base }
+        at = links[at.to_u64()]
+    }
+    links.push(head)
+    head = (links.len() - 1).to_u32()
+    p.places.push(place)
+    p.normals.push(normal)
+    head - base
+}
+
+/// The lowest and the highest coordinates.
+fn Pack.bounds(p: Pack) -> ([f32; 3], [f32; 3]) {
+    let low = [std.f32.INFINITY, std.f32.INFINITY, std.f32.INFINITY]
+    let high = [std.f32.NEG_INFINITY, std.f32.NEG_INFINITY, std.f32.NEG_INFINITY]
+    for v in p.places {
+        for i in 0..3 {
+            low[i] = low[i].min(v[i])
+            high[i] = high[i].max(v[i])
+        }
+    }
+    (low, high)
+}

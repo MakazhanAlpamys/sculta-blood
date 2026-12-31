@@ -1,74 +1,175 @@
 namespace sculta
 
+/// A decimal number: `digits` times ten to `exp`, with no zeros at the end of `digits`.
+@derive(Copy)
+struct Decimal {
+    is_negative: bool
+    digits: u64
+    exp: i64
+}
+
+fn Decimal.trimmed(d: Decimal) -> Decimal {
+    if d.digits == 0 { return Decimal { exp: 0, ..d } }
+    let out = d
+    while out.digits % 10 == 0 {
+        out.digits /= 10
+        out.exp += 1
+    }
+    out
+}
+
+/// Read a number such as `-1.5e-7`. Digits after the 17th have to be zeros.
+fn Decimal.read(s: str) -> Decimal {
+    let d = Decimal { is_negative: false, digits: 0, exp: 0 }
+    let after_point = false
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == '-' {
+            d.is_negative = true
+        } else if c == '.' {
+            after_point = true
+        } else if c == 'e' {
+            d.exp += std.num.parse_i64(s[i + 1..]) ?? 0
+            break
+        } else if d.digits >= 100000000000000000 {
+            if !after_point { d.exp += 1 }
+        } else {
+            d.digits = d.digits * 10 + (c - '0').to_u64()
+            if after_point { d.exp -= 1 }
+        }
+    }
+    d.trimmed()
+}
+
+/// The shortest digits that read back as `x`.
+fn Decimal.of(x: f64) -> Decimal {
+    let short = ""
+    std.text.push_f64_shortest(mut short, x)
+    Decimal.read(short)
+}
+
+/// As `of`, for a 32-bit number. Halfway between two equally short numbers Rust takes the larger
+/// one and Blood the even one; this follows Rust.
+fn Decimal.of32(x: f32) -> Decimal {
+    let short = ""
+    std.text.push_f32_shortest(mut short, x)
+    let d = Decimal.read(short)
+    if d.exp >= 0 || d.exp < -12 { return d }
+    // Exact, since a 32-bit number leaves enough room.
+    let scaled = x.to_f64().abs() * power_of_ten((-d.exp).to_u64())
+    if scaled - scaled.floor() != 0.5 { return d }
+    Decimal { digits: scaled.floor().to_u64() + 1, ..d }.trimmed()
+}
+
+/// All digits without an exponent and without a trailing `.0`.
+fn Decimal.plain(d: Decimal) -> str {
+    let out = if d.is_negative { "-" } else { "" }
+    let digits = "${d.digits}"
+    let point = digits.len().to_i64() + d.exp
+    if d.digits == 0 {
+        out.push("0")
+    } else if d.exp >= 0 {
+        out.push(digits)
+        for _ in 0..d.exp { out.push("0") }
+    } else if point > 0 {
+        out.push(digits[..point.to_u64()])
+        out.push(".")
+        out.push(digits[point.to_u64()..])
+    } else {
+        out.push("0.")
+        for _ in point..0 { out.push("0") }
+        out.push(digits)
+    }
+    out
+}
+
 /// A number the way Rust's `{}` prints it: the shortest digits that read back, never an exponent,
 /// and no trailing `.0`.
 pub fn num(x: f64) -> str {
     if x.is_nan() { return "NaN" }
     if x.is_infinite() { return if x > 0.0 { "inf" } else { "-inf" } }
-    let short = ""
-    std.text.push_f64_shortest(mut short, x)
-    plain(short)
+    Decimal.of(x).plain()
 }
 
 /// As `num`, for a 32-bit number.
 pub fn num32(x: f32) -> str {
     if x.is_nan() { return "NaN" }
     if x.is_infinite() { return if x > 0.0 { "inf" } else { "-inf" } }
-    let short = ""
-    std.text.push_f32_shortest(mut short, x)
-    plain(short)
+    Decimal.of32(x).plain()
 }
 
-/// Rewrite shortest digits such as `1.5e-7` without an exponent and without a trailing `.0`.
-fn plain(s: str) -> str {
-    let digits = ""
-    let point: i64 = -1
-    let exp: i64 = 0
-    let out = ""
-    for i in 0..s.len() {
-        let c = s.byte(i)
-        if c == '-' {
-            out.push("-")
-        } else if c == '.' {
-            point = digits.len().to_i64()
-        } else if c == 'e' {
-            exp = std.num.parse_i64(s[i + 1..]) ?? 0
-            break
-        } else {
-            digits.push(s[i..i + 1])
-        }
-    }
-    if point < 0 { point = digits.len().to_i64() }
-    // The value is 0.DIGITS times ten to `at`.
-    let at = point + exp
-    let end = digits.len()
-    while end > 0 && digits.byte(end - 1) == '0' { end -= 1 }
-    let begin: u64 = 0
-    while begin < end && digits.byte(begin) == '0' {
-        begin += 1
-        at -= 1
-    }
-    if begin == end {
-        out.push("0")
+/// A number the way upstream's JSON writer prints it: `1.0`, `0.001`, `1e-7`, `1.5e33`.
+fn json_num(x: f64) -> str {
+    let d = Decimal.of(x)
+    let digits = "${d.digits}"
+    // The value is 0.DIGITS times ten to `point`.
+    let point = d.exp + digits.len().to_i64()
+    if d.digits == 0 || (point > -5 && point <= 16) {
+        let out = d.plain()
+        if d.exp >= 0 { out.push(".0") }
         return out
     }
-    if at <= 0 {
-        out.push("0.")
-        for _ in 0..(-at).to_u64() { out.push("0") }
-        out.push(digits[begin..end])
-        return out
-    }
-    let whole = at.to_u64()
-    let count = end - begin
-    if count <= whole {
-        out.push(digits[begin..end])
-        for _ in count..whole { out.push("0") }
-    } else {
-        out.push(digits[begin..begin + whole])
+    let out = if d.is_negative { "-" } else { "" }
+    out.push(digits[..1])
+    if digits.len() > 1 {
         out.push(".")
-        out.push(digits[begin + whole..end])
+        out.push(digits[1..])
+    }
+    out.push("e${point - 1}")
+    out
+}
+
+fn power_of_ten(n: u64) -> f64 { std.num.parse_f64("1e$n") ?? std.f64.INFINITY }
+
+/// A number of a JSON text after upstream's JSON library has read and written it. The reader takes
+/// the digits for an integer and scales that once, so the last digit can change.
+fn reprinted(text: str) -> str {
+    if text == "-0" { return "-0.0" }
+    if !text.contains(".") && !text.contains("e") { return text.clone() }
+    let d = Decimal.read(text)
+    // The reader also counts the zero in `12.0`.
+    if text.ends_with(".0") { d = Decimal { digits: d.digits * power_of_ten(d.exp.to_u64() + 1).to_u64(), exp: -1, ..d } }
+    let x = d.digits.to_f64()
+    let left = d.exp.abs().to_u64()
+    while d.exp < 0 && left > 308 && x != 0.0 {
+        x /= 1e308
+        left -= 308
+    }
+    x = if d.exp >= 0 { x * power_of_ten(left) } else { x / power_of_ten(left) }
+    json_num(if d.is_negative { -x } else { x })
+}
+
+/// `reprinted` for every number in a JSON text.
+fn reprint_json(json: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(json.len())
+    let in_text = false
+    let i: u64 = 0
+    while i < json.len() {
+        let c = json[i]
+        let from = i
+        i += 1
+        if c == '\\' {
+            i += 1
+        } else if c == '"' {
+            in_text = !in_text
+        } else if !in_text && (c == '-' || is_digit(c)) {
+            while i < json.len() && (is_digit(json[i]) || json[i] is '.' | 'e' | '-') { i += 1 }
+            let text = std.text.from_utf8_slice(json[from..i]) ?? "0"
+            out.push_str(reprinted(text))
+            continue
+        }
+        out.push_bytes(json[from..i])
     }
     out
+}
+
+/// `[1.0,2.0,3.0]`.
+fn json_triple(p: V3) -> str { "[${json_num(p.x)},${json_num(p.y)},${json_num(p.z)}]" }
+
+fn json_text(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    std.json.push_str(mut out, s)
+    out.into_str_lossy()
 }
 
 test "numbers print like Rust" {
@@ -81,4 +182,23 @@ test "numbers print like Rust" {
     assert num(0.30000000000000004) == "0.30000000000000004"
     assert num(100.0) == "100"
     assert num32(0.7) == "0.7"
+    assert num32(-31.4453125) == "-31.445313"
+}
+
+test "numbers in exported files print like upstream's" {
+    assert json_num(1.0) == "1.0"
+    assert json_num(-0.0) == "-0.0"
+    assert json_num(1e-7) == "1e-7"
+    assert json_num(0.0001) == "0.0001"
+    assert json_num(0.00001) == "0.00001"
+    assert json_num(0.000001) == "1e-6"
+    assert json_num(1.5e33) == "1.5e33"
+    assert json_num(1e15) == "1000000000000000.0"
+    assert json_num(1e16) == "1e16"
+    assert json_num(123.25) == "123.25"
+    assert json_num(1.35f32.to_f64()) == "1.350000023841858"
+    assert reprinted("-2") == "-2"
+    assert reprinted("-0") == "-0.0"
+    assert reprinted("120.0") == "120.0"
+    assert (reprint_json(std.bytes.of_str("{\"a-1.50\":[1.50,-0,7]}")).to_str() ?? "") == "{\"a-1.50\":[1.5,-0.0,7]}"
 }

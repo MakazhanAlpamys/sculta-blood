@@ -1,0 +1,308 @@
+namespace sculta
+
+/// The longest list of names a note shows.
+const MAX_NAMES: u64 = 6
+
+/// What `export` can write so far, and what upstream can.
+const MESH_FORMATS: [str; 19] = ["glb", "gltf", "obj", "stl", "3mf", "ply", "off", "usda", "usdz", "dae", "amf", "x3d", "wrl", "vox", "dxf", "pdf", "step", "stp", "blend"]
+const SCENE_FORMATS: [str; 21] = ["glb", "gltf", "blend", "obj", "3mf", "stl", "ply", "off", "usda", "usdz", "dae", "amf", "x3d", "wrl", "vox", "dxf", "pdf", "step", "stp", "png", "svg"]
+
+/// The point that becomes the origin of the exported node.
+fn Pivot.within(p: Pivot, b: Bounds) -> V3 {
+    match p {
+        .Origin => ZERO
+        .Point(at) => at
+        .Center => b.center()
+        .Base => if b.is_valid() { v3(b.center().x, b.center().y, b.min.z) } else { ZERO }
+    }
+}
+
+fn Pivot.label(p: Pivot) -> str {
+    match p {
+        .Origin => "origin"
+        .Center => "center"
+        .Base => "base"
+        .Point(at) => "(${num(at.x)}, ${num(at.y)}, ${num(at.z)})"
+    }
+}
+
+fn positive(angle: Option<f64>) -> Option<f64> { if angle is .Some(a) && a > 0.0 { angle } else { .None } }
+
+/// The smoothing of a mesh in this scene. One that was never told how to shade follows the scene.
+fn Scene.smoothing_of(s: Scene, m: Mesh) -> Option<f64> {
+    if s.state.smooth_deg is .Some(_) && m.smooth_spans.is_empty() && m.weighted_normals && m.smooth_angle == Option<f64>.Some(35.0) {
+        return positive(s.state.smooth_deg)
+    }
+    positive(m.smooth_angle)
+}
+
+/// A mesh ready for a glTF file, with its pivot at the origin, and where that pivot was.
+fn Scene.prepare(mut s: Scene, id: u32) -> (u32, V3) {
+    let m = s.meshes.at(id)
+    let pivot = (m.pivot ?? s.state.pivot).within(Bounds.of(m.verts))
+    let is_moved = pivot.reach() > 1e-12
+    let angle = s.smoothing_of(m)
+    if !is_moved && angle == positive(m.smooth_angle) { return (id, ZERO) }
+    let out = m.to_owned()
+    if is_moved { out.translate(pivot.neg()) }
+    out.smooth_angle = angle
+    (s.meshes.put(move out), if is_moved { pivot } else { ZERO })
+}
+
+/// Every part and then every instance, where they stand in the world.
+fn Scene.exports(s: Scene) -> Vec<Export> {
+    let out = Vec.new<Export>()
+    for p in s.state.parts {
+        out.push(Export { name: p.name.clone(), group: s.state.groups.lookup(p.name) ?? "", mesh: p.mesh, owner: out.len(), place: AT_ORIGIN, extras: "" })
+    }
+    for x in s.state.sets {
+        let owner = out.len()
+        for i in 0..x.places.len() {
+            out.push(Export { name: x.node(i), group: x.group.clone(), mesh: x.mesh, owner, place: x.places[i].clone(), extras: "" })
+        }
+    }
+    out
+}
+
+/// The origins of the groups that have a pivot.
+fn Scene.group_origins(s: Scene, exports: [Export]) -> Map<str, V3> {
+    let out = Map.new<str, V3>()
+    for path in s.state.group_pivots.keys_view() {
+        let b = Bounds.empty()
+        for x in exports {
+            if x.group != path && !x.group.starts_with("$path/") { continue }
+            for v in s.meshes.at(x.mesh).verts { b.include(x.place.apply(v)) }
+        }
+        out.insert(path.clone(), (s.state.group_pivots.lookup(path) ?? Pivot.Origin).within(b))
+    }
+    out
+}
+
+/// What downstream tools want to know about a part.
+fn Stats.node_extras(s: Stats, pivot: Pivot) -> str {
+    let out = "{\"sculta\":{\"components\":${s.components},\"non_manifold_edges\":${s.non_manifold_edges},\"pivot\":${json_text(pivot.label())},"
+    out.push("\"size\":${json_triple(s.bounds.size())},\"tris\":${s.tris},\"watertight\":${s.watertight}}}")
+    out
+}
+
+/// A mesh that is in the file already.
+struct Model {
+    owner: u64
+    mesh: u32
+    /// Its number in the file, unless it had no triangles.
+    slot: Option<u64>
+    frame: Option<Option<Basis>>
+}
+
+/// Everything in one glTF file. Parts with the same shape share a mesh.
+fn Scene.glb(mut s: Scene) -> std.bytes.Bytes needs { Libm } fails { Fault } {
+    let exports = s.exports()
+    let origins = s.group_origins(exports)
+    let may_share = s.state.pivot == Pivot.Origin
+    for i in 0..s.state.parts.len() {
+        if s.meshes.at(exports[i].mesh).pivot is .Some(_) { may_share = false }
+        let (id, pivot) = s.prepare(exports[i].mesh)
+        exports[i].extras = s.state.parts[i].stats.node_extras(s.meshes.at(id).pivot ?? s.state.pivot)
+        exports[i].mesh = id
+        exports[i].place = Placement.moved(pivot)
+    }
+    let g = Gltf.new()
+    let k = s.state.unit.meters()
+    let models = Vec.new<Model>()
+    for x in exports {
+        let m = s.meshes.at(x.mesh)
+        if m.faces.is_empty() || m.verts.is_empty() { continue }
+        let place = x.place.clone()
+        let known = Option<u64>.None
+        for i in 0..models.len() {
+            if models[i].owner == x.owner { known = .Some(i) }
+        }
+        for i in 0..models.len() {
+            if known is .Some(_) || !may_share { break }
+            let model = s.meshes.at(models[i].mesh)
+            if !model.is_twin(m) { continue }
+            let .Some(step) = model.placement_as(m, mut models[i].frame) else { continue }
+            let .Some(both) = x.place.after(step) else { continue }
+            place = both
+            known = .Some(i)
+        }
+        if known is .None {
+            models.push(Model { owner: x.owner, mesh: x.mesh, slot: g.put_mesh(m, x.name, k, .Wide), frame: .None })
+            known = .Some(models.len() - 1)
+        }
+        let .Some(mesh) = models[known ?? 0].slot else { continue }
+        let parent = g.group_node(x.group, origins, k)
+        let node = GltfNode { name: x.name.clone(), mesh: .Some(mesh), children: [], place: local_place(place, x.group, origins, k), extras: x.extras.clone() }
+        let _ = g.attach(move node, parent)
+    }
+    if g.nodes.is_empty() { fail fault("operation failed: ${if exports.is_empty() { "cannot export empty scene to GLB" } else { "scene had no non-empty meshes to export" }}") }
+    g.finish(s.state.unit, s.state.is_shifted)
+}
+
+/// One mesh as a glTF file with one node.
+fn Scene.single_glb(mut s: Scene, id: u32, name: str) -> std.bytes.Bytes needs { Libm } fails { Fault } {
+    let (ready, pivot) = s.prepare(id)
+    let g = Gltf.new()
+    let k = s.state.unit.meters()
+    let m = s.meshes.at(ready)
+    // Upstream writes a part without a pivot by a shorter route, which keeps unused materials and
+    // formats the bounds differently.
+    let is_plain = pivot == ZERO
+    if is_plain {
+        for x in m.materials { let _ = g.slot_of(x) }
+    }
+    let mesh = g.put_mesh(m, name, k, if is_plain { .Short } else { .Wide })
+    if mesh is .None { fail fault("operation failed: cannot export empty mesh to GLB") }
+    // Adding zero turns -0 into 0, as upstream does here.
+    let place = Placement.moved(pivot.add(ZERO)).to_gltf(k)
+    let _ = g.attach(GltfNode { name: name.clone(), mesh, children: [], place, extras: "" }, .None)
+    g.finish(s.state.unit, s.state.is_shifted && s.last_part() is .Some(_))
+}
+
+/// All parts and instances as one mesh.
+fn Scene.merged(s: Scene) -> Mesh fails { Fault } {
+    let exports = s.exports()
+    if exports.is_empty() { fail fault("scene has no parts to export") }
+    let out = s.meshes.at(exports[0].mesh).placed(exports[0].place)
+    for x in exports.view_of()[1..] { out.append(s.meshes.at(x.mesh).placed(x.place)) }
+    out
+}
+
+/// The mesh with the smoothing it has in this scene.
+fn Scene.smoothed(s: Scene, move m: Mesh) -> Mesh {
+    let angle = s.smoothing_of(m)
+    if angle != positive(m.smooth_angle) { m.smooth_angle = angle }
+    m
+}
+
+fn Scene.obj(s: Scene) -> std.bytes.Bytes needs { Libm } fails { Fault } {
+    let exports = s.exports()
+    if exports.is_empty() { fail fault("scene has no parts to export") }
+    let out = std.bytes.Bytes.new()
+    out.push_str("# Exported by sculta-core 0.4 (multi-object scene)\n# up: Z\n")
+    let done = ObjCounts { verts: 0, normals: 0 }
+    for x in exports {
+        let m = s.smoothed(s.meshes.at(x.mesh).placed(x.place))
+        if m.verts.is_empty() || m.faces.is_empty() { continue }
+        out.push_str("o ${obj_name(x.name)}\n")
+        m.put_obj(mut out, mut done)
+    }
+    if done.verts == 0 { fail fault("operation failed: scene had no non-empty meshes to export") }
+    out
+}
+
+fn is_one_edit_apart(a: str, b: str) -> bool {
+    let long = if a.len() < b.len() { b } else { a }
+    let short = if a.len() < b.len() { a } else { b }
+    if long.len() - short.len() > 1 { return false }
+    let i: u64 = 0
+    while i < short.len() && long.byte(i) == short.byte(i) { i += 1 }
+    if long.len() == short.len() { return i < short.len() && long[i + 1..] == short[i + 1..] }
+    long[i + 1..] == short[i..]
+}
+
+/// The supported format that was probably meant.
+fn closest_format(ext: str, known: [str]) -> Option<str> {
+    let stand_in = match ext {
+        "vrml" => "wrl"
+        "usd" => "usda"
+        "blend" | "fbx" | "3ds" => "glb"
+        _ => ""
+    }
+    if !stand_in.is_empty() { return .Some(stand_in) }
+    let found = Vec.new<str>()
+    for k in known {
+        if is_one_edit_apart(ext, k) { found.push(k.clone()) }
+    }
+    if found.len() == 1 { .Some(found[0].clone()) } else { .None }
+}
+
+fn extension_of(path: str) -> str {
+    let start: u64 = 0
+    let dot: u64 = 0
+    for i in 0..path.len() {
+        if path.byte(i) is '/' | '\\' { start = i + 1 }
+        if path.byte(i) == '.' && i > start { dot = i }
+    }
+    if dot <= start { return "" }
+    let ext = path[dot + 1..].clone()
+    std.text.ascii_lower_str(ext)
+}
+
+/// Fail for a file that cannot be written because of its extension.
+fn check_format(path: str, whole_scene: bool) fails { Fault } {
+    let known = if whole_scene { SCENE_FORMATS.to_vec() } else { MESH_FORMATS.to_vec() }
+    let ext = extension_of(path)
+    if known.contains(ext) { return }
+    let what = if whole_scene { "scene export" } else { "export" }
+    let msg = "unsupported $what extension '.$ext' (supported: .${std.text.join(known, ", .")})"
+    if closest_format(ext, known) is .Some(k) {
+        msg.push(". Closest supported format is .$k.")
+        if ext == "fbx" { msg.push(" For FBX, export .glb and convert it in Blender or another DCC tool.") }
+    }
+    fail fault(msg)
+}
+
+fn not_written_yet(ext: str) -> Fault { fault("operation failed: export to .$ext is not implemented in sculta-blood yet (only .glb, .stl and .obj)") }
+
+/// The contents of `path` for the whole scene, or else for the part that was changed last.
+fn Scene.file_for(mut s: Scene, path: str, whole_scene: bool) -> std.bytes.Bytes needs { Libm } fails { Fault } {
+    let ext = extension_of(path)
+    if whole_scene {
+        return match ext {
+            "glb" => s.glb()?
+            "obj" => s.obj()?
+            "stl" => s.merged()?.stl()
+            _ => {
+                check_format(path, true) catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
+                fail not_written_yet(ext)
+            }
+        }
+    }
+    let name = "sculta_mesh"
+    let id: u32 = 0
+    if s.last_part() is .Some(last) {
+        name = last
+        let .Some(known) = s.find(name) else { fail unknown_part(s, name) }
+        id = known
+    } else {
+        let all = s.merged()?
+        id = s.meshes.put(move all)
+    }
+    match ext {
+        "glb" => s.single_glb(id, name)?
+        "obj" => s.smoothed(s.meshes.at(id).to_owned()).obj()
+        "stl" => s.meshes.at(id).stl()
+        _ => {
+            check_format(path, false) catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
+            fail not_written_yet(ext)
+        }
+    }
+}
+
+/// What to tell someone whose file leaves out a part of the scene.
+fn Scene.left_out_text(s: Scene) -> Option<str> {
+    let .Some(last) = s.last_part() else { return .None }
+    let names = Vec.new<str>()
+    let count: u64 = 0
+    for x in s.exports() {
+        if x.name == last && x.extras.is_empty() && s.find(last) is .Some(_) { continue }
+        count += 1
+        if names.len() < MAX_NAMES { names.push(x.name.clone()) }
+    }
+    if count == 0 { return .None }
+    let list = std.text.join(names, ", ")
+    if count > names.len() { list.push(", ... (+${count - names.len()} more)") }
+    .Some("scene has ${count + 1} objects, but exported/rendered only the last part ('$last') because --scene was not set (omitted: $list). Pass --scene to export/render all ${count + 1} objects together.")
+}
+
+/// What to tell someone whose file has parts that only served to make others.
+fn Scene.helpers_text(s: Scene) -> Option<str> {
+    let names = Vec.new<str>()
+    for x in s.state.consumed {
+        if s.find(x) is .Some(_) { names.push(x.clone()) }
+    }
+    if names.is_empty() { return .None }
+    names.sort()
+    .Some("--scene includes ${names.len()} consumed helper part(s) [${std.text.join(names, ", ")}]; prefix helpers with '_' or call del() to omit them from multi-part exports.")
+}

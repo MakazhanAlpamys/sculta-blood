@@ -1,0 +1,340 @@
+namespace sculta
+
+/// Something to export: a mesh of the scene and where it stands.
+struct Export {
+    name: str
+    group: str
+    mesh: u32
+    /// The copies of one instance set have the same number.
+    owner: u64
+    place: Placement
+    /// JSON for the `extras` of the node, or nothing.
+    extras: str
+}
+
+struct GltfNode {
+    name: str
+    mesh: Option<u64>
+    children: Vec<u64>
+    place: Placement
+    extras: str
+}
+
+/// A glTF file under construction. The lists hold JSON text. Upstream passes the finished file
+/// through its JSON library, so all keys are in alphabetical order.
+struct Gltf {
+    bin: std.bytes.Bytes
+    views: Vec<str>
+    accessors: Vec<str>
+    materials: Vec<str>
+    /// What `materials` was made of.
+    looks: Vec<Material>
+    extensions: Set<str>
+    meshes: Vec<str>
+    nodes: Vec<GltfNode>
+    roots: Vec<u64>
+    group_nodes: Map<str, u64>
+}
+
+fn Gltf.new() -> Gltf {
+    Gltf {
+        bin: std.bytes.Bytes.new(), views: [], accessors: [], materials: [], looks: [], extensions: Set.new(), meshes: [], nodes: []
+        roots: [], group_nodes: Map.new()
+    }
+}
+
+fn pad_to_four(mut b: std.bytes.Bytes, fill: u8) { while b.len() % 4 != 0 { b.push_byte(fill) } }
+
+/// Display sRGB to linear light.
+fn to_linear(c: f32) -> f32 needs { Libm } { if c <= 0.04045 { c / 12.92 } else { Libm.powf((c + 0.055) / 1.055, 2.4) } }
+
+fn Gltf.material_json(mut g: Gltf, m: Material) -> str needs { Libm } {
+    let out = "{"
+    if m.color[3] < 1.0 - 1e-4 { out.push("\"alphaMode\":\"BLEND\",") }
+    if m.double_sided { out.push("\"doubleSided\":true,") }
+    let extra = Vec.new<str>()
+    if m.emissive_strength > 1e-4 && (m.emissive[0] > 1e-6 || m.emissive[1] > 1e-6 || m.emissive[2] > 1e-6) {
+        let e = m.emissive
+        out.push("\"emissiveFactor\":[${json_num32(to_linear(e[0]))},${json_num32(to_linear(e[1]))},${json_num32(to_linear(e[2]))}],")
+        if (m.emissive_strength - 1.0).abs() > 1e-4 {
+            extra.push(g.extension("emissive_strength", "emissiveStrength", m.emissive_strength.max(0.0)))
+        }
+    }
+    let ior = m.ior.clamp(1.0, 3.0)
+    if (ior - 1.5).abs() > 1e-4 { extra.push(g.extension("ior", "ior", ior)) }
+    let transmission = m.transmission.clamp(0.0, 1.0)
+    if transmission > 1e-4 { extra.push(g.extension("transmission", "transmissionFactor", transmission)) }
+    if !extra.is_empty() { out.push("\"extensions\":{${std.text.join(extra, ",")}},") }
+    let c = [to_linear(m.color[0]), to_linear(m.color[1]), to_linear(m.color[2]), m.color[3].clamp(0.0, 1.0)]
+    out.push("\"name\":${json_text(m.name)},\"pbrMetallicRoughness\":{\"baseColorFactor\":[")
+    out.push("${json_num32(c[0])},${json_num32(c[1])},${json_num32(c[2])},${json_num32(c[3])}],")
+    out.push("\"metallicFactor\":${json_num32(m.metallic.clamp(0.0, 1.0))},\"roughnessFactor\":${json_num32(m.roughness.clamp(0.0, 1.0))}}}")
+    out
+}
+
+fn Gltf.extension(mut g: Gltf, name: str, field: str, value: f32) -> str {
+    let full = "KHR_materials_$name"
+    g.extensions.insert(full.clone())
+    "\"$full\":{\"$field\":${json_num32(value)}}"
+}
+
+/// The number of the material in the file, adding it if it is new.
+fn Gltf.slot_of(mut g: Gltf, m: Material) -> u64 needs { Libm } {
+    for i in 0..g.looks.len() {
+        if g.looks[i] == m { return i }
+    }
+    let json = g.material_json(m)
+    g.materials.push(json)
+    g.looks.push(m.clone())
+    g.looks.len() - 1
+}
+
+/// Describe the bytes from `start` on. `rest` holds the fields of the accessor after `bufferView`.
+fn Gltf.describe(mut g: Gltf, start: u64, target: u64, rest: str) -> u64 {
+    let id = g.views.len()
+    g.views.push("{\"buffer\":0,\"byteLength\":${g.bin.len() - start},\"byteOffset\":$start,\"target\":$target}")
+    g.accessors.push("{\"bufferView\":$id,$rest}")
+    id
+}
+
+/// Append one vector per vertex and return where they start.
+fn Gltf.put_vectors(mut g: Gltf, list: [[f32; 3]]) -> u64 {
+    let start = g.bin.len()
+    g.bin.reserve(list.len() * 12)
+    for v in list {
+        g.bin.push_u32_le(v[0].to_bits())
+        g.bin.push_u32_le(v[1].to_bits())
+        g.bin.push_u32_le(v[2].to_bits())
+    }
+    start
+}
+
+/// How the bounds of the vertices are written.
+@derive(Copy, Eq)
+enum BoundsStyle {
+    /// As the 32-bit numbers they are.
+    Short
+    /// Widened to 64 bits.
+    Wide
+}
+
+fn bound_text(v: [f32; 3], style: BoundsStyle) -> str {
+    match style {
+        .Short => "[${num32(v[0])},${num32(v[1])},${num32(v[2])}]"
+        .Wide => "[${json_num32(v[0])},${json_num32(v[1])},${json_num32(v[2])}]"
+    }
+}
+
+/// Store the buffers of `p` and return the JSON of the primitive.
+fn Gltf.put_pack(mut g: Gltf, p: Pack, slot: Option<u64>, extras: str, style: BoundsStyle) -> str {
+    pad_to_four(mut g.bin, 0)
+    let count = p.places.len()
+    let (low, high) = p.bounds()
+    let start = g.put_vectors(p.places)
+    let places = g.describe(start, 34962, "\"componentType\":5126,\"count\":$count,\"max\":${bound_text(high, style)},\"min\":${bound_text(low, style)},\"type\":\"VEC3\"")
+    start = g.put_vectors(p.normals)
+    let normals = g.describe(start, 34962, "\"componentType\":5126,\"count\":$count,\"type\":\"VEC3\"")
+    start = g.bin.len()
+    let kind: u64 = if count <= 65535 { 5123 } else { 5125 }
+    if kind == 5123 {
+        g.bin.reserve(p.corners.len() * 2)
+        for c in p.corners { g.bin.push_u16_le(c.to_u16()) }
+    } else {
+        g.bin.reserve(p.corners.len() * 4)
+        for c in p.corners { g.bin.push_u32_le(c) }
+    }
+    let corners = g.describe(start, 34963, "\"componentType\":$kind,\"count\":${p.corners.len()},\"type\":\"SCALAR\"")
+    pad_to_four(mut g.bin, 0)
+    let material = if slot is .Some(s) { ",\"material\":$s" } else { "" }
+    "{\"attributes\":{\"NORMAL\":$normals,\"POSITION\":$places}$extras,\"indices\":$corners$material,\"mode\":4}"
+}
+
+fn direction_text(d: V3) -> str { json_triple(y_up(d.normalized())) }
+
+fn y_up(p: V3) -> V3 { v3(p.x, p.z, -p.y) }
+
+/// A surface as upstream's own readers expect it in the extras of a mesh.
+fn Surface.file_json(s: Surface, k: f64) -> str {
+    let o = json_triple(y_up(s.origin.mul(k)))
+    let a = direction_text(s.axis)
+    let x = direction_text(s.ref_dir)
+    let r = json_num(s.radius * k)
+    match s.kind {
+        .Plane => "{\"k\":\"plane\",\"n\":$a,\"o\":$o,\"x\":$x}"
+        .Cylinder => "{\"a\":$a,\"k\":\"cyl\",\"o\":$o,\"r\":$r,\"x\":$x}"
+        .Cone => "{\"a\":$a,\"k\":\"cone\",\"o\":$o,\"r\":$r,\"sa\":${json_num(s.extra)},\"x\":$x}"
+        .Sphere => "{\"a\":$a,\"c\":$o,\"k\":\"sphere\",\"r\":$r,\"x\":$x}"
+        .Torus => "{\"a\":$a,\"c\":$o,\"k\":\"torus\",\"r\":$r,\"r2\":${json_num(s.extra * k)},\"x\":$x}"
+    }
+}
+
+/// Number the surfaces from 1 in the order of their first triangle; 0 is an unused one.
+fn number_surfaces(m: Mesh, packs: [Pack], k: f64) -> (Vec<u64>, Vec<str>) {
+    let numbers = Vec.filled<u64>(m.surfaces.len(), 0)
+    let list = Vec.new<str>()
+    for p in packs {
+        for (s, _) in p.surfaces {
+            if s == NO_SURFACE || numbers[s.to_u64()] != 0 { continue }
+            list.push(m.surfaces[s.to_u64()].file_json(k))
+            numbers[s.to_u64()] = list.len()
+        }
+    }
+    (numbers, list)
+}
+
+/// Which triangles were quads and which surfaces they lie on, as runs.
+fn Pack.extras(p: Pack, numbers: [u64]) -> str {
+    let fields = Vec.new<str>()
+    if !p.quads.is_empty() {
+        let runs = Vec.new<str>()
+        let from = p.quads[0].to_u64()
+        let count: u64 = 0
+        for q in p.quads {
+            if from + count * 2 != q.to_u64() {
+                runs.push("[$from,$count]")
+                from = q.to_u64()
+                count = 0
+            }
+            count += 1
+        }
+        runs.push("[$from,$count]")
+        fields.push("\"quad_tris\":[${std.text.join(runs, ",")}]")
+    }
+    let runs = Vec.new<str>()
+    let last: i64 = 0
+    let count: u64 = 0
+    let any_surface = false
+    for (s, is_same) in p.surfaces {
+        let number: i64 = if s == NO_SURFACE { 0 } else { numbers[s.to_u64()].to_i64() }
+        let code = if is_same { number } else { -number }
+        if code != 0 { any_surface = true }
+        if code != last && count > 0 {
+            runs.push("[$count,$last]")
+            count = 0
+        }
+        last = code
+        count += 1
+    }
+    if any_surface {
+        runs.push("[$count,$last]")
+        fields.push("\"sculta_tri_surfaces\":[${std.text.join(runs, ",")}]")
+    }
+    if fields.is_empty() { "" } else { ",\"extras\":{${std.text.join(fields, ",")}}" }
+}
+
+/// Add a mesh. `None` if it has no triangles.
+fn Gltf.put_mesh(mut g: Gltf, m: Mesh, name: str, k: f64, style: BoundsStyle) -> Option<u64> needs { Libm } {
+    let packs = m.packs(k)
+    if packs.is_empty() { return .None }
+    let (numbers, surfaces) = number_surfaces(m, packs, k)
+    let parts = Vec.new<str>()
+    for p in packs {
+        let slot = if m.materials.is_empty() { Option<u64>.None } else { Option<u64>.Some(g.slot_of(m.materials[p.mat])) }
+        parts.push(g.put_pack(p, slot, p.extras(numbers), style))
+    }
+    let extras = if surfaces.is_empty() { "" } else { "\"extras\":{\"sculta_surfaces\":[${std.text.join(surfaces, ",")}]}," }
+    g.meshes.push("{$extras\"name\":${json_text(name)},\"primitives\":[${std.text.join(parts, ",")}]}")
+    .Some(g.meshes.len() - 1)
+}
+
+/// The place of something relative to the origin of its group.
+fn local_place(p: Placement, group: str, origins: Map<str, V3>, k: f64) -> Placement {
+    let q = p.clone()
+    if origins.lookup(group) is .Some(o) { q.at = q.at.sub(o) }
+    q.to_gltf(k)
+}
+
+/// The node of a group, made on first use together with those above it.
+fn Gltf.group_node(mut g: Gltf, path: str, origins: Map<str, V3>, k: f64) -> Option<u64> {
+    let parent = Option<u64>.None
+    let above = ""
+    for step in path.split("/") {
+        if step.is_empty() { continue }
+        let here = if above.is_empty() { step.clone() } else { "$above/$step" }
+        if g.group_nodes.lookup(here) is .Some(known) {
+            parent = .Some(known)
+        } else {
+            let place = AT_ORIGIN
+            if origins.len() > 0 { place = local_place(Placement.moved(origins.lookup(here) ?? ZERO), above, origins, k) }
+            let id = g.attach(GltfNode { name: step.clone(), mesh: .None, children: [], place, extras: "" }, parent)
+            g.group_nodes.insert(here.clone(), id)
+            parent = .Some(id)
+        }
+        above = here
+    }
+    parent
+}
+
+fn Gltf.attach(mut g: Gltf, move n: GltfNode, parent: Option<u64>) -> u64 {
+    let id = g.nodes.len()
+    g.nodes.push(move n)
+    if parent is .Some(p) { g.nodes[p].children.push(id) } else { g.roots.push(id) }
+    id
+}
+
+fn join_numbers(list: [u64]) -> str {
+    let out = Vec.new<str>()
+    for x in list { out.push("$x") }
+    std.text.join(out, ",")
+}
+
+fn GltfNode.json(n: GltfNode) -> str {
+    let out = "{"
+    if !n.children.is_empty() { out.push("\"children\":[${join_numbers(n.children)}],") }
+    if !n.extras.is_empty() { out.push("\"extras\":${n.extras},") }
+    if n.mesh is .Some(m) { out.push("\"mesh\":$m,") }
+    out.push("\"name\":${json_text(n.name)}")
+    let p = n.place
+    if p.is_turned() { out.push(",\"rotation\":${node_numbers(p.turn)}") }
+    if p.is_scaled() { out.push(",\"scale\":${node_numbers([p.scale.x, p.scale.y, p.scale.z])}") }
+    let is_moved = if n.mesh is .None { p.at != ZERO } else { p.is_moved() }
+    if is_moved { out.push(",\"translation\":${node_numbers([p.at.x, p.at.y, p.at.z])}") }
+    out.push("}")
+    out
+}
+
+fn json_num32(x: f32) -> str { json_num(x.to_f64()) }
+
+/// Numbers of a node, which take the trip through the JSON library here and not in `finish`.
+fn node_numbers(list: [f64]) -> str {
+    let out = Vec.new<str>()
+    for x in list { out.push(reprinted(json_num32(x.to_f32()))) }
+    "[${std.text.join(out, ",")}]"
+}
+
+/// The finished binary file. `is_shifted` marks a scene with a boolean that needed a shifted tool.
+fn Gltf.finish(g: Gltf, unit: Unit, is_shifted: bool) -> std.bytes.Bytes {
+    let head = "{\"accessors\":[${std.text.join(g.accessors, ",")}],\"asset\":{\"extras\":{"
+    if is_shifted { head.push("\"boolean_approximate\":true,") }
+    head.push("\"sculta_unit\":\"${unit.symbol()}\",\"sculta_version\":\"0.6.0\",\"sculta_yup\":true},\"generator\":\"sculta-core 0.6.0\",\"version\":\"2.0\"},")
+    head.push("\"bufferViews\":[${std.text.join(g.views, ",")}],\"buffers\":[{\"byteLength\":${g.bin.len()}}],")
+    if g.extensions.len() > 0 {
+        let names = Vec.new<str>()
+        for x in g.extensions.items_view() { names.push("\"$x\"") }
+        names.sort()
+        head.push("\"extensionsUsed\":[${std.text.join(names, ",")}],")
+    }
+    if !g.materials.is_empty() { head.push("\"materials\":[${std.text.join(g.materials, ",")}],") }
+    head.push("\"meshes\":[${std.text.join(g.meshes, ",")}],\"nodes\":[")
+    // Upstream adds the unit, the version and the extras of the nodes to the finished text, which
+    // costs all other numbers a trip through its JSON library. The mark of a shifted tool is added
+    // later still, and costs another trip.
+    let json = reprint_json(std.bytes.of_str(head))
+    let nodes = Vec.new<str>()
+    for n in g.nodes { nodes.push(n.json()) }
+    json.push_str("${std.text.join(nodes, ",")}],\"scene\":0,\"scenes\":[{\"nodes\":[${join_numbers(g.roots)}]}]}")
+    if is_shifted { json = reprint_json(json) }
+    pad_to_four(mut json, ' ')
+    let out = std.bytes.Bytes.with_capacity(28 + json.len() + g.bin.len())
+    out.push_str("glTF")
+    out.push_u32_le(2)
+    out.push_u32_le((28 + json.len() + g.bin.len()).to_u32())
+    out.push_u32_le(json.len().to_u32())
+    out.push_str("JSON")
+    out.push_bytes(json)
+    out.push_u32_le(g.bin.len().to_u32())
+    out.push_str("BIN")
+    out.push_byte(0)
+    out.push_bytes(g.bin)
+    out
+}

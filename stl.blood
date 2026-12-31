@@ -1,0 +1,58 @@
+namespace sculta
+
+fn put_vector(mut out: std.bytes.Bytes, p: V3) {
+    out.push_u32_le(p.x.to_f32().to_bits())
+    out.push_u32_le(p.y.to_f32().to_bits())
+    out.push_u32_le(p.z.to_f32().to_bits())
+}
+
+/// Whether a quad is cut from its first to its third corner. Unlike `splits_first` this takes the
+/// unit normal, which decides differently for a few bent quads.
+fn cuts_first(p: [V3; 4], n: V3) -> bool {
+    let first = turns_along(p[0], p[1], p[2], n) && turns_along(p[0], p[2], p[3], n)
+    let second = turns_along(p[1], p[2], p[3], n) && turns_along(p[1], p[3], p[0], n)
+    if first != second { first } else { p[0].sub(p[2]).len_sq() <= p[1].sub(p[3]).len_sq() }
+}
+
+fn turns_along(a: V3, b: V3, c: V3, n: V3) -> bool { b.sub(a).cross(c.sub(a)).dot(n) >= 0.0 }
+
+/// The mesh as a binary STL file.
+fn Mesh.stl(m: Mesh) -> std.bytes.Bytes {
+    let count = m.count_tris()
+    let out = std.bytes.Bytes.with_capacity(84 + count * 50)
+    out.push_str("sculta-core 0.4 binary STL")
+    out.resize(80, 0)
+    out.push_u32_le(count.to_u32())
+    let tris = Vec.new<Tri>()
+    for f in 0..m.faces.len() {
+        let c = m.corners(f)
+        let n = m.normal(f)
+        tris.clear()
+        if c.len() == 4 {
+            if cuts_first([m.at(c[0]), m.at(c[1]), m.at(c[2]), m.at(c[3])], n) {
+                tris.push(Tri { a: c[0], b: c[1], c: c[2] })
+                tris.push(Tri { a: c[0], b: c[2], c: c[3] })
+            } else {
+                tris.push(Tri { a: c[1], b: c[2], c: c[3] })
+                tris.push(Tri { a: c[1], b: c[3], c: c[0] })
+            }
+        } else {
+            m.triangulate(f, mut tris)
+        }
+        for t in tris {
+            put_vector(mut out, n)
+            put_vector(mut out, m.at(t.a))
+            put_vector(mut out, m.at(t.b))
+            put_vector(mut out, m.at(t.c))
+            out.push_u16_le(0)
+        }
+    }
+    out.put_u32_le(80, ((out.len() - 84) / 50).to_u32())
+    out
+}
+
+fn Mesh.count_tris(m: Mesh) -> u64 {
+    let n: u64 = 0
+    for f in 0..m.faces.len() { n += m.corners(f).len().saturating_sub(2) }
+    n
+}

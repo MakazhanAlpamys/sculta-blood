@@ -8,6 +8,12 @@ struct Options {
     json: bool
     unit: Option<Unit>
     chord_tol: Option<f64>
+    /// The files to export to.
+    outs: Vec<str>
+    /// Export everything instead of the part that was changed last.
+    whole_scene: bool
+    pivot: Pivot
+    smooth_deg: Option<f64>
 }
 
 const USAGE: str = """
@@ -17,7 +23,10 @@ sculta (Blood) - headless 3D modelling
 
   --json                 print the full report as JSON
   --strict, --no-strict  refuse parts that are not closed solids (default: refuse)
-  --scene                accepted for compatibility: a report always covers every part
+  -o, --out FILE[,FILE]  export the part that was changed last as .glb, .stl or .obj
+  --scene                export every part and instance
+  --pivot NAME           put the origin of exported parts at origin, center or base
+  --smooth DEGREES       smooth exported edges up to this angle (default 35; 0 = flat)
   -u, --unit UNIT        m, cm, mm, um, in or ft
   --chord-tol X          give round shapes enough sides to stay within X of the true surface
 
@@ -37,7 +46,7 @@ fn value_of(args: [str], i: u64, need: str) -> str fails { Misuse } {
 }
 
 fn parse_options(args: [str]) -> Options fails { Misuse } {
-    let o = Options { file: "-", strict: true, json: false, unit: .None, chord_tol: .None }
+    let o = Options { file: "-", strict: true, json: false, unit: .None, chord_tol: .None, outs: [], whole_scene: false, pivot: .Origin, smooth_deg: .None }
     let ended = false
     let i: u64 = 0
     while i < args.len() {
@@ -53,7 +62,27 @@ fn parse_options(args: [str]) -> Options fails { Misuse } {
             "--json" => { o.json = true }
             "--strict" => { o.strict = true }
             "--no-strict" => { o.strict = false }
-            "--scene" => {}
+            "--scene" => { o.whole_scene = true }
+            "--out" | "-o" => {
+                let list = value_of(args, i - 1, "path") catch { Misuse { .. } => fail Misuse { why: "--out requires path" } }
+                for path in list.split(",") {
+                    if path.trim().is_empty() { fail Misuse { why: "--out list contains an empty path ('$list')" } }
+                    o.outs.push(path.trim().clone())
+                }
+                i += 1
+            }
+            "--pivot" => {
+                let name = value_of(args, i - 1, "value (origin|center|base)")?
+                o.pivot = Pivot.parse(name) catch { Fault { msg, .. } => fail Misuse { why: msg } }
+                i += 1
+            }
+            "--smooth" => {
+                let text = if i < args.len() { args[i].clone() } else { "" }
+                let deg = std.num.parse_f64(text) catch { std.Malformed { .. } => -1.0 }
+                if !(deg.is_finite() && deg >= 0.0) { fail Misuse { why: "--smooth requires an angle in degrees (e.g. 35; 0 = flat)" } }
+                o.smooth_deg = .Some(deg.min(180.0))
+                i += 1
+            }
             "--unit" | "-u" => {
                 let name = value_of(args, i - 1, "value (m|cm|mm|um|in|ft)")?
                 o.unit = .Some(Unit.parse(name) catch { Fault { msg, .. } => fail Misuse { why: msg } })
@@ -88,21 +117,43 @@ fn read_script(file: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Fau
     std.text.from_utf8_slice(b[start..]) catch { std.Malformed { .. } => fail fault("cannot read '$file': stream did not contain valid UTF-8") }
 }
 
-/// Print an error where scripts look for it.
-fn report_failure(msg: str, json: bool) needs { std.sys.Stdio } fails { std.sys.IoError } {
-    if !json { return std.sys.Stdio.eprintln("ERR: $msg") }
+/// Print an error where scripts look for it, after the warnings that came before it.
+fn report_failure(msg: str, warnings: [str], json: bool) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if !json {
+        for w in warnings { std.sys.Stdio.eprintln("WARN: $w") }
+        return std.sys.Stdio.eprintln("ERR: $msg")
+    }
     let w = std.json.Writer.new()
     w.begin_object()
     w.field_str("error", msg)
     w.field_bool("ok", false)
+    if !warnings.is_empty() {
+        w.key("warnings")
+        w.begin_array()
+        for text in warnings { w.str(text) }
+        w.end_array()
+    }
     w.end_object()
     std.sys.Stdio.write_out("${w.finish()}\n")?
+}
+
+/// Write the files that were asked for.
+fn export_files(mut s: Scene, o: Options) needs { std.sys.Fs, Libm } fails { Fault } {
+    // Refuse an unknown format before replacing any file.
+    if o.outs.len() > 1 {
+        for path in o.outs { check_format(path, o.whole_scene) catch { Fault { msg, .. } => fail fault("$path: $msg") } }
+    }
+    for path in o.outs {
+        let what = if o.whole_scene { "scene export" } else { "export" }
+        let bytes = s.file_for(path, o.whole_scene) catch { Fault { msg, .. } => fail fault("$what failed: $msg") }
+        std.sys.Fs.write(path, bytes.into_vec()) catch { std.sys.IoError { .. } => fail fault("$what failed: operation failed: create $path: cannot write the file") }
+    }
 }
 
 fn evaluate(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, Libm } fails { std.sys.IoError } {
     let src = read_script(o.file) catch {
         Fault { msg, .. } => {
-            report_failure(msg, o.json)?
+            report_failure(msg, [], o.json)?
             return 1
         }
     }
@@ -110,14 +161,28 @@ fn evaluate(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, Libm } fails { 
     let e = Eval.new()
     e.scene.strict = o.strict
     e.scene.state.chord_tol = o.chord_tol
+    e.scene.state.pivot = o.pivot
+    e.scene.state.smooth_deg = o.smooth_deg
     if o.unit is .Some(u) { e.scene.state.unit = u }
     e.run(src) catch {
         Fault { msg, strict } => {
-            report_failure(msg, o.json)?
+            report_failure(msg, [], o.json)?
             return if o.strict && strict { 3 } else { 1 }
         }
     }
     let report = e.scene.observe((std.perf.now_ns() - start).to_f64() / 1e6, [])
+    if !o.outs.is_empty() {
+        if (if o.whole_scene { e.scene.helpers_text() } else { e.scene.left_out_text() }) is .Some(note) {
+            std.sys.Stdio.eprintln("NOTE: $note")
+            if o.json && !o.whole_scene { report.warnings.push(note) }
+        }
+        export_files(mut e.scene, o) catch {
+            Fault { msg, .. } => {
+                report_failure(msg, report.warnings, o.json)?
+                return 1
+            }
+        }
+    }
     std.sys.Stdio.write_out(if o.json { "${e.scene.json(report)}\n" } else { "${report.text}\n" })?
     if o.strict && !report.ok { 3 } else { 0 }
 }

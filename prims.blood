@@ -25,7 +25,8 @@ pub fn make_box(sx: f64, sy: f64, sz: f64, op: u32) -> Mesh {
 
 fn Mesh.box_side(mut m: Mesh, tag: str, normal: V3, at: f64, corners: [u32], op: u32) {
     let set = m.tag_set([tag.clone()])
-    let surf = m.add_surface(Surface.plane(normal.mul(at), normal))
+    // Adding zero turns the -0 of a negative normal into 0, which shows in exported files.
+    let surf = m.add_surface(Surface.plane(normal.mul(at).add(ZERO), normal))
     m.add_face(corners, set, op, surf)
 }
 

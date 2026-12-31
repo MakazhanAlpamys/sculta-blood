@@ -152,12 +152,17 @@ fn flat_point(p: V3, ctx: str) -> P2 fails { Fault } {
 
 pub fn Val.as_pivot(v: Val, ctx: str) -> Pivot fails { Fault } {
     if v is .Triple(_) | .List(_) { return .Point(v.as_point(ctx)?) }
-    let name = std.text.ascii_lower_str(v.as_text(ctx)?.trim())
+    let name = v.as_text(ctx)?
+    Pivot.parse(name) catch { Fault { msg, .. } => fail fault("$ctx: $msg") }
+}
+
+fn Pivot.parse(text: str) -> Pivot fails { Fault } {
+    let name = std.text.ascii_lower_str(text.trim())
     match name {
         "origin" | "world" => .Origin
         "center" | "centre" => .Center
         "base" | "bottom" => .Base
-        _ => fail fault("$ctx: unknown pivot '$name' (expected origin, center, base, or a point (x,y,z))")
+        _ => fail fault("unknown pivot '$name' (expected origin, center, base, or a point (x,y,z))")
     }
 }
 

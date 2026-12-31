@@ -2,5 +2,5 @@ Package {
     name: "sculta"
     version: "0.1.0"
     entry: "sculta.main"
-    ffi: Ffi { symbols: ["sin", "cos", "tan", "asin", "acos", "atan", "atan2", "exp", "expm1", "log", "pow", "_hypot"] }
+    ffi: Ffi { symbols: ["sin", "cos", "tan", "asin", "acos", "atan", "atan2", "exp", "expm1", "log", "pow", "powf", "_hypot"] }
 }

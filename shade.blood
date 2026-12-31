@@ -1,0 +1,222 @@
+namespace sculta
+
+/// What the shading of a face depends on.
+@derive(Copy)
+struct ShadeFace {
+    /// Of the whole flat area around the face, if the shading is weighted.
+    normal: V3
+    area: f64
+    /// The cosine of the smoothing angle, or `None` for a flat face.
+    limit: Option<f64>
+    weighted: bool
+    /// The smoothing span. Faces of different spans do not blend.
+    span: u32
+    is_bevel: bool
+}
+
+/// The corners around every vertex, in face order. Those of vertex `v` end at `ends[v]`.
+struct Fans {
+    ends: Vec<u32>
+    corners: Vec<u32>
+}
+
+fn Mesh.fans(m: Mesh) -> Fans {
+    let at = Vec.filled<u32>(m.verts.len() + 1, 0)
+    for v in m.loops { at[v.to_u64() + 1] += 1 }
+    for i in 1..at.len() { at[i] += at[i - 1] }
+    let out = Vec.filled<u32>(m.loops.len(), 0)
+    for c in 0..m.loops.len() {
+        let v = m.loops[c].to_u64()
+        out[at[v].to_u64()] = c.to_u32()
+        at[v] += 1
+    }
+    at.truncate(m.verts.len())
+    Fans { ends: move at, corners: move out }
+}
+
+fn Fans.at(f: Fans, v: u32) -> [u32] {
+    let i = v.to_u64()
+    f.corners.view_of()[if i == 0 { 0 } else { f.ends[i - 1].to_u64() }..f.ends[i].to_u64()]
+}
+
+/// The corners before and after corner `c` of a face that has the corners `from..end`.
+fn before_and_after(c: u64, from: u64, end: u64) -> (u64, u64) { (if c == from { end - 1 } else { c - 1 }, if c + 1 == end { from } else { c + 1 }) }
+
+fn Mesh.shade_faces(m: Mesh) -> Vec<ShadeFace> needs { Libm } {
+    let spans = m.all_spans()
+    let is_bevel_set = Vec.new<bool>()
+    for tags in m.tag_sets { is_bevel_set.push(tags.any({ t => t is "bevel" | "bevel_corner" })) }
+    let limits = Vec.new<Option<f64>>()
+    for s in spans { limits.push(if s.angle is .Some(deg) && deg > 0.0 { .Some(Libm.cos(to_radians(deg.min(180.0)))) } else { .None }) }
+    let out = Vec.with_capacity<ShadeFace>(m.faces.len())
+    let span: u64 = 0
+    for f in 0..m.faces.len() {
+        while span + 1 < spans.len() && f >= spans[span].face_end { span += 1 }
+        out.push(ShadeFace {
+            normal: m.normal(f)
+            area: (0.5 * m.area_vector(f).length()).max(1e-12)
+            limit: limits[span]
+            weighted: spans[span].weighted
+            span: span.to_u32()
+            is_bevel: is_bevel_set[m.faces[f].tags.to_u64()]
+        })
+    }
+    out
+}
+
+/// Give all faces of a flat area its common normal and its whole area, so that the triangles a
+/// boolean left there do not matter.
+fn Mesh.merge_flat_areas(m: Mesh, fans: Fans, face_of: [u32], mut faces: Vec<ShadeFace>) {
+    let done = Vec.with_capacity<bool>(faces.len())
+    for f in faces { done.push(!f.weighted || f.limit is .None || f.normal.len_sq() <= 1e-18) }
+    let group = Vec.new<u32>()
+    let stack = Vec.new<u32>()
+    for seed in 0..faces.len() {
+        if done[seed] { continue }
+        done[seed] = true
+        let first = faces[seed]
+        let area: f64 = 0.0
+        let normal = ZERO
+        group.clear()
+        stack.push(seed.to_u32())
+        while !stack.is_empty() {
+            let f = stack[stack.len() - 1].to_u64()
+            stack.truncate(stack.len() - 1)
+            group.push(f.to_u32())
+            area += faces[f].area
+            normal = normal.add(faces[f].normal.mul(faces[f].area))
+            let from = m.start(f)
+            let end = m.faces[f].end.to_u64()
+            for c in from..end {
+                let u = m.loops[c]
+                let v = m.loops[if c + 1 == end { from } else { c + 1 }]
+                if u == v { continue }
+                let (hub, other) = if fans.at(u).len() <= fans.at(v).len() { (u, v) } else { (v, u) }
+                for k in fans.at(hub) {
+                    let g = face_of[k.to_u64()].to_u64()
+                    if done[g] || faces[g].span != first.span || faces[g].is_bevel != first.is_bevel { continue }
+                    if first.normal.dot(faces[g].normal) < 1.0 - 1e-6 { continue }
+                    let (prev, next) = before_and_after(k.to_u64(), m.start(g), m.faces[g].end.to_u64())
+                    if m.loops[prev] != other && m.loops[next] != other { continue }
+                    done[g] = true
+                    stack.push(g.to_u32())
+                }
+            }
+        }
+        let whole = ShadeFace { normal: if normal.len_sq() > 1e-18 { normal.normalized() } else { first.normal }, area: area.max(1e-12), ..first }
+        for f in group { faces[f.to_u64()] = whole }
+    }
+}
+
+/// What corner `c` adds to the normal of its vertex: the normal of the face times its area, if
+/// weighted, and the angle of the corner.
+fn Mesh.corner_pull(m: Mesh, c: u64, f: u64, face: ShadeFace) -> V3 needs { Libm } {
+    let (prev, next) = before_and_after(c, m.start(f), m.faces[f].end.to_u64())
+    let p = m.at(m.loops[c])
+    let back = p.sub(m.at(m.loops[prev])).normalized().neg()
+    let dot = back.dot(m.at(m.loops[next]).sub(p).normalized())
+    let angle = if dot == 0.0 { std.f64.HALF_PI } else { Libm.acos(dot.max(-1.0).min(1.0)).max(1e-4) }
+    face.normal.mul((if face.weighted { face.area } else { 1.0 }) * angle)
+}
+
+/// Whether `n` is exactly along an axis.
+fn is_cardinal(n: V3) -> bool {
+    let x = n.x.to_bits() == 0
+    let y = n.y.to_bits() == 0
+    let z = n.z.to_bits() == 0
+    (x && y && n.z.abs() == 1.0) || (x && z && n.y.abs() == 1.0) || (y && z && n.x.abs() == 1.0)
+}
+
+/// The normal of a corner of face `f`, blended with the faces around the vertex that look nearly
+/// the same way. Bevels do not bend the flat faces next to them, and slivers count for nothing.
+fn Mesh.blend(m: Mesh, fan: [u32], face_of: [u32], faces: [ShadeFace], f: u64, mut pulls: Vec<Option<V3>>) -> V3 needs { Libm } {
+    let me = faces[f]
+    let .Some(limit) = me.limit else { return me.normal }
+    let most_plain: f64 = 0.0
+    let most: f64 = 0.0
+    let is_same = true
+    for c in fan {
+        let g = faces[face_of[c.to_u64()].to_u64()]
+        if !me.blends_with(g, limit) { continue }
+        if g.normal != me.normal { is_same = false }
+        most = most.max(g.area)
+        if !g.is_bevel { most_plain = most_plain.max(g.area) }
+    }
+    if is_same && is_cardinal(me.normal) { return me.normal }
+    let plain_only = me.weighted && most_plain > 0.0
+    let least = if !me.weighted { 0.0 } else if plain_only { most_plain } else { most }
+    let sum = ZERO
+    for c in fan {
+        let k = face_of[c.to_u64()].to_u64()
+        let g = faces[k]
+        if !me.blends_with(g, limit) || (plain_only && g.is_bevel) || g.area * 16.0 < least { continue }
+        if pulls[c.to_u64()] is .None { pulls[c.to_u64()] = .Some(m.corner_pull(c.to_u64(), k, g)) }
+        if pulls[c.to_u64()] is .Some(p) { sum = sum.add(p) }
+    }
+    if sum.len_sq() > 1e-18 { sum.normalized() } else { me.normal }
+}
+
+fn ShadeFace.blends_with(a: ShadeFace, b: ShadeFace, limit: f64) -> bool {
+    b.normal.len_sq() > 1e-18 && a.span == b.span && (a.normal == b.normal || a.normal.dot(b.normal) >= limit - 1e-6)
+}
+
+/// The shading normal of every corner, in the order of `loops`. All have length 1.
+pub fn Mesh.corner_normals(m: Mesh) -> Vec<V3> needs { Libm } {
+    let faces = m.shade_faces()
+    let face_of = m.corner_faces()
+    let out = Vec.with_capacity<V3>(m.loops.len())
+    if !faces.any({ f => f.limit is .Some(_) || f.normal.len_sq() <= 1e-18 }) {
+        for f in face_of { out.push(faces[f.to_u64()].normal) }
+        return out
+    }
+    let own_area = Vec.with_capacity<f64>(faces.len())
+    for f in faces { own_area.push(f.area) }
+    let fans = m.fans()
+    if faces.any({ f => f.weighted && f.limit is .Some(_) }) { m.merge_flat_areas(fans, face_of, mut faces) }
+    for _ in m.loops { out.push(ZERO) }
+    let pulls = Vec.filled<Option<V3>>(m.loops.len(), .None)
+    for v in 0..m.verts.len() {
+        let fan = fans.at(v.to_u32())
+        for i in 0..fan.len() {
+            let c = fan[i].to_u64()
+            let f = face_of[c].to_u64()
+            if faces[f].normal.len_sq() <= 1e-18 {
+                out[c] = m.borrowed_normal(fans, face_of, faces, own_area, f, v.to_u32())
+                continue
+            }
+            // Neighbours in a flat area have the same answer.
+            let known = false
+            for k in 0..i {
+                let g = face_of[fan[k].to_u64()].to_u64()
+                if faces[g].normal == faces[f].normal && faces[g].span == faces[f].span && faces[g].area == faces[f].area {
+                    out[c] = out[fan[k].to_u64()]
+                    known = true
+                    break
+                }
+                if k >= 8 { break }
+            }
+            if !known { out[c] = m.blend(fan, face_of, faces, f, mut pulls) }
+        }
+    }
+    out
+}
+
+/// The normal of a corner of a face that has none: that of the faces around its vertex, or around
+/// any vertex of the face, or up.
+fn Mesh.borrowed_normal(m: Mesh, fans: Fans, face_of: [u32], faces: [ShadeFace], areas: [f64], f: u64, v: u32) -> V3 {
+    let n = sum_around(fans.at(v), face_of, faces, areas).normalized()
+    if n == ZERO {
+        for u in m.corners(f) { n = n.add(sum_around(fans.at(u), face_of, faces, areas)) }
+        n = n.normalized()
+    }
+    if (n.len_sq() - 1.0).abs() < 1e-6 { n } else { Z_AXIS }
+}
+
+fn sum_around(fan: [u32], face_of: [u32], faces: [ShadeFace], areas: [f64]) -> V3 {
+    let sum = ZERO
+    for c in fan {
+        let g = face_of[c.to_u64()].to_u64()
+        if faces[g].normal.len_sq() > 1e-18 { sum = sum.add(faces[g].normal.mul(areas[g])) }
+    }
+    sum
+}

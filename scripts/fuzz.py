@@ -4,17 +4,19 @@
   python scripts/fuzz.py booleans 200        # 200 scripts, seeds 0..199
   python scripts/fuzz.py booleans 50 1000    # seeds 1000..1049
 With --text the messages have to match too, and with --exact numbers may differ by rounding only.
+With --files, and always for the kind `exports`, the exported files are compared as well.
 Scripts that differ are kept in the folder that is printed at the end.
 """
 import math, os, pathlib, random, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 import parity
-from parity import ORACLE, OURS, diff, run
+from parity import ORACLE, OURS, compare_files, diff, run
 
 if "--exact" in sys.argv:
     parity.TOL = 1e-13
 
 TEXT = "--text" in sys.argv
+FILES = "--files" in sys.argv or "exports" in sys.argv
 
 def num(r, lo, hi):
     """Round numbers often make faces touch, which is the hard case."""
@@ -177,12 +179,45 @@ def queries(r):
         text += call + "\n"
     return text
 
+def look(r):
+    """Calls that change how a part is exported but not its shape."""
+    colour = r.choice(["(1, 0, 0)", "(0.8, 0.25, 0.123)", "(0.2, 0.5, 0.9)", "(0.1, 0.1, 0.1, 0.5)"])
+    more = r.choice(["", "", ", metallic=1, roughness=0.2", ", alpha=0.3", ", double_sided=true", ", emissive=(1, 0.5, 0), emissive_strength=3",
+                     ", emissive=(0, 0.2, 0)", ", transmission=0.8, ior=1.33", ", ior=1.7", ', faces="top"', ', faces="sides"'])
+    return r.choice([
+        f' | mat("{r.choice(["m", "n", "two words", "x"])}", {colour}{more})', f' | mat("m", {colour}{more})', f" | color({colour})",
+        f" | smooth({r.choice([0, 20, 35, 60, 91, 180])})", f" | smooth({r.choice([35, 50])}, weighted=false)", " | flat()",
+        f' | pivot({r.choice([chr(34) + "center" + chr(34), chr(34) + "base" + chr(34), chr(34) + "origin" + chr(34), point(r, 2)])})',
+        f' | group("{r.choice(["g", "g/h", "g/h/i", "k"])}"{r.choice(["", ", pivot=" + chr(34) + "base" + chr(34), ", pivot=(1, 2, 3)", ", pivot=" + chr(34) + "center" + chr(34)])})'])
+
+def exports(r):
+    """Several parts with materials, groups, pivots, smoothing, equal shapes and instances."""
+    size = r.choice([1.0, 1.0, 1.0, 0.05, 40.0])
+    options = [o for o in ["--pivot base", "--pivot center", "--smooth 60", "--smooth 0", "-u mm", "-u in"] if r.random() < 0.08]
+    text = "# flags: " + " ".join(options) + "\n" if options else ""
+    names = []
+    for i in range(r.randint(1, 4)):
+        name = f"p{i}"
+        if names and r.random() < 0.4:
+            text += f"{name} = {r.choice(names)}" + r.choice(["", f" | move{point(r, 3 * size)}", f" | rot{point(r, 180)}", " | scale(2)", " | scale(1, 2, 0.5)", " | mirror(x, union=false)"])
+        else:
+            text += start(r, size).replace("a =", f"{name} =", 1)
+            if r.random() < 0.2: text += f' | bevel("{r.choice(["all", "sharp", "vertical"])}", {round(size * r.uniform(0.01, 0.1), 4)}, segs={r.randint(1, 4)})'
+        text += "".join(look(r) for _ in range(r.choice([0, 0, 1, 2, 3]))) + "\n"
+        names.append(name)
+    for i in range(r.choice([0, 0, 1, 2])):
+        spots = "[" + ", ".join(point(r, 3 * size) for _ in range(r.randint(1, 4))) + "]"
+        text += f"inst({r.choice(names)}, name=\"n{i}\", at={spots}{r.choice(['', f', rot={point(r, 90)}', ', scale=2', ', scale=[(1, 2, 3)]'])}{r.choice(['', ', group=' + chr(34) + 'g/h' + chr(34)])})\n"
+    some = f'["{r.choice(names)}"]'
+    text += r.choice(["", "", f'group("g/h", {some}, pivot="base")\n', f'group("g", {some}, pivot={point(r, 2)})\n', 'pivot("center")\n', "smooth(80)\n", 'units("cm")\n'])
+    return text
+
 def check(script):
     """The exit code of the reference, and what our result has different."""
     want = run(ORACLE, script, TEXT)
-    return want["exit"], diff(want, run(OURS, script, TEXT))
+    return want["exit"], diff(want, run(OURS, script, TEXT)) + (compare_files(script, TEXT) if FILES else [])
 
-KINDS = {"booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "queries": queries}
+KINDS = {"booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "queries": queries, "exports": exports}
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
