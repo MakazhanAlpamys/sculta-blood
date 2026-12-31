@@ -1,0 +1,77 @@
+namespace sculta
+
+/// The findings and contacts of a script.
+fn lint_of(src: str, o: LintOptions) -> str needs { Libm } {
+    let s = Scene.new()
+    let _ = s.eval(src) catch { Fault { msg, .. } => return msg }
+    s.lint(o).text()
+}
+
+test "lint tells how parts are placed to each other" {
+    provide { Libm } {
+        let two = "a = box(1, 1, 1)\nb = box(1, 1, 1, at="
+        assert lint_of("$two(3, 0, 0))", LintOptions {}) == "OK lint: 0 findings"
+        assert lint_of("$two(3, 0, 0))", LintOptions { lists_apart: true }).ends_with("contacts: a<->b=DISJOINT(2.0000)")
+        assert lint_of("$two(1, 0, 0))", LintOptions {}) == "OK lint: 0 findings\ncontacts: a<->b=CONTACT"
+        assert lint_of("$two(1.0002, 0, 0))", LintOptions {}).contains("[WARN|GRAZING_GAP] a<->b: unintended micro-gap (min_dist=0.00020)")
+        assert lint_of("$two(0.5, 0, 0))", LintOptions {}).contains("[WARN|PART_INTERSECTION] a<->b: parts volumetrically interpenetrate")
+        assert lint_of("$two(0.5, 0, 0)) | intent(\"seated\")", LintOptions {}).contains("[INFO|PART_INTERSECTION] a<->b: parts volumetrically interpenetrate (intended: seated)")
+    }
+}
+
+test "lint finds shapes that are probably mistakes" {
+    provide { Libm } {
+        assert lint_of("a = box(1, 1, 0.001)", LintOptions {}).contains("[WARN|THIN_WALL] a: paper-thin geometry")
+        assert lint_of("a = box(1, 1, 60)", LintOptions {}).contains("[WARN|EXTREME_ASPECT] a: extreme aspect ratio (60.0:1 > 45.0:1)")
+        assert lint_of("a = box(1, 1, 1) | array(2, (3, 0, 0), union=false) | cut(box(9, 0.2, 0.2))", LintOptions {}).contains("[WARN|FLOATING_SHELL] a: 2 disconnected shells")
+        assert lint_of("a = box(1, 1, 1)", LintOptions { has_raw_box: true }).contains("[INFO|RAW_BOX] a")
+        assert lint_of("x = 1", LintOptions {}).contains("EMPTY_SCENE")
+    }
+}
+
+/// The message of a script that fails.
+fn advice(src: str) -> str needs { Libm } {
+    let s = Scene.new()
+    let _ = s.eval(src) catch { Fault { msg, .. } => return msg }
+    ""
+}
+
+test "errors end with a corrected line that works" {
+    provide { Libm } {
+        assert advice("a = bx(1, 1, 1)").ends_with("fix: a = box(1, 1, 1)")
+        assert advice("a = cube(2)").ends_with("fix: a = box(2)")
+        assert advice("a = cyl(1, 1, sgs=8)").ends_with("fix: a = cyl(1, 1, segs=8)")
+        // The corrected line would fail as well, so it is not offered.
+        assert !advice("a = bx(-1, 1, 1)").contains("fix: a = box(-1")
+    }
+}
+
+test "one script is one step for undo" {
+    provide { Libm } {
+        let s = Scene.new()
+        let run = ["a = box(1, 1, 1)\nb = a | move(5, 0, 0)\nk = 3", "c = box(k, 1, 1)\nd = c", "e = box(1, 1, 1)\nf = nothing"]
+        assert (try s.eval(run[0])).is_ok()
+        assert (try s.eval(run[1])).is_ok()
+        assert s.state.parts.len() == 4 && s.revision == 2
+        assert !(try s.eval(run[2])).is_ok()
+        assert s.state.parts.len() == 4 && s.revision == 2
+        assert s.undo_last() && s.state.parts.len() == 2
+        assert s.undo_last() && s.state.parts.is_empty()
+        assert !s.undo_last()
+    }
+}
+
+fn misuse(args: [str]) -> str needs { std.sys.Stdio } {
+    let _ = parse_options(args, .Lint) catch { Misuse { why } => return why }
+    ""
+}
+
+test "options for lint are checked" {
+    provide { std.sys.Stdio.Capture } {
+        assert misuse(["--profile", "print", "--raw-box", "--contact-tolerance", "0.1", "a.sculta"]) == ""
+        assert misuse(["--profile", "cad"]) == "unknown lint profile 'cad' (valid: general, mechanical, print, visual)"
+        assert misuse(["--contact-tolerance", "-1"]) == "--contact-tolerance must be positive and finite (got '-1')"
+        assert misuse(["--max-faces", "0"]) == "--max-faces must be a positive integer (got '0')"
+        assert misuse(["--draw", "a.svg"]) == "--draw is not implemented in sculta-blood yet"
+    }
+}

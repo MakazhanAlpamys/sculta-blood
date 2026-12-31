@@ -5,20 +5,24 @@
   python scripts/fuzz.py booleans 50 1000    # seeds 1000..1049
 With --text the messages have to match too, and with --exact numbers may differ by rounding only.
 With --files, and always for the kind `exports`, the exported files are compared as well. With
---pictures, three previews with random options are compared.
+--pictures, three previews with random options are compared. With --lint, and always for the kind
+`assembly`, the findings of `lint` and the JSON of `eval` have to be equal character by character.
+The kind `mistakes` damages scripts to compare messages, and `sessions` sends random calls to both
+MCP servers.
 Scripts that differ are kept in the folder that is printed at the end.
 """
-import math, os, pathlib, random, sys, tempfile
+import json, math, os, pathlib, random, re, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 import parity
-from parity import ORACLE, OURS, compare_files, diff, run, compare_preview
+from parity import ORACLE, OURS, compare_files, compare_lint, compare_preview, compare_session, diff, run
 
 if "--exact" in sys.argv:
     parity.TOL = 1e-13
 
-TEXT = "--text" in sys.argv
+TEXT = "--text" in sys.argv or "mistakes" in sys.argv
 FILES = "--files" in sys.argv or "exports" in sys.argv
 PICTURES = "--pictures" in sys.argv
+LINT = "--lint" in sys.argv or "assembly" in sys.argv
 
 def num(r, lo, hi):
     """Round numbers often make faces touch, which is the hard case."""
@@ -233,16 +237,114 @@ def bisect(r):
         text += f" | bisect({normal}, {offset}{r.choice(['', '', ', true', ', clear_inner=true'])})"
     return text + "\n"
 
+def assembly(r):
+    """Parts and copies that touch, overlap, almost touch or stand apart."""
+    size = r.choice([1.0, 1.0, 1.0, 0.05, 40.0])
+    gap = lambda: r.choice([0, 0, 1e-7, 1e-5, 1e-4, 3e-4, 5e-4, 1e-3, 0.01, -1e-6, -0.01, -0.3, 1]) * size
+    text, names, top = "", [], 0.0
+    if r.random() < 0.2: text += f'units("{r.choice(["mm", "cm", "in"])}")\n'
+    for i in range(r.randint(1, 5)):
+        name = r.choice(["_", "", "", "", ""]) + r.choice(["p", "Q", "part_"]) + str(r.randint(0, 11))
+        a, b, c = (round(size * r.choice([0.002, 0.01, 0.1, 0.5, 1, 1, 1, 2, 2, 9, 60]) * r.choice([1, 1, 1.3]), 6) for _ in range(3))
+        shape = r.choice([f"box({a}, {b}, {c})"] * 3 + [f"cyl({a}, {c}, segs={r.choice([8, 24, 48])})", f"sphere({a}, segs={r.choice([8, 24])})", solid(r, size),
+                          f"box({a}, {b}, {c}) | shell({min(a, b, c) / 5})", f"box({a}, {b}, {c}) | array({r.randint(2, 3)}, ({a + gap()}, 0, 0), union=false)",
+                          f"box({a}, {b}, {c}) | cut(box({a / 2}, {b / 2}, {c / 2}))", f'text3d("{r.choice(["i", "ab", "O"])}", height={c}, depth={a})'])
+        text += f"{name} = {shape}"
+        if r.random() < 0.6: text += f" | align(z, min, {round(top + gap(), 9)})"
+        elif names and r.random() < 0.5: text += f" | on({r.choice(names)}, {gap()})"
+        else: text += f" | move{point(r, 2 * size)}"
+        if r.random() < 0.3: text += f' | intent("{r.choice(["seated", "reveal", "display", "sheet"])}")'
+        if r.random() < 0.15: text += f" | rot({r.choice([90, 45, 30])}, 0, {r.choice([0, 17])})"
+        text += "\n"
+        if r.random() < 0.6: top += c
+        names.append(name)
+    for i in range(r.choice([0, 0, 1, 2])):
+        spots = "[" + ", ".join(f"({round(k * size * r.choice([1, 1.0001, 2]), 7)}, {r.choice([0, 0, size])}, {round(top + gap(), 9)})" for k in range(r.randint(1, 5))) + "]"
+        text += f'inst({r.choice(names)}, name="{r.choice(["n", "P", "z"])}{i}", at={spots}{r.choice(["", "", f", rot={point(r, 90)}", ", scale=2"])})\n'
+    if len(names) > 1 and r.random() < 0.3: text += f"{names[0]} | {r.choice(['add', 'cut'])}({names[-1]})\n"
+    return text
+
+# What people write who know another program, or who mistype.
+SLIPS = ["cube(1)", "cube([1, 2, 3], center=true)", "cylinder(h=1, r=2, $fn=32)", "translate([1, 0, 0]) box(1, 1, 1)", "// note", "union() { box(1, 1, 1) }",
+         "a.cut(b)", "b = a - box(1, 1, 1)", "| fillet(0.1)", "| chamfer(0.1, segs=2)", "| hole(0.2)", "import numpy as np", "for i in range(3):", "a = bx(1, 1, 1)",
+         "a = box(1, 1, 1", "a = box(1, 1, 1))", "a = cyl(1, 1, seg=8)", "a = box(1, 1, 1) | colour(1, 0, 0)", "a = b", "assert volume(a) < 0", "x = [1, 2, 3", 'a = "text',
+         "a = sphere(1) | movee(1, 0, 0)", "difference() { }", "print(1)", "a = box(1, 1, 1);", "del a", "a = 1 / 0", "a | rotate([0, 0, 90])", "a = box(1,,1)"]
+
+def mistakes(r):
+    """A script of another kind with some damage."""
+    text = r.choice([start(r, 1.0) + "\n", booleans(r), exports(r), queries(r), assembly(r)])
+    for _ in range(r.choice([1, 1, 1, 2, 3])):
+        lines = text.split("\n")
+        at = r.randrange(len(lines))
+        words = list(re.finditer(r"[A-Za-z_]{2,}", lines[at]))
+        way = r.random()
+        if way < 0.4 and words:
+            w = r.choice(words)
+            old = w[0]
+            k = r.randrange(len(old))
+            new = r.choice([old[:k] + old[k + 1:], old[:k] + r.choice("aeiostrn_") + old[k:], old[:k] + old[k:k + 2][::-1] + old[k + 2:], old.capitalize(), old + "s"])
+            lines[at] = lines[at][:w.start()] + new + lines[at][w.end():]
+        elif way < 0.65 and lines[at]:
+            k = r.randrange(len(lines[at]))
+            lines[at] = lines[at][:k] + r.choice(["", "", "(", ")", ",", "|", "=", "-", ".", "[", "]", '"', " ", "#", "é", "1e999", "$"]) + lines[at][k + 1:]
+        elif way < 0.9:
+            lines.insert(at, r.choice(SLIPS))
+        else:
+            del lines[at]
+        text = "\n".join(lines)
+    return text
+
+def sessions(r):
+    """Calls that change one scene, some of them wrong."""
+    names, out = ["a", "p0", "p1", "n0", "n1_0", "nothing"], []
+    def files():
+        some = [r.choice(["a", "b", "new/c"]) + r.choice([".stl", ".obj", ".glb", ".png", ".png", ".xyz", ""]) for _ in range(r.randint(1, 3))]
+        return r.choice([some, some[0], some + some[:1]])
+    def options():
+        found = {}
+        if r.random() < 0.3: found["part"] = r.choice(names)
+        if r.random() < 0.3: found["scene"] = r.choice([True, True, False, None, 1])
+        if r.random() < 0.3: found["inline"] = r.choice([True, False])
+        if r.random() < 0.6: found["size"] = r.choice([128, 128, 200, 256.0, 0, -1, 1.5, "128", 5000000000])
+        if r.random() < 0.3: found["view"] = r.choice(["iso", "TOP", " left ", "hero", "below", ""])
+        if r.random() < 0.3: found["mode"] = r.choice(["wire", "Section", "scale", "clay", "x-ray"])
+        return found
+    def call():
+        way = r.random()
+        if way < 0.5:
+            script = r.choice([booleans, booleans, exports, exports, assembly, mistakes, queries])(r)
+            script = r.choice([script, script, script, "p1 = box(1, 1, 1)\n", "undo()", 'checkpoint("in")', 'a | move(1, 0, 0)', "", 'del("a")', 'units("mm")', "x = 4\n", "a = box(x, 1, 1)"])
+            found = {"code": script}
+            if r.random() < 0.3: found["strict"] = r.choice([False, False, True, None, "no"])
+            if r.random() < 0.3: found |= {"out": files()} | options()
+            return "eval", found
+        if way < 0.65:
+            return "inspect", r.choice([{}, {}, {"lint": True}, {"part": r.choice(names)}, {"topic": r.choice(["uv", "Scene", "cad"])}, {"part": 3}])
+        if way < 0.85:
+            found = {"action": r.choice(["checkpoint", "checkpoint", "rollback", "rollback", "undo", "undo", "reset", "redo"])}
+            return "tx", found | r.choice([{}, {"tag": r.choice(["t", "u", " t ", ""])}])
+        return "export", r.choice([{"path": r.choice(["d.stl", "d.png", "e.glb", "f.obj"])}, {"paths": files()}, {}]) | options()
+    for i in range(r.randint(3, 12)):
+        name, arguments = call()
+        if r.random() < 0.03: arguments["stirct"] = 1
+        out.append(json.dumps({"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": name, "arguments": arguments}}, ensure_ascii=r.random() < 0.5))
+    return "\n".join(out) + "\n"
+
 def check(script):
     """The exit code of the reference, and what our result has different."""
+    if script.suffix == ".jsonl":
+        return 0, compare_session(script)
     want = run(ORACLE, script, TEXT)
     out = diff(want, run(OURS, script, TEXT)) + (compare_files(script, TEXT) if FILES else [])
     if PICTURES:
         r = random.Random(script.stem)
         out += [d for _ in range(3) for d in compare_preview(script, picture(r), TEXT)]
+    if LINT:
+        out += compare_lint(script, "--no-strict " + random.Random(script.stem).choice(parity.LINTS)) + compare_lint(script, "")
     return want["exit"], out
 
-KINDS = {"booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "queries": queries, "exports": exports, "bisect": bisect}
+KINDS = {"booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "queries": queries, "exports": exports, "bisect": bisect,
+         "assembly": assembly, "mistakes": mistakes, "sessions": sessions}
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
@@ -252,7 +354,7 @@ def main():
     folder = pathlib.Path(tempfile.mkdtemp(prefix="sculta-fuzz-"))
     scripts = []
     for seed in range(first, first + count):
-        path = folder / f"{args[0]}{seed}.sculta"
+        path = folder / f"{args[0]}{seed}.{'jsonl' if kind is sessions else 'sculta'}"
         path.write_text(kind(random.Random(seed)), encoding="utf-8")
         scripts.append(path)
     failed = solids = 0

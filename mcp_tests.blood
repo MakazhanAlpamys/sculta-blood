@@ -1,0 +1,106 @@
+namespace sculta
+
+test "JSON is printed with sorted names and readable numbers" {
+    let j = parse_json("{\"b\": [1, 2.50, 1e21, -0], \"a\": {\"y\": null, \"x\": \"\\u0416\\n\"}, \"b2\": true}") catch { Fault { msg, .. } => json_str(msg) }
+    assert j.print() == "{\"a\":{\"x\":\"Ж\\n\",\"y\":null},\"b\":[1,2.5,1e+21,-0.0],\"b2\":true}"
+    assert j.field("b").items().len() == 4
+    assert j.get("missing") is .None
+}
+
+fn why_not_json(text: str) -> str {
+    let _ = parse_json(text) catch { Fault { msg, .. } => return msg }
+    ""
+}
+
+test "broken JSON is explained like in the original" {
+    assert why_not_json("{\"id\":1,}") == "trailing comma at line 1 column 9"
+    assert why_not_json("[1 2]") == "expected `,` or `]` at line 1 column 4"
+    assert why_not_json("nul") == "EOF while parsing a value at line 1 column 3"
+    assert why_not_json("{} x") == "trailing characters at line 1 column 4"
+    assert why_not_json("1e999") == "number out of range at line 1 column 5"
+}
+
+fn told(mut v: Server, text: str) -> str needs { std.sys.Fs, std.sys.Stdio, Libm } { v.reply_to(text) ?? "nothing" }
+
+/// Call a tool. Answers its text, or all of the message if that has another form.
+fn used(mut v: Server, tool: str, args: str) -> str needs { std.sys.Fs, std.sys.Stdio, Libm } {
+    let reply = told(mut v, "{\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$tool\",\"arguments\":$args}}")
+    let j = parse_json(reply) catch { Fault { .. } => return reply }
+    j.field("result").field("content").items()[0].text_at("text") ?? reply
+}
+
+test "the server answers the messages of the protocol" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, Libm } {
+        let v = new_server()
+        assert told(mut v, "{\"id\":\"x\",\"method\":\"ping\"}") == "{\"id\":\"x\",\"jsonrpc\":\"2.0\",\"result\":{}}"
+        assert told(mut v, "{\"id\":0,\"method\":\"initialize\"}").contains("\"serverInfo\":{\"name\":\"$NAME\",\"version\":\"$VERSION\"}")
+        assert told(mut v, "{\"id\":0,\"method\":\"tools/list\"}").contains("Sculta-Pipe (Z-up")
+        assert told(mut v, "{\"method\":\"notifications/initialized\"}") == "nothing"
+        assert told(mut v, "  ") == "nothing"
+        assert told(mut v, "{\"id\":2,\"method\":\"nope\"}") == "{\"error\":{\"code\":-32601,\"message\":\"method not found: nope\"},\"id\":2,\"jsonrpc\":\"2.0\"}"
+        assert told(mut v, "{").starts_with("{\"error\":{\"code\":-32700,\"message\":\"parse error: EOF while parsing an object")
+        assert told(mut v, "{\"id\":3,\"method\":\"resources/read\",\"params\":{\"uri\":\"sculta://spec/uv\"}}").contains("\"mimeType\":\"text/plain\"")
+        assert told(mut v, "{\"id\":4,\"method\":\"prompts/get\",\"params\":{\"name\":\"visual-review\",\"arguments\":{\"part\":\" lid \"}}}").contains("Review how lid looks")
+    }
+}
+
+test "tools work on one scene" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, Libm } {
+        let v = new_server()
+        assert used(mut v, "eval", "{\"code\":\"a = box(1, 1, 1)\"}").contains("diff: +a (vol=1.000)")
+        assert used(mut v, "tx", "{\"action\":\"checkpoint\",\"tag\":\"one\"}") == "OK checkpoint 'one' saved (parts=1, rev=r1)"
+        // A script that fails changes nothing.
+        assert used(mut v, "eval", "{\"code\":\"b = box(2, 2, 2)\\nc = bx(1)\"}").starts_with("ERR: line 2: bx(): unknown function 'bx'")
+        assert v.scene.state.parts.len() == 1 && v.scene.revision == 1
+        assert used(mut v, "eval", "{\"code\":\"b = box(1, 1, 1, at=(0.5, 0, 0))\"}").contains("lint[WARN|PART_INTERSECTION]: a<->b")
+        assert used(mut v, "export", "{\"path\":\"out/a.stl\",\"part\":\"a\"}") == "OK exported 'out/a.stl' V=8 F=6 WT=ok NM=0 vol=1.000"
+        assert std.sys.Fs.read("out/a.stl")?.len() == 84 + 12 * 50
+        assert used(mut v, "inspect", "{}").ends_with("sync: rev=r2 render=none export=r2(ok)")
+        assert used(mut v, "tx", "{\"action\":\"undo\"}").contains("export=r2(stale)")
+        assert used(mut v, "tx", "{\"action\":\"rollback\"}").starts_with("OK rolled back to 'one'")
+        assert used(mut v, "tx", "{\"action\":\"reset\"}") == "OK scene reset"
+        assert used(mut v, "tx", "{\"action\":\"undo\"}") == "ERR: nothing to undo"
+        assert used(mut v, "eval", "{\"cod\":1}") == "ERR: eval: unknown argument 'cod' (valid: code, inline, mode, out, part, scene, size, strict, view)"
+    }
+}
+
+test "previews are shown to the agent" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, Libm } {
+        let v = new_server()
+        let call = "{\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"eval\",\"arguments\":{\"code\":\"box(1, 1, 1)\",\"out\":\"a.png\",\"size\":128}}}"
+        let content = (parse_json(told(mut v, call)) catch { Fault { .. } => Json.Null }).field("result").field("content").items()
+        assert content.len() == 2 && content[1].says("mimeType", "image/png")
+        assert (content[1].text_at("data") ?? "") == std.enc.base64_str(std.sys.Fs.read("a.png")?, .Standard)
+    }
+}
+
+test "a journal keeps every call" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, Libm } {
+        let v = new_server()
+        v.journal = .Some("log/calls.jsonl")
+        assert used(mut v, "eval", "{\"code\":\"box(1, 1\"}").starts_with("ERR: ")
+        assert used(mut v, "eval", "{\"code\":\"box(1, 1, 1)\"}").starts_with("OK ")
+        let lines = std.sys.Fs.read_text("log/calls.jsonl")?.lines()
+        assert lines.len() == 2
+        let last = parse_json(lines[1]) catch { Fault { .. } => Json.Null }
+        assert last.says("rec", "r2") && last.says("tool", "eval")
+        assert last.field("telemetry").field("is_retry").print() == "true"
+        assert last.field("telemetry").field("code_bytes").print() == "12"
+    }
+}
+
+test "input is cut into lines" {
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed_text("one\n\n  two\r\nlast")
+        let input = Frames.new()
+        let got = Vec.new<str>()
+        loop {
+            match input.next() {
+                .Line(text) => got.push(text)
+                .TooLong => got.push("too long")
+                .End => break
+            }
+        }
+        assert got.view_of() == ["one", "", "  two\r", "last"]
+    }
+}
