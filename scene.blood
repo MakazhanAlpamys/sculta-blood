@@ -217,6 +217,17 @@ fn check_solid_part(name: str, m: Mesh, s: Stats) fails { Fault } {
 
 pub fn broken_promise(part: str, why: str) -> str { "invariant violation on '$part': $why (auto-rolled back)" }
 
+/// Note that `part` went into part `by`.
+pub fn Scene.consume(mut s: Scene, part: str, by: str) {
+    if part != by && s.find(part) is .Some(_) && !s.state.consumed.contains(part) { s.state.consumed.push(part.clone()) }
+}
+
+pub fn Scene.overlaps(s: Scene, a: str, b: str) -> bool {
+    let (i, has_a) = s.slot(a)
+    let (k, has_b) = s.slot(b)
+    has_a && has_b && s.state.parts[i].stats.bounds.overlaps(s.state.parts[k].stats.bounds, 0.0)
+}
+
 pub fn Scene.remove_part(mut s: Scene, name: str) fails { Fault } {
     let (i, found) = s.slot(name)
     if !found { fail unknown_part(s, name) }

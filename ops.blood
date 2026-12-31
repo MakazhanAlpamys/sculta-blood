@@ -1,0 +1,366 @@
+namespace sculta
+
+/// Report channels outside `lo..=hi`; the caller limits them.
+fn Eval.check_range(mut e: Eval, ctx: str, what: str, v: [f32], lo: f32, hi: f32) {
+    let outside = false
+    let over = false
+    let given = Vec.new<str>()
+    let used = Vec.new<str>()
+    for x in v {
+        if x < lo || x > hi { outside = true }
+        if x > hi { over = true }
+        given.push(num32(x))
+        used.push(num32(x.max(lo).min(hi)))
+    }
+    if !outside { return }
+    let one = v.len() == 1
+    let shown = if one { given[0].clone() } else { "(${std.text.join(given, ", ")})" }
+    let held = if one { used[0].clone() } else { "(${std.text.join(used, ", ")})" }
+    let limits = if hi.is_finite() { "${num32(lo)} to ${num32(hi)}" } else { "${num32(lo)} or more" }
+    let hint = if over && what is "color" | "low" | "high" | "shadow" {
+        "; divide values on a 0-255 scale by 255"
+    } else if over && what == "emissive" {
+        "; for a brighter glow raise emissive_strength"
+    } else {
+        ""
+    }
+    e.scene.warn("$ctx: $what=$shown clamped to $held (allowed: $limits)$hint")
+}
+
+fn unit32(x: f32) -> f32 { x.max(0.0).min(1.0) }
+
+fn Args.num32(a: Args, i: u64, keys: [str], other: f64) -> f32 fails { Fault } { a.num_or(i, keys, other)?.to_f32() }
+
+fn Args.key32(a: Args, key: str, other: f64) -> f32 fails { Fault } { a.num_or(std.u64.MAX, [key.clone()], other)?.to_f32() }
+
+/// The material that `mat(...)` describes.
+fn Eval.material(mut e: Eval, a: Args) -> Material fails { Fault } {
+    let ctx = a.ctx
+    let name = if a.arg(0, ["name"]) is .Some(v) { v.as_text(ctx)? } else { "mat" }
+    let c: [f32; 4] = if a.arg(1, ["color"]) is .Some(v) { v.as_rgba(ctx)? } else { [0.78, 0.80, 0.84, 1.0] }
+    let metallic = a.num32(2, ["metallic", "m"], 0.0)?
+    let roughness = a.num32(3, ["roughness", "r"], 0.5)?
+    if a.arg(4, ["alpha", "opacity", "a"]) is .Some(v) { c[3] = v.as_num(ctx)?.to_f32() }
+    e.check_range(ctx, "color", [c[0], c[1], c[2]], 0.0, 1.0)
+    e.check_range(ctx, "alpha", [c[3]], 0.0, 1.0)
+    e.check_range(ctx, "metallic", [metallic], 0.0, 1.0)
+    e.check_range(ctx, "roughness", [roughness], 0.0, 1.0)
+    let glow = if a.key(["emissive"]) is .Some(v) { v.as_point(ctx)? } else { ZERO }
+    let g: [f32; 3] = [glow.x.to_f32(), glow.y.to_f32(), glow.z.to_f32()]
+    e.check_range(ctx, "emissive", g, 0.0, 1.0)
+    let strength = a.key32("emissive_strength", 1.0)?
+    e.check_range(ctx, "emissive_strength", [strength], 0.0, std.f32.INFINITY)
+    let transmission = a.key32("transmission", 0.0)?
+    e.check_range(ctx, "transmission", [transmission], 0.0, 1.0)
+    let ior = a.key32("ior", 1.5)?
+    e.check_range(ctx, "ior", [ior], 1.0, 3.0)
+    let double_sided = if a.key(["double_sided"]) is .Some(v) { v.as_bool(ctx)? } else { false }
+    if a.key(["texture", "map", "base_color_texture", "emissive_texture", "emissive_map"]) is .Some(_) { fail not_ported("$ctx: textures") }
+    Material {
+        name
+        color: [unit32(c[0]), unit32(c[1]), unit32(c[2]), unit32(c[3])]
+        metallic: unit32(metallic)
+        roughness: unit32(roughness)
+        emissive: [unit32(g[0]), unit32(g[1]), unit32(g[2])]
+        emissive_strength: strength.max(0.0)
+        transmission: unit32(transmission)
+        ior: ior.max(1.0).min(3.0)
+        double_sided
+    }
+}
+
+/// The material that `color(...)` describes, named after its channels.
+fn Eval.plain_color(mut e: Eval, a: Args) -> Material fails { Fault } {
+    let ctx = a.ctx
+    let c: [f32; 4] = [0.0, 0.0, 0.0, 1.0]
+    if a.pos.len() == 1 {
+        c = a.pos[0].as_rgba(ctx)?
+    } else {
+        for i in 0..4 {
+            if a.pos.get_view(i) is .Some(v) {
+                c[i] = v.as_num(ctx)?.to_f32()
+            } else if i < 3 {
+                fail fault("$ctx: missing ${["r", "g", "b"][i]}")
+            }
+        }
+    }
+    if a.key(["alpha", "opacity", "a"]) is .Some(v) { c[3] = v.as_num(ctx)?.to_f32() }
+    e.check_range(ctx, "color", [c[0], c[1], c[2]], 0.0, 1.0)
+    e.check_range(ctx, "alpha", [c[3]], 0.0, 1.0)
+    for i in 0..4 { c[i] = unit32(c[i]) }
+    let name = "${fixed(c[0].to_f64(), 2)}_${fixed(c[1].to_f64(), 2)}_${fixed(c[2].to_f64(), 2)}"
+    name = if c[3] < 1.0 - 1e-4 { "rgba_${name}_${fixed(c[3].to_f64(), 2)}" } else { "rgb_$name" }
+    Material { name, color: c, roughness: 0.5 }
+}
+
+/// Give a material to every face, or to those that `faces=` picks.
+fn Mesh.paint(mut m: Mesh, mat: Material, a: Args) needs { Libm } fails { Fault } {
+    let pick = FaceSel.All
+    if a.key(["faces", "tag"]) is .Some(v) {
+        let text = v.as_text(a.ctx)?
+        // A selector with a broken number names no face, as an unknown tag does.
+        pick = FaceSel.parse(text) catch { Fault { .. } => FaceSel.Tag(text) }
+        if m.materials.is_empty() && !(pick is .All) { m.materials.push(Material {}) }
+    }
+    let b = m.bounds()
+    let id = m.add_material(mat)
+    for f in 0..m.faces.len() {
+        if m.picks(f, pick, b) { m.faces[f].mat = id }
+    }
+}
+
+/// `target | op(args)`.
+fn Eval.pipe_op(mut e: Eval, op: str, move target: Val, a: Args, line: u64) -> Val needs { Libm } fails { Fault } {
+    e.pipe_step(op, target, a, line) catch { Fault { msg, strict } => fail Fault { msg: with_usage(op, msg), strict } }
+}
+
+fn Eval.pipe_step(mut e: Eval, op: str, target: Val, a: Args, line: u64) -> Val needs { Libm } fails { Fault } {
+    if word_in("fillet2d chamfer2d offset2d union2d cut2d intersect2d extrude2d", op) { fail not_ported(a.ctx) }
+    let bare = a.pos.is_empty() && a.kw.is_empty()
+    if target is .List(_) && bare && op is "hull" | "merge" { fail not_ported(a.ctx) }
+    let id = e.one_mesh(target, "line $line: pipe into '$op'")?
+    if target is .List(_) && bare && op is "add" | "union" { return .Mesh(id) }
+    a.check(pipe_rule(op))?
+    if !(op is "move" | "translate" | "align_z0" | "mat" | "material") { let _ = e.scene.next_op() }
+    let made = e.change(op, id, a)?
+    .Mesh(e.scene.meshes.put(move made))
+}
+
+/// The mesh of a value; a list of meshes becomes their union.
+fn Eval.one_mesh(e: Eval, v: Val, ctx: str) -> u32 fails { Fault } {
+    let .List(xs) = v else { return v.as_mesh(ctx)? }
+    if xs.is_empty() { fail fault("$ctx: expected mesh, got an empty list") }
+    if xs.len() > MAX_BATCH {
+        fail fault("$ctx: list of ${xs.len()} meshes exceeds limit ($MAX_BATCH). Split into batches of $MAX_BATCH or fewer, or use inst(shape, at=[...]) for repeated copies")
+    }
+    for i in 0..xs.len() {
+        if !(xs[i] is .Mesh(_)) { fail fault("$ctx: expected mesh or list of meshes (item $i is not a mesh)") }
+    }
+    if xs.len() > 1 { fail not_ported("$ctx: union") }
+    xs[0].as_mesh(ctx)?
+}
+
+/// Apply an operation to a mesh that nobody else sees.
+fn Eval.change(mut e: Eval, op: str, id: u32, a: Args) -> Mesh needs { Libm } fails { Fault } {
+    let ctx = a.ctx
+    match op {
+        "move" | "translate" => {
+            let d = if a.pos.len() == 1 { a.pos[0].as_point(ctx)? } else { v3(a.at_or(0, 0.0)?, a.at_or(1, 0.0)?, a.at_or(2, 0.0)?) }
+            let m = e.scene.meshes.take(id)
+            m.translate(d)
+            m
+        }
+        "rot" | "rotate" => {
+            let r = v3(a.at_or(0, 0.0)?, a.at_or(1, 0.0)?, a.at_or(2, 0.0)?)
+            let m = e.scene.meshes.take(id)
+            m.rotate_deg(r.x, r.y, r.z)
+            m
+        }
+        "scale" => {
+            if a.pos.is_empty() { fail fault("$ctx: missing scale") }
+            let x = a.at_or(0, 0.0)?
+            let y = a.at_or(1, x)?
+            let z = a.at_or(2, y)?
+            if !v3(x, y, z).is_finite() || x.abs() <= 1e-9 || y.abs() <= 1e-9 || z.abs() <= 1e-9 {
+                fail fault("$ctx: scale requires non-zero finite axes (sx=${num(x)}, sy=${num(y)}, sz=${num(z)})")
+            }
+            let m = e.scene.meshes.take(id)
+            m.scale(v3(x, y, z))
+            m
+        }
+        "align_z0" => {
+            let z = a.at_or(0, 0.0)?
+            let m = e.scene.meshes.take(id)
+            let b = m.bounds()
+            if b.is_valid() { m.translate(v3(0.0, 0.0, z - b.min.z)) }
+            m
+        }
+        "align" => {
+            let .Some(v) = a.arg(0, ["axis"]) else { fail fault("$ctx: missing axis") }
+            let axis = axis_index(v.as_text(ctx)?, "align", ctx)?
+            let mode = if a.arg(1, ["mode"]) is .Some(t) { t.as_text(ctx)? } else { "min" }
+            let to = a.num_or(2, ["val", "to"], 0.0)?
+            let m = e.scene.meshes.take(id)
+            m.align(axis, mode, to, ctx)?
+            m
+        }
+        "on" | "place_on" => {
+            let .Some(v) = a.pos_first(0, ["base"]) else { fail fault("$ctx: missing base part") }
+            let base = e.scene.meshes.at(v.as_mesh(ctx)?).bounds()
+            let gap = a.num_or(1, ["gap"], 0.0)?
+            let m = e.scene.meshes.take(id)
+            let b = m.bounds()
+            if base.is_valid() && b.is_valid() { m.translate(v3(0.0, 0.0, base.max.z + gap - b.min.z)) }
+            m
+        }
+        "mat" | "material" => {
+            let mat = e.material(a)?
+            let m = e.scene.meshes.take(id)
+            m.paint(mat, a)?
+            m
+        }
+        "color" => {
+            let mat = e.plain_color(a)?
+            let m = e.scene.meshes.take(id)
+            m.paint(mat, a)?
+            m
+        }
+        "smooth" => {
+            let angle = a.num_or(0, ["angle"], 35.0)?
+            let weighted = a.flag_or(1, ["weighted"], true)?
+            let used = angle.max(0.0).min(180.0)
+            if angle.is_finite() && used != angle {
+                e.scene.warn("smooth: angle=${num(angle)} clamped to ${num(used)} (allowed: 0 to 180 degrees)")
+            }
+            let m = e.scene.meshes.take(id)
+            m.smooth_angle = if used > 0.0 { .Some(used) } else { .None }
+            m.weighted_normals = used > 0.0 && weighted
+            m.smooth_spans.clear()
+            m
+        }
+        "flat" => {
+            let m = e.scene.meshes.take(id)
+            m.smooth_angle = .None
+            m.weighted_normals = false
+            m.smooth_spans.clear()
+            m
+        }
+        "pivot" => {
+            let .Some(v) = a.arg(0, ["at", "mode"]) else {
+                fail fault("$ctx: missing pivot (\"origin\", \"center\", \"base\" or (x, y, z))")
+            }
+            let p = v.as_pivot(ctx)?
+            let m = e.scene.meshes.take(id)
+            m.pivot = .Some(p)
+            m
+        }
+        "group" => {
+            let .Some(v) = a.arg(0, ["path", "name"]) else { fail fault("$ctx: missing group path (e.g. | group(\"pavilion/drum\"))") }
+            let path = v.as_text(ctx)?
+            let pivot: Option<Pivot> = .None
+            if a.key(["pivot"]) is .Some(p) { pivot = .Some(p.as_pivot(ctx)?) }
+            e.group = .Some((path, pivot))
+            e.scene.meshes.take(id)
+        }
+        "mirror" => {
+            let .Some(v) = a.pos_first(0, ["axis"]) else { fail fault("$ctx: missing axis") }
+            let joins = a.flag_or(1, ["union"], true)?
+            let axis = axis_index(v.as_text(ctx)?, "mirror", ctx)?
+            let m = e.scene.meshes.take(id)
+            if joins { fail not_ported("$ctx: joining the halves") }
+            m.scale(v3(if axis == 0 { -1.0 } else { 1.0 }, if axis == 1 { -1.0 } else { 1.0 }, if axis == 2 { -1.0 } else { 1.0 }))
+            m
+        }
+        "array" | "pattern_linear" => {
+            let count = a.copies("array")?
+            let .Some(v) = a.arg(1, ["step"]) else { fail fault("$ctx: missing step (dx,dy,dz)") }
+            let step = v.as_point(ctx)?
+            let joins = a.flag_or(2, ["union"], true)?
+            if count == 0 || count > MAX_COPIES { fail bad_count("array", count, "inst(proto, at=[...])", ctx) }
+            let m = e.scene.meshes.take(id)
+            let out = Copies.of(m, joins, "array", ctx)
+            for i in 1..count {
+                let copy = m.clone()
+                copy.translate(step.mul(i.to_f64()))
+                out.add(copy)?
+            }
+            out.finish(m.placements)
+        }
+        "radial" | "pattern_radial" => {
+            let count = a.copies("radial")?
+            // The second argument is the radius, or already the union flag.
+            let flag_at: u64 = if a.pos.get_view(1) is .Some(.Bool(_)) { 1 } else { 2 }
+            let r = if flag_at == 1 { a.num_or(std.u64.MAX, ["r", "radius"], 0.0)? } else { a.num_or(1, ["r", "radius"], 0.0)? }
+            let axis = axis_letter(a.key(["axis"]), ctx)?
+            let joins = a.flag_or(flag_at, ["union"], true)?
+            if count == 0 { fail bad_count("radial array", count, "", ctx) }
+            if !r.is_finite() { fail fault("$ctx: radial array radius must be finite") }
+            if !(axis is "x" | "y" | "z") { fail fault("$ctx: invalid radial array axis '$axis' (use x, y, or z)") }
+            if count > MAX_COPIES { fail bad_count("radial array", count, "inst(proto, at=[...], rot=[...])", ctx) }
+            let m = e.scene.meshes.take(id)
+            if r.abs() > 1e-12 { m.translate(if axis == "x" { v3(0.0, r, 0.0) } else { v3(r, 0.0, 0.0) }) }
+            let out = Copies.of(m, joins, "radial array", ctx)
+            for i in 1..count {
+                let copy = m.clone()
+                let angle = 360.0 * i.to_f64() / count.to_f64()
+                copy.rotate_deg(if axis == "x" { angle } else { 0.0 }, if axis == "y" { angle } else { 0.0 }, if axis == "z" { angle } else { 0.0 })
+                out.add(copy)?
+            }
+            out.finish(m.placements)
+        }
+        _ => {
+            if word_in(PIPE_NAMES, op) || op is "hull" | "merge" | "box_uv" { fail not_ported(ctx) }
+            fail fault("$ctx: unknown pipeline op '$op'${unknown_name_hint(op, PIPE_NAMES.split(" "))}")
+        }
+    }
+}
+
+const MAX_COPIES: u64 = 256
+
+fn bad_count(what: str, count: u64, other: str, ctx: str) -> Fault {
+    if count == 0 { return fault("$ctx: $what count must be >= 1") }
+    fault("$ctx: $what count $count exceeds limit ($MAX_COPIES). Split into batches of $MAX_COPIES or use $other")
+}
+
+/// The count of `array` and `radial`.
+fn Args.copies(a: Args, op: str) -> u64 fails { Fault } {
+    let .Some(v) = a.arg(0, ["count", "n"]) else { fail fault("${a.ctx}: missing count") }
+    count_of(v.as_num(a.ctx)?, a.ctx)?
+}
+
+/// 0, 1 or 2 for the axis that a word starts with.
+fn axis_index(word: str, op: str, ctx: str) -> u8 fails { Fault } {
+    if word.is_empty() { fail fault("$ctx: invalid axis '' (use x, y, z)") }
+    match std.text.ascii_lower_str(chars_of(word)[0]) {
+        "x" => 0
+        "y" => 1
+        "z" => 2
+        _ => fail fault("$ctx: invalid $op axis '${chars_of(word)[0]}' (use x, y, z)")
+    }
+}
+
+/// Move one side or the middle of the box around a mesh to `to`.
+fn Mesh.align(mut m: Mesh, axis: u8, mode: str, to: f64, ctx: str) fails { Fault } {
+    let b = m.bounds()
+    if !b.is_valid() { return }
+    let lo = b.min.on(axis)
+    let hi = b.max.on(axis)
+    let from = match std.text.ascii_lower_str(mode) {
+        "min" | "bottom" | "left" | "front" | "lo" => lo
+        "max" | "top" | "right" | "back" | "hi" => hi
+        "center" | "mid" | "middle" => 0.5 * (lo + hi)
+        _ => fail fault("$ctx: invalid align mode '$mode' (use min, center, max)")
+    }
+    let d = to - from
+    m.translate(v3(if axis == 0 { d } else { 0.0 }, if axis == 1 { d } else { 0.0 }, if axis == 2 { d } else { 0.0 }))
+}
+
+/// Copies of one mesh, collected into one.
+struct Copies {
+    mesh: Mesh
+    boxes: Vec<Bounds>
+    joins: bool
+    what: str
+    ctx: str
+}
+
+fn Copies.of(first: Mesh, joins: bool, what: str, ctx: str) -> Copies {
+    Copies { mesh: first.clone(), boxes: [first.bounds()], joins, what: what.clone(), ctx: ctx.clone() }
+}
+
+fn Copies.add(mut c: Copies, copy: Mesh) fails { Fault } {
+    let b = copy.bounds()
+    if c.joins && c.boxes.any({ x => x.overlaps(b, 1e-5) }) { fail not_ported("${c.ctx}: joining copies that touch") }
+    c.mesh.append(copy)
+    if c.mesh.faces.len() > MAX_FACES {
+        fail fault("${c.ctx}: ${c.what} exceeded face limit (${c.mesh.faces.len()} > $MAX_FACES); reduce count or simplify input")
+    }
+    c.boxes.push(b)
+}
+
+/// The mesh. Copies kept apart on purpose are counted, so that lint does not call them loose.
+fn Copies.finish(move c: Copies, before: u64) -> Mesh {
+    let m = move c.mesh
+    if !c.joins { m.placements = std.num.max(before, 1) * c.boxes.len() }
+    m
+}

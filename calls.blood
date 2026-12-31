@@ -1,0 +1,303 @@
+namespace sculta
+
+fn not_ported(ctx: str) -> Fault { fault("$ctx: not implemented in sculta-blood yet") }
+
+fn shape_fault(ctx: str, why: str) -> Fault { fault("$ctx: $why") }
+
+/// Mix the bits of `x`, as SplitMix64 does.
+fn mix(x: u64) -> u64 {
+    let a = x.wrapping_add(0x9E37_79B9_7F4A_7C15)
+    let b = (a ^ (a >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9)
+    let c = (b ^ (b >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB)
+    c ^ (c >> 31)
+}
+
+/// A repeatable number in 0..1 for `rand(i, seed)`.
+fn seeded(i: f64, seed: f64) -> f64 {
+    let h = mix(plus_zero(i).to_bits() ^ mix(plus_zero(seed).to_bits()))
+    (h >> 11).to_f64() / 9007199254740992.0
+}
+
+fn seed_arg(v: f64, name: str, ctx: str) -> f64 fails { Fault } {
+    if v.fract() != 0.0 || !(v.abs() <= 4294967296.0) {
+        fail fault("$ctx: $name must be a whole number from -2^32 to 2^32, such as a loop index or a literal seed")
+    }
+    v
+}
+
+/// The maths functions of one number. `None` when `name` is none of them.
+fn unary_maths(name: str, x: f64) -> Option<f64> needs { Libm } {
+    .Some(match name {
+        "sqrt" => x.sqrt()
+        "sin" => Libm.sin(x)
+        "cos" => Libm.cos(x)
+        "tan" => Libm.tan(x)
+        "asin" => Libm.asin(x)
+        "acos" => Libm.acos(x)
+        "atan" => Libm.atan(x)
+        "deg" => to_degrees(x)
+        "exp" => plus_zero(Libm.exp(x))
+        "log" => plus_zero(Libm.log(x))
+        "floor" => plus_zero(x.floor())
+        "ceil" => plus_zero(x.ceil())
+        "round" => plus_zero(x.round())
+        _ => return .None
+    })
+}
+
+/// The maths functions of more than one number, and those that never fail.
+fn maths(name: str, a: Args) -> Option<f64> needs { Libm } fails { Fault } {
+    let ctx = a.ctx
+    if name is "sqrt" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "deg" | "exp" | "log" | "floor" | "ceil" | "round" {
+        let .Some(v) = unary_maths(name, a.num(0, ["x"])?) else { return .None }
+        return .Some(finite(v, if name is "sqrt" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "deg" { name } else { ctx })?)
+    }
+    let v = match name {
+        "abs" => return .Some(a.num(0, ["x"])?.abs())
+        "rad" => return .Some(to_radians(a.num(0, ["x"])?))
+        "atan2" => {
+            let y = a.num(0, ["y"])?
+            return .Some(finite(Libm.atan2(y, a.num(1, ["x"])?), "atan2")?)
+        }
+        "sign" => {
+            let x = a.num(0, ["x"])?
+            return .Some(if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 })
+        }
+        "min" | "max" => {
+            if a.pos.len() < 2 { fail fault("$ctx: takes at least 2 positional arguments, got ${a.pos.len()}") }
+            let best = if name == "min" { INF } else { NEG_INF }
+            for p in a.pos {
+                let x = p.as_num(ctx)?
+                best = if name == "min" { best.min(x) } else { best.max(x) }
+            }
+            best
+        }
+        "clamp" => {
+            let x = a.num(0, ["x"])?
+            let lo = a.num(1, ["lo"])?
+            let hi = a.num(2, ["hi"])?
+            if lo > hi { fail fault("$ctx: lo (${num(lo)}) must not be greater than hi (${num(hi)})") }
+            x.max(lo).min(hi)
+        }
+        "lerp" => {
+            let from = a.num(0, ["a"])?
+            let to = a.num(1, ["b"])?
+            from + (to - from) * a.num(2, ["t"])?
+        }
+        "smoothstep" => {
+            let e0 = a.num(0, ["edge0", "e0"])?
+            let e1 = a.num(1, ["edge1", "e1"])?
+            let x = a.num(2, ["x"])?
+            if (e1 - e0).abs() <= 1e-15 { fail fault("$ctx: edge0 and edge1 must differ") }
+            let t = ((x - e0) / (e1 - e0)).max(0.0).min(1.0)
+            t * t * (3.0 - 2.0 * t)
+        }
+        "hypot" => {
+            let x = a.num(0, ["a", "x"])?
+            Libm.hypot(x, a.num(1, ["b", "y"])?)
+        }
+        "pow" => {
+            let x = a.num(0, ["base"])?
+            Libm.pow(x, a.num(1, ["exp"])?)
+        }
+        "rand" => {
+            let i = seed_arg(a.num(0, ["i"])?, "i", ctx)?
+            return .Some(seeded(i, seed_arg(a.num_or(1, ["seed"], 0.0)?, "seed", ctx)?))
+        }
+        _ => return .None
+    }
+    .Some(plus_zero(finite(v, ctx)?))
+}
+
+/// The one argument of `len` and `sum`, by position or by any keyword.
+fn only_list(a: Args) -> view Val fails { Fault } {
+    let given = a.pos.len() + a.kw.len()
+    if given == 0 { fail fault("${a.ctx}: missing argument 'xs'") }
+    if given > 1 { fail fault("${a.ctx}: multiple values for argument 'xs'") }
+    if a.pos.is_empty() { a.kw[0].val } else { a.pos[0] }
+}
+
+/// The functions that make or read lists.
+fn lists(name: str, a: Args) -> Option<Val> fails { Fault } {
+    let ctx = a.ctx
+    match name {
+        "linspace" => {
+            let from = a.num(0, ["start", "a"])?
+            let to = a.num(1, ["stop", "b"])?
+            let n = count_of(a.num(2, ["n", "count"])?, ctx)?
+            if n == 0 || n > MAX_BATCH { fail fault("$ctx: count must be in 1..=$MAX_BATCH (got $n)") }
+            let out = Vec.with_capacity<Val>(n)
+            for i in 0..n {
+                let t = if n == 1 { 0.0 } else { i.to_f64() / (n - 1).to_f64() }
+                out.push(.Num(finite(if n == 1 { from } else { from + (to - from) * t }, ctx)?))
+            }
+            .Some(.List(out))
+        }
+        "rev" => {
+            let .Some(v) = a.arg(0, ["xs", "list"]) else { fail fault("$ctx: missing list argument") }
+            match v {
+                .List(xs) => {
+                    let out = xs.clone()
+                    out.reverse()
+                    .Some(.List(out))
+                }
+                .Str(s) => {
+                    let out = chars_of(s)
+                    out.reverse()
+                    .Some(.Str(std.text.join(out, "")))
+                }
+                _ => fail fault("$ctx: expected a list or string")
+            }
+        }
+        "concat" => {
+            let out = Vec.new<Val>()
+            for v in a.pos {
+                let .List(xs) = v else { fail fault("$ctx: concat() expects list arguments") }
+                if out.len() + xs.len() > MAX_BATCH { fail fault("$ctx: concatenated list exceeds limit ($MAX_BATCH)") }
+                for x in xs { out.push(x.clone()) }
+            }
+            .Some(.List(out))
+        }
+        "len" => {
+            let .Some(n) = only_list(a)?.count() else { fail fault("$ctx: expected list or string") }
+            .Some(.Num(n.to_f64()))
+        }
+        "sum" => {
+            let .Some(xs) = only_list(a)?.items() else { fail fault("$ctx: expected list of numbers") }
+            let total: f64 = 0.0
+            for x in xs { total += x.as_num(ctx)? }
+            .Some(.Num(plus_zero(finite(total, ctx)?)))
+        }
+        "range" => .Some(.List(expand_range(a)?))
+        _ => .None
+    }
+}
+
+/// A call of anything but a macro.
+fn Eval.builtin(mut e: Eval, name: str, a: Args, line: u64) -> Val needs { Libm } fails { Fault } {
+    a.check(call_rule(name))?
+    if maths(name, a)? is .Some(x) { return .Num(x) }
+    if lists(name, a)? is .Some(v) { return v.clone() }
+    if e.scene_call(name, a)? is .Some(v) { return v.clone() }
+    if word_in(PIPE_NAMES, name) && !(name is "fillet2d" | "chamfer2d" | "offset2d" | "union2d" | "cut2d" | "intersect2d" | "extrude2d") {
+        if a.pos.is_empty() { fail fault("${a.ctx}: requires target mesh as first argument (or use `mesh | $name(...)`)") }
+        let rest = a.clone()
+        let target = rest.pos.remove(0) catch { NotFound => Val.Bool(false) }
+        rest.ctx = "line $line: | $name()"
+        return e.pipe_op(name, move target, rest, line)?
+    }
+    let m = e.primitive(name, a, line)?
+    .Mesh(e.scene.meshes.put(move m))
+}
+
+/// Text from the first argument or one of `keys`.
+fn Args.required_text(a: Args, keys: [str], missing: str) -> str fails { Fault } {
+    let .Some(v) = a.pos_first(0, keys) else { fail fault("${a.ctx}: missing $missing") }
+    v.as_text(a.ctx)?
+}
+
+/// Forget the variables and take the numbers that the restored scene has.
+fn Eval.restore_vars(mut e: Eval) {
+    e.vars.clear()
+    for name in e.scene.state.scalars.keys_view() {
+        let word = e.names.id(name)
+        e.vars.insert(word, .Num(e.scene.state.scalars.lookup(name) ?? 0.0))
+    }
+}
+
+/// Calls that read or change the scene instead of making a mesh.
+fn Eval.scene_call(mut e: Eval, name: str, a: Args) -> Option<Val> needs { Libm } fails { Fault } {
+    let ctx = a.ctx
+    match name {
+        "volume" | "size_x" | "size_y" | "size_z" => {
+            let .Some(v) = a.pos_first(0, ["part", "p"]) else { fail fault("$ctx: missing part") }
+            let m = e.scene.meshes.at(v.as_mesh(ctx)?)
+            let size = m.bounds().size()
+            let x = match name {
+                "volume" => m.signed_volume().abs()
+                "size_x" => size.x
+                "size_y" => size.y
+                _ => size.z
+            }
+            return .Some(.Num(plus_zero(finite(x, ctx)?)))
+        }
+        "checkpoint" => e.scene.checkpoint(a.required_text(["name", "tag"], "tag")?)
+        "rollback" => {
+            let tag = a.required_text(["name", "tag"], "tag")?
+            e.scene.rollback(tag) catch { Fault { msg, .. } => fail fault("$ctx: $msg") }
+            e.restore_vars()
+        }
+        "undo" => {
+            if !e.scene.undo_last() {
+                fail fault("$ctx: nothing to undo. Undo reverts a whole earlier eval. Within this script, use checkpoint(\"x\") before editing and rollback(\"x\") to restore it.")
+            }
+            e.restore_vars()
+        }
+        "units" | "unit" => {
+            let text = a.required_text(["unit", "name"], "unit name (m, cm, mm, um, in, ft)")?
+            let unit = Unit.parse(text) catch { Fault { msg, .. } => fail fault("$ctx: $msg") }
+            if !e.scene.state.parts.is_empty() && e.scene.state.unit != unit {
+                e.scene.warn("units(\"$text\"): unit metadata changed after parts were created; existing geometry is not rescaled")
+            }
+            e.scene.state.unit = unit
+        }
+        "chord_tol" => {
+            let .Some(v) = a.pos_first(0, ["tol", "tolerance", "error"]) else { fail fault("$ctx: missing chord error budget") }
+            let tol = v.as_num(ctx)?
+            if !(tol.is_finite() && tol > 0.0) { fail fault("$ctx: chord_tol requires a positive finite tolerance (got ${num(tol)})") }
+            e.scene.state.chord_tol = .Some(tol)
+            e.scene.state.chord_capped = false
+        }
+        "del" | "remove" => {
+            let part = a.required_text(["name", "tag"], "part name")?
+            e.scene.remove_part(part) catch { Fault { msg, .. } => fail fault("$ctx: $msg") }
+            let _ = e.vars.shift_remove(e.names.id(part))
+        }
+        "pivot" | "smooth" | "flat" if !(a.pos.get_view(0) is .Some(.Mesh(_))) => e.set_export_default(name, a)?
+        "group" => return .Some(.Num(e.group_parts(a)?))
+        _ => return .None
+    }
+    .Some(.Bool(true))
+}
+
+/// `pivot("base")`, `smooth(50)` and `flat()` without a mesh: defaults for the whole export.
+fn Eval.set_export_default(mut e: Eval, name: str, a: Args) fails { Fault } {
+    let ctx = a.ctx
+    if name == "flat" {
+        e.scene.state.smooth_deg = .Some(0.0)
+    } else if name == "smooth" {
+        if a.has("weighted") || a.pos.len() > 1 {
+            fail fault("$ctx: the scene default takes only an angle; use `part | smooth(angle, weighted)` per part")
+        }
+        e.scene.state.smooth_deg = .Some(a.num_or(0, ["angle"], 35.0)?.max(0.0).min(180.0))
+    } else {
+        let .Some(v) = a.pos_first(0, ["mode"]) else { fail fault("$ctx: missing pivot mode (\"origin\", \"center\", \"base\")") }
+        if a.has("at") || v is .List(_) | .Triple(_) {
+            fail fault("$ctx: a point pivot applies to one part: `part | pivot((x, y, z))`")
+        }
+        e.scene.state.pivot = Val.Str(v.as_text(ctx)?).as_pivot(ctx)?
+    }
+}
+
+/// `group("a/b", ["part", ...])`; answers how many parts it moved.
+fn Eval.group_parts(mut e: Eval, a: Args) -> f64 fails { Fault } {
+    let ctx = a.ctx
+    let path = a.required_text(["path", "name"], "group path (e.g. group(\"pavilion/drum\", [\"a\", \"b\"]))")?
+    let .Some(parts) = a.arg(1, ["parts", "children"]) else { fail fault("$ctx: missing parts list (e.g. [\"a\", \"b\"])") }
+    let names = Vec.new<str>()
+    match parts {
+        .Str(s) | .Axis(s) => names.push(s.clone())
+        .List(xs) => {
+            for x in xs { names.push(x.as_text(ctx)?) }
+        }
+        _ => fail fault("$ctx: parts must be a part name string or list of part name strings")
+    }
+    for part in names {
+        e.scene.set_group(part, path) catch { Fault { msg, .. } => fail fault("$ctx: $msg") }
+    }
+    if a.key(["pivot"]) is .Some(v) {
+        let pivot = v.as_pivot(ctx)?
+        e.scene.set_group_pivot(path, pivot) catch { Fault { msg, .. } => fail fault("$ctx: $msg") }
+    }
+    names.len().to_f64()
+}

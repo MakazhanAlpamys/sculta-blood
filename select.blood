@@ -1,0 +1,82 @@
+namespace sculta
+
+/// A coordinate along axis 0, 1 or 2.
+pub fn V3.on(p: V3, axis: u8) -> f64 { if axis == 0 { p.x } else if axis == 1 { p.y } else { p.z } }
+
+/// Which faces an operation applies to.
+pub enum FaceSel {
+    All
+    /// Normals along an axis, in the direction of the sign.
+    Facing(u8, f64)
+    Sides
+    /// Degrees between the normal and +Z.
+    Slope(f64, f64)
+    Tag(str)
+    AtMax(u8)
+    AtMin(u8)
+    Above(u8, f64)
+    Below(u8, f64)
+}
+
+pub fn FaceSel.parse(s: str) -> FaceSel fails { Fault } {
+    let text = s.trim()
+    let low = std.text.ascii_lower_str(text)
+    match low {
+        "all" | "*" => return .All
+        "top" | "+z" => return .Facing(2, 1.0)
+        "bottom" | "bot" | "-z" => return .Facing(2, -1.0)
+        "front" | "-y" => return .Facing(1, -1.0)
+        "back" | "+y" => return .Facing(1, 1.0)
+        "left" | "-x" => return .Facing(0, -1.0)
+        "right" | "+x" => return .Facing(0, 1.0)
+        "sides" | "side" => return .Sides
+        "max_x" => return .AtMax(0)
+        "max_y" => return .AtMax(1)
+        "max_z" => return .AtMax(2)
+        "min_x" => return .AtMin(0)
+        "min_y" => return .AtMin(1)
+        "min_z" => return .AtMin(2)
+        _ => {}
+    }
+    if text.starts_with("tag:") { return .Tag(text[4..].clone()) }
+    if low.len() > 1 && low.byte(0) >= 'x' && low.byte(0) <= 'z' && (low.byte(1) == '>' || low.byte(1) == '<') {
+        let v = std.num.parse_f64(low[2..].trim()) catch { std.Malformed { .. } => fail fault("invalid float literal") }
+        let axis = low.byte(0) - 'x'
+        return if low.byte(1) == '>' { .Above(axis, v) } else { .Below(axis, v) }
+    }
+    if low.starts_with("slope(") && low.ends_with(")") {
+        let inner = low[6..low.len() - 1].clone()
+        let ends = inner.split(",")
+        if ends.len() != 2 { fail fault("slope selector expects slope(min_deg, max_deg), got '$text'") }
+        let lo = std.num.parse_f64(ends[0].trim()) catch { std.Malformed { .. } => fail fault("invalid slope min_deg in '$text'") }
+        let hi = std.num.parse_f64(ends[1].trim()) catch { std.Malformed { .. } => fail fault("invalid slope max_deg in '$text'") }
+        if !lo.is_finite() || !hi.is_finite() || lo < 0.0 || hi > 180.0 || lo > hi {
+            fail fault("slope(min_deg, max_deg) requires 0 <= min_deg <= max_deg <= 180 (got ${num(lo)}, ${num(hi)})")
+        }
+        return .Slope(lo, hi)
+    }
+    .Tag(text.clone())
+}
+
+/// How far from the end of a box a face may be and still lie on it.
+fn end_tolerance(size: V3, axis: u8) -> f64 { (size.on(axis).abs() * 1e-5).max(size.reach() * 1e-9).max(1e-12) }
+
+/// Whether `s` picks face `f`. `b` is the box around the mesh.
+pub fn Mesh.picks(m: Mesh, f: u64, s: FaceSel, b: Bounds) -> bool needs { Libm } {
+    match s {
+        .All => true
+        .Facing(axis, sign) => m.normal(f).on(axis) * sign > 0.7
+        .Sides => m.normal(f).z.abs() < 0.3
+        .Slope(lo, hi) => {
+            let n = m.normal(f)
+            if n.len_sq() <= 1e-18 { return false }
+            let angle = to_degrees(Libm.acos(n.z.max(-1.0).min(1.0)))
+            angle >= lo - 1e-9 && angle <= hi + 1e-9
+        }
+        .Tag(t) => m.has_tag(f, t)
+        .AtMax(axis) => (m.centroid(f).on(axis) - b.max.on(axis)).abs() < end_tolerance(b.size(), axis)
+        .AtMin(axis) => (m.centroid(f).on(axis) - b.min.on(axis)).abs() < end_tolerance(b.size(), axis)
+        .Above(axis, v) => m.centroid(f).on(axis) > v
+        .Below(axis, v) => m.centroid(f).on(axis) < v
+    }
+}

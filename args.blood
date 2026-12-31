@@ -41,6 +41,15 @@ pub fn Args.arg(a: Args, i: u64, keys: [str]) -> Option<view Val> {
     a.pos.get_view(i)
 }
 
+/// An own copy of argument `i`, or of the one called `key`.
+pub fn Args.given(a: Args, i: u64, key: str) -> Option<Val> {
+    if a.pos.get_cloned(i) is .Some(v) { return .Some(move v) }
+    for k in a.kw {
+        if k.key == key { return .Some(k.val.clone()) }
+    }
+    .None
+}
+
 /// A positional argument, or else the keyword one.
 pub fn Args.pos_first(a: Args, i: u64, keys: [str]) -> Option<view Val> {
     if a.pos.get_view(i) is .Some(v) { return .Some(v) }

@@ -143,6 +143,11 @@ pub fn make_sphere(radius: f64, around: u64, rings: u64, op: u32) -> Mesh needs 
     m
 }
 
+pub const MAX_ICO_LEVEL: u64 = 5
+
+/// How many triangles an icosphere of a level has, or `u64.MAX` for more than that.
+pub fn ico_faces(level: u64) -> u64 { if level > 29 { std.u64.MAX } else { 20 << (2 * level) } }
+
 /// An icosahedron whose triangles are split in four `level` times, with every vertex on the sphere.
 pub fn make_icosphere(radius: f64, level: u64, op: u32) -> Mesh {
     let golden = 0.5 * (1.0 + (5.0f64).sqrt())

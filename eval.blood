@@ -1,0 +1,954 @@
+namespace sculta
+
+const MAX_DEPTH: u64 = 128
+const MAX_MACRO_DEPTH: u64 = 16
+const MAX_MACRO_CALLS: u64 = 8192
+const MAX_LOOP_STEPS: u64 = 32_768
+const MAX_JOIN_BYTES: u64 = 16_777_216
+
+/// A name bound inside a macro or a comprehension.
+struct Local {
+    name: u32
+    val: Val
+}
+
+struct Param {
+    name: u32
+    /// The tokens of the default value; empty when there is none.
+    start: u64
+    end: u64
+}
+
+/// `def name(params) = body`, kept as token positions.
+struct Macro {
+    name: u32
+    params: Vec<Param>
+    start: u64
+    end: u64
+}
+
+/// One `for names in items if filter` of a comprehension.
+struct Clause {
+    names: Vec<u32>
+    /// Each item is taken apart into the names.
+    unpack: bool
+    start: u64
+    end: u64
+    filters: Vec<(u64, u64)>
+}
+
+/// Evaluates a script while it walks the tokens; there is no syntax tree. Errors therefore come in
+/// the order in which the text is read.
+pub struct Eval {
+    pub scene: Scene
+    names: Names
+    toks: Vec<Token>
+    pos: u64
+    depth: u64
+    statements: u64
+    loop_steps: u64
+    macro_depth: u64
+    macro_calls: u64
+    joined: u64
+    vars: Map<u32, Val>
+    locals: Vec<Local>
+    macros: Vec<Macro>
+    /// How many boolean calls enclose the current token.
+    in_boolean: u64
+    /// Parts the statement read as boolean operands, and parts it only refined.
+    consumed: Vec<str>
+    refined: Vec<str>
+    group: Option<(str, Option<Pivot>)>
+    /// The last statement was `name = selector`: its line, the name and the selector.
+    selector_only: Option<(u64, str, str)>
+}
+
+pub fn Eval.new() -> Eval {
+    Eval {
+        scene: Scene.new()
+        names: Names.new()
+        toks: []
+        pos: 0
+        depth: 0
+        statements: 0
+        loop_steps: 0
+        macro_depth: 0
+        macro_calls: 0
+        joined: 0
+        vars: Map.new()
+        locals: []
+        macros: []
+        in_boolean: 0
+        consumed: []
+        refined: []
+        group: .None
+        selector_only: .None
+    }
+}
+
+fn word_in(list: str, name: str) -> bool { list.split(" ").contains(name) }
+
+fn is_constant(name: str) -> bool { name is "true" | "True" | "false" | "False" | "pi" | "PI" }
+
+const SELECTORS: str = "vertical horizontal top_rim bottom_rim outer_rim rim sharp seam imprint cut_rim boundary all top bottom front back left right sides side x y z min center mid max"
+
+fn is_boolean_op(name: str) -> bool {
+    name is "add" | "union" | "cut" | "sub" | "diff" | "intersect" | "smooth_add" | "sadd" | "smooth_cut" | "scut" | "smooth_intersect" | "sintersect"
+}
+
+/// Operations that change a part in place, so that their input is not a part of its own any more.
+fn is_refinement(name: str) -> bool {
+    name is "bevel" | "shell" | "extrude" | "inset" | "subsurf" | "subdiv" | "mat" | "material" | "color" | "decimate" | "lod" | "smooth" | "flat" | "solidify" | "deform" | "unwrap" | "uv" | "remesh" | "repair" | "bisect"
+}
+
+fn ends_expr(t: Tok) -> bool { t is .Comma | .Colon | .Newline | .Eof || t == .Word(KW_FOR) }
+
+fn Eval.peek(e: Eval) -> Tok { e.toks[e.pos].tok }
+
+fn Eval.line(e: Eval) -> u64 { e.toks[e.pos].line }
+
+/// The token after the next one.
+fn Eval.second(e: Eval) -> Tok { if e.peek() == .Eof { .Eof } else { e.toks[e.pos + 1].tok } }
+
+fn Eval.advance(mut e: Eval) {
+    if e.peek() != .Eof { e.pos += 1 }
+}
+
+fn Eval.bump(mut e: Eval) -> Tok {
+    let t = e.peek()
+    e.advance()
+    t
+}
+
+fn Eval.accept(mut e: Eval, t: Tok) -> bool {
+    if e.peek() != t { return false }
+    e.advance()
+    true
+}
+
+fn Eval.expect(mut e: Eval, t: Tok) fails { Fault } {
+    if !e.accept(t) {
+        fail fault("line ${e.line()}: expected ${t.describe(e.names)}, got ${e.peek().describe(e.names)}")
+    }
+}
+
+fn Eval.stray(e: Eval, place: str) -> Fault { fault("line ${e.line()}: unexpected ${e.peek().describe(e.names)} $place") }
+
+fn Eval.enter(mut e: Eval) fails { Fault } {
+    e.depth += 1
+    if e.depth > MAX_DEPTH {
+        fail fault("line ${e.line()}: expression nesting exceeds limit ($MAX_DEPTH parser levels). Brackets and calls use two levels each, so they can nest about ${MAX_DEPTH / 2 - 1} deep; break nested expressions into named _tmp variables")
+    }
+}
+
+/// The first token from `at` that `stops` accepts outside every bracket. A closing bracket that was
+/// not opened on the way stops the scan too, and so does the end of the script.
+fn Eval.scan(e: Eval, at: u64, stops: fn(Tok) -> bool) -> u64 {
+    let open: u64 = 0
+    let i = at
+    while e.toks[i].tok != .Eof {
+        let t = e.toks[i].tok
+        if open == 0 && stops(t) { return i }
+        if t is .LParen | .LBracket { open += 1 }
+        if t is .RParen | .RBracket {
+            if open == 0 { return i }
+            open -= 1
+        }
+        i += 1
+    }
+    i
+}
+
+/// Run a script. The parts and messages stay in `e.scene`.
+pub fn Eval.run(mut e: Eval, src: str) needs { Libm } fails { Fault } {
+    e.pos = e.toks.len()
+    tokenize(src, mut e.names, mut e.toks)?
+    while e.accept(.Newline) {}
+    while e.peek() != .Eof {
+        e.statements += 1
+        if e.statements > MAX_STATEMENTS {
+            fail fault("script exceeds maximum statement limit ($MAX_STATEMENTS). Use list comprehensions, at=[...], inst(), or split across multiple eval calls")
+        }
+        e.statement()?
+        if !(e.peek() is .Newline | .Eof) {
+            fail e.stray("after end of statement (one statement per line, or separate with ';')")
+        }
+        while e.accept(.Newline) {}
+    }
+    e.check_selector_only()?
+}
+
+fn Eval.check_selector_only(mut e: Eval) fails { Fault } {
+    let .Some(s) = e.selector_only else { return }
+    let other = e.scene.last_part() ?? "none"
+    let text = "line ${s.0}: '${s.1} = ${s.2}' evaluates to selector keyword '${s.2}', not a part"
+    if e.scene.strict { fail fault("$text (no part '${s.1}' was created; export would fall back to '$other')") }
+    e.scene.warn("$text; exporting '$other'")
+}
+
+fn Eval.statement(mut e: Eval) needs { Libm } fails { Fault } {
+    let line = e.line()
+    e.selector_only = .None
+    e.group = .None
+    e.consumed.clear()
+    e.refined.clear()
+    let assigns = e.second() == .Eq
+    if e.peek() == .Word(KW_DEF) && !assigns { return e.define()? }
+    if e.peek() == .Word(KW_ASSERT) && !assigns { return e.assertion()? }
+    if starts_for(e.toks, e.pos) { fail fault(no_for_statement(line)) }
+    if e.peek() == .Word(KW_IF) && !assigns && !e.vars.contains(KW_IF) && e.scene.find("if") is .None {
+        fail fault(no_if_statement(line))
+    }
+    if assigns && e.peek() is .Word(name) { return e.assignment(name, line)? }
+    let start = e.pos
+    let v = e.expr()?
+    if v is .Mesh(id) {
+        if e.scene.last_part() is .None {
+            e.store("result", id, line)?
+        } else {
+            e.refuse_discarded(start, line)?
+        }
+    } else if v.holds_mesh() {
+        fail fault("line $line: standalone mesh list would be discarded. Assign it to a variable or combine it with 'part = union([...])'.")
+    }
+}
+
+/// A bare mesh expression keeps nothing, unless it only names a part.
+fn Eval.refuse_discarded(e: Eval, start: u64, line: u64) fails { Fault } {
+    let fix = "give it a part name (e.g. 'name = ...')"
+    if e.toks[start].tok is .Word(w) {
+        let part = e.names.text(w)
+        if e.pos == start + 1 && e.scene.find(part) is .Some(_) { return }
+        if e.toks[start + 1].tok == .Pipe && e.toks[start + 2].tok is .Word(op) && !part.starts_with("_") {
+            let rest = ""
+            for i in start + 3..e.pos {
+                if e.toks[i].tok == .Pipe { rest = " | ..." }
+            }
+            fix = "prefix the statement with '$part = ' (e.g. '$part = $part | ${e.names.text(op)}(...)$rest')"
+        }
+    }
+    fail fault("line $line: this standalone mesh expression would be discarded; to keep the geometry, $fix")
+}
+
+/// Store a mesh as a part, with the group and the helpers of its statement.
+fn Eval.store(mut e: Eval, name: str, id: u32, line: u64) fails { Fault } {
+    e.store_part(name, id) catch { Fault { msg, strict } => fail Fault { msg: "line $line: $msg", strict } }
+}
+
+fn Eval.store_part(mut e: Eval, name: str, id: u32) fails { Fault } {
+    e.scene.set_part(name, id)?
+    if e.group is .Some(g) {
+        let path = g.0.clone()
+        let pivot = g.1
+        e.scene.set_group(name, path)?
+        if pivot is .Some(p) { e.scene.set_group_pivot(path, p)? }
+    }
+    for part in e.consumed { e.scene.consume(part, name) }
+    for part in e.refined {
+        if e.scene.overlaps(part, name) { e.scene.consume(part, name) }
+    }
+}
+
+fn Eval.assignment(mut e: Eval, word: u32, line: u64) needs { Libm } fails { Fault } {
+    let name = e.names.text(word)
+    if is_constant(name) { fail fault("line $line: cannot assign to built-in constant '$name'") }
+    e.advance()
+    e.advance()
+    let start = e.pos
+    let v = e.expr()?
+    if e.pos == start + 1 && e.toks[start].tok is .Word(w) && v is .Str(s) | .Axis(s) {
+        if s == e.names.text(w) && word_in(SELECTORS, s) { e.selector_only = .Some((line, name.clone(), s.clone())) }
+    }
+    let is_helper = name.starts_with("_")
+    match v {
+        .Mesh(id) if !is_helper => {
+            e.store(name, id, line)?
+            let _ = e.vars.remove(word)
+            return
+        }
+        .Num(n) if !is_helper && n.is_finite() => { e.scene.state.scalars.insert(name.clone(), n) }
+        .List(_) if !is_helper && v.holds_mesh() => {
+            let still = if e.scene.find(name) is .Some(_) { " The earlier part '$name' is still in the scene and will be exported." } else { "" }
+            e.scene.warn("line $line: '$name' holds a list of meshes; a list is not a part and is not exported. Combine it into one part with $name = union([...]), or call it _$name if it is only a helper.$still")
+        }
+        _ => {}
+    }
+    e.scene.meshes.keep(v)
+    e.vars.insert(word, move v)
+}
+
+fn Eval.word_after(mut e: Eval, wanted: str, line: u64) -> u32 fails { Fault } {
+    let t = e.bump()
+    if t is .Word(w) { return w }
+    fail fault("line $line: expected $wanted, got ${t.describe(e.names)}")
+}
+
+fn Eval.define(mut e: Eval) fails { Fault } {
+    let line = e.line()
+    e.advance()
+    let word = e.word_after("macro name after 'def'", line)?
+    let name = e.names.text(word)
+    if word_in(CALL_NAMES, name) || word_in(PIPE_NAMES, name) || word_in("def assert for in range", name) || is_constant(name) {
+        fail fault("line $line: cannot redefine built-in '$name'")
+    }
+    e.expect(.LParen)?
+    let params = Vec.new<Param>()
+    while !(e.peek() is .RParen | .Eof) {
+        let at = e.line()
+        let p = e.word_after("parameter name in macro '$name'", at)?
+        let label = e.names.text(p)
+        let start: u64 = 0
+        if params.any({ x => x.name == p }) { fail fault("line $at: duplicate parameter '$label' in macro '$name'") }
+        if e.accept(.Eq) {
+            start = e.pos
+            e.pos = e.scan(start, { t => t == .Comma })
+            if e.pos == start { fail fault("line $at: missing default expression for parameter '$label' in macro '$name'") }
+        } else if params.any({ x => x.end > 0 }) {
+            fail fault("line $at: non-default parameter '$label' follows default parameter in macro '$name'")
+        }
+        params.push(Param { name: p, start, end: if start > 0 { e.pos } else { 0 } })
+        if !e.accept(.Comma) { break }
+    }
+    e.expect(.RParen)?
+    e.expect(.Eq)?
+    let start = e.pos
+    e.pos = e.scan(start, { t => t == .Newline })
+    if e.peek() is .RParen | .RBracket { fail fault("line ${e.line()}: unmatched ${e.peek().describe(e.names)} in macro '$name'") }
+    if e.pos == start { fail fault("line $line: macro '$name' requires a body expression after '='") }
+    e.macros.retain { m => m.name != word }
+    e.macros.push(Macro { name: word, params: move params, start, end: e.pos })
+}
+
+fn Eval.assertion(mut e: Eval) needs { Libm } fails { Fault } {
+    let line = e.line()
+    let ctx = "line $line: assert"
+    e.advance()
+    let a = e.pipe(false)?
+    let ok = false
+    let why = "condition evaluated to false"
+    if e.peek().is_comparison() {
+        let op = e.bump()
+        let b = e.pipe(false)?
+        let (same, shown) = compare(op, a, b, ctx)?
+        ok = same
+        why = shown
+    } else {
+        ok = a.as_bool(ctx)?
+    }
+    if e.accept(.Comma) { why = "${e.expr()?.as_text(ctx)?} ($why)" }
+    if !ok { fail Fault { msg: "line $line: ${broken_promise("assert", why)}", strict: true } }
+}
+
+/// Any expression, `a if cond else b` included.
+fn Eval.expr(mut e: Eval) -> Val needs { Libm } fails { Fault } {
+    let start = e.pos
+    let cond = e.scan(start, { t => ends_expr(t) || t == .Word(KW_IF) || t == .Word(KW_ELSE) })
+    if cond == start || e.toks[cond].tok != .Word(KW_IF) { return e.either()? }
+    let other = e.scan(cond + 1, { t => ends_expr(t) || t == .Word(KW_ELSE) })
+    if e.toks[other].tok != .Word(KW_ELSE) {
+        fail fault("line ${e.toks[cond].line}: conditional expression 'a if cond else b' is missing 'else'")
+    }
+    e.enter()?
+    e.pos = cond + 1
+    let answer = e.either()?
+    if e.pos != other { fail fault("line ${e.line()}: expected 'else' after conditional expression") }
+    let line = e.line()
+    let after = e.scan(other + 1, ends_expr)
+    let out = Val.Bool(false)
+    if answer.is_truthy() {
+        e.pos = start
+        out = e.either()?
+        if e.pos != cond { fail fault("line ${e.line()}: unexpected token before 'if'") }
+        e.pos = after
+    }
+    if after == other + 1 { fail fault("line $line: missing expression after 'else'") }
+    if !answer.is_truthy() {
+        e.pos = other + 1
+        out = e.expr()?
+    }
+    e.depth -= 1
+    out
+}
+
+/// `a or b`.
+fn Eval.either(mut e: Eval) -> Val needs { Libm } fails { Fault } {
+    let v = e.both()?
+    while e.accept(.Word(KW_OR)) {
+        if v.is_truthy() {
+            e.pos = e.scan(e.pos, { t => ends_expr(t) || t == .Word(KW_IF) || t == .Word(KW_ELSE) })
+            v = .Bool(true)
+        } else {
+            v = .Bool(e.both()?.is_truthy())
+        }
+    }
+    v
+}
+
+/// `a and b`.
+fn Eval.both(mut e: Eval) -> Val needs { Libm } fails { Fault } {
+    let v = e.negation()?
+    while e.accept(.Word(KW_AND)) {
+        if v.is_truthy() {
+            v = .Bool(e.negation()?.is_truthy())
+        } else {
+            e.pos = e.scan(e.pos, { t => ends_expr(t) || t == .Word(KW_IF) || t == .Word(KW_ELSE) || t == .Word(KW_OR) })
+            v = .Bool(false)
+        }
+    }
+    v
+}
+
+fn Eval.is_bound(e: Eval, word: u32) -> bool {
+    e.locals.any({ l => l.name == word }) || e.vars.contains(word) || e.macros.any({ m => m.name == word }) || e.scene.find(e.names.text(word)) is .Some(_)
+}
+
+fn Eval.negation(mut e: Eval) -> Val needs { Libm } fails { Fault } {
+    if e.peek() == .Word(KW_NOT) && e.second() != .Eq && !e.is_bound(KW_NOT) {
+        e.advance()
+        return .Bool(!e.negation()?.is_truthy())
+    }
+    e.pipe(true)?
+}
+
+/// `value | op(...) | op(...)`, and with `compares` also `a < b < c`.
+fn Eval.pipe(mut e: Eval, compares: bool) -> Val needs { Libm } fails { Fault } {
+    e.enter()?
+    let start = e.pos
+    let v = e.sum()?
+    let head = ""
+    if e.pos == start + 1 && e.toks[start].tok is .Word(w) { head = e.names.text(w) }
+    let combined = false
+    let refined = false
+    while e.accept(.Pipe) {
+        let line = e.line()
+        let word = e.word_after("op name after '|'", line)?
+        let op = e.names.text(word)
+        let is_boolean = is_boolean_op(op)
+        if is_refinement(op) { refined = true }
+        if is_boolean {
+            combined = true
+            e.in_boolean += 1
+        }
+        let args = e.call_args("line $line: | $op()")?
+        if is_boolean { e.in_boolean -= 1 }
+        if e.find_macro(word) is .Some(m) {
+            args.pos.insert(0, move v) ?? ()
+            args.ctx = "line $line: $op()"
+            v = e.call_macro(m, move args, line)?
+        } else {
+            v = e.pipe_op(op, move v, args, line)?
+        }
+    }
+    if !head.is_empty() && e.scene.find(head) is .Some(_) {
+        if combined { e.consumed.push(head) } else if refined { e.refined.push(head) }
+    }
+    if compares && e.peek().is_comparison() {
+        let all = true
+        while e.peek().is_comparison() {
+            let line = e.line()
+            let op = e.bump()
+            let next = e.pipe(false)?
+            if !compare(op, v, next, "line $line: comparison")?.0 { all = false }
+            v = move next
+        }
+        v = .Bool(all)
+    }
+    e.depth -= 1
+    v
+}
+
+/// The text of a string or number that `+` joins to a string.
+fn joined_text(v: Val, ctx: str) -> str fails { Fault } {
+    match v {
+        .Str(s) => s.clone()
+        .Num(n) if n.is_finite() => num(plus_zero(n))
+        _ => fail fault("$ctx: expected number")
+    }
+}
+
+fn Eval.sum(mut e: Eval) -> Val needs { Libm } fails { Fault } {
+    let v = e.product()?
+    while e.peek() is .Plus | .Minus {
+        let line = e.line()
+        let adds = e.bump() == .Plus
+        let w = e.product()?
+        if v is .Num(a) && w is .Num(b) {
+            let r = if adds { a + b } else { a - b }
+            v = .Num(finite(r, "line $line: arithmetic")?)
+        } else {
+            v = e.sum_of(v, w, adds, "line $line: arithmetic")?
+        }
+    }
+    v
+}
+
+/// `+` and `-` for anything but two numbers.
+fn Eval.sum_of(mut e: Eval, a: Val, b: Val, adds: bool, ctx: str) -> Val fails { Fault } {
+    if adds && (a is .Str(_) || b is .Str(_)) {
+        let text = joined_text(a, ctx)?
+        text.push(joined_text(b, ctx)?)
+        e.joined += text.len()
+        if e.joined > MAX_JOIN_BYTES { fail fault("$ctx: string joins exceed $MAX_JOIN_BYTES bytes per evaluation") }
+        return .Str(text)
+    }
+    if adds && (a.items() is .Some(_) || b.items() is .Some(_)) {
+        let .Some(xs) = a.items() else { fail fault("$ctx: '+' requires two numbers or two lists") }
+        let .Some(ys) = b.items() else { fail fault("$ctx: '+' requires two numbers or two lists") }
+        let total = xs.len() + ys.len()
+        if total > MAX_BATCH {
+            fail fault("$ctx: joined list of $total items exceeds limit ($MAX_BATCH). Keep lists within $MAX_BATCH items, or split the work into separate statements")
+        }
+        for y in ys { xs.push(y.clone()) }
+        return .List(xs)
+    }
+    let x = a.as_num(ctx)?
+    let y = b.as_num(ctx)?
+    .Num(finite(if adds { x + y } else { x - y }, ctx)?)
+}
+
+fn Eval.product(mut e: Eval) -> Val needs { Libm } fails { Fault } {
+    let v = e.unary()?
+    while e.peek() is .Star | .Slash | .SlashSlash | .Percent {
+        let line = e.line()
+        let op = e.bump()
+        let w = e.unary()?
+        let ctx = "line $line: arithmetic"
+        let a = v.as_num(ctx)?
+        let b = w.as_num(ctx)?
+        let r = if op == .Star { a * b } else { a / b }
+        if op is .SlashSlash | .Percent {
+            let .Some(d) = floored_div(a, b) else { fail fault("$ctx: ${op.describe(e.names)} by zero") }
+            r = if op == .Percent { d.1 } else { d.0 }
+        }
+        v = .Num(finite(r, ctx)?)
+    }
+    v
+}
+
+fn Eval.unary(mut e: Eval) -> Val needs { Libm } fails { Fault } {
+    e.enter()?
+    let line = e.line()
+    let v = if e.accept(.Minus) {
+        match e.unary()? {
+            .Str(s) | .Axis(s) if s is "x" | "y" | "z" => Val.Str("-$s")
+            other => Val.Num(-other.as_num("line $line: unary '-'")?)
+        }
+    } else if e.accept(.Plus) {
+        e.unary()?
+    } else {
+        e.power()?
+    }
+    e.depth -= 1
+    v
+}
+
+fn Eval.power(mut e: Eval) -> Val needs { Libm } fails { Fault } {
+    let v = e.indexed()?
+    let line = e.line()
+    if !e.accept(.StarStar) { return v }
+    let w = e.unary()?
+    let ctx = "line $line: '**'"
+    let a = v.as_num(ctx)?
+    .Num(finite(Libm.pow(a, w.as_num(ctx)?), ctx)?)
+}
+
+/// An optional index inside `[...]`.
+fn Eval.index(mut e: Eval, line: u64) -> Option<i64> needs { Libm } fails { Fault } {
+    if e.peek() is .Colon | .RBracket { return .None }
+    let v = e.expr()?.as_num("line $line: list index")?
+    if v.fract() != 0.0 || !(v.abs() <= 1e12) { fail fault("line $line: list index must be an integer, got ${num(v)}") }
+    .Some(v.to_i64())
+}
+
+fn Eval.indexed(mut e: Eval) -> Val needs { Libm } fails { Fault } {
+    let v = e.atom()?
+    while e.peek() == .LBracket {
+        let line = e.line()
+        e.advance()
+        let first = e.index(line)?
+        if e.accept(.Colon) {
+            let stop = e.index(line)?
+            let step: i64 = 1
+            if e.accept(.Colon) { step = e.index(line)? ?? 1 }
+            e.expect(.RBracket)?
+            if step == 0 { fail fault("line $line: slice step cannot be zero") }
+            v = v.sliced(first, stop, step, line)?
+            continue
+        }
+        e.expect(.RBracket)?
+        let .Some(i) = first else { fail fault("line $line: missing list index") }
+        v = v.item_at(i, line)?
+    }
+    v
+}
+
+/// One argument. Plain numbers, strings and local names take a short way.
+fn Eval.argument(mut e: Eval) -> Val needs { Libm } fails { Fault } {
+    if e.depth < MAX_DEPTH && e.second() is .Comma | .RParen {
+        match e.peek() {
+            .Num(n) => {
+                e.advance()
+                return .Num(n)
+            }
+            .Text(t) => {
+                e.advance()
+                return .Str(e.names.text(t))
+            }
+            .Word(w) => {
+                if e.local(w) is .Some(i) {
+                    e.advance()
+                    return e.locals[i].val.clone()
+                }
+            }
+            _ => {}
+        }
+    }
+    e.expr()?
+}
+
+/// The newest local called `word`.
+fn Eval.local(e: Eval, word: u32) -> Option<u64> {
+    let i = e.locals.len()
+    while i > 0 {
+        i -= 1
+        if e.locals[i].name == word { return .Some(i) }
+    }
+    .None
+}
+
+/// The tokens of a lambda body, which ends at the next comma, pipe or closing bracket.
+fn Eval.lambda(mut e: Eval, move params: Vec<u32>) -> Val {
+    let start = e.pos
+    e.pos = e.scan(start, { t => t is .Comma | .Pipe | .Newline })
+    .Lambda(Lambda { params: move params, start, end: e.pos })
+}
+
+/// After `(`: the parameters of `(p, n) -> ...`, if that is what follows.
+fn Eval.lambda_params(e: Eval) -> Option<Vec<u32>> {
+    let i = e.pos
+    let params = Vec.new<u32>()
+    while e.toks[i].tok is .Word(w) {
+        params.push(w)
+        i += 1
+        if e.toks[i].tok == .Comma { i += 1 } else if e.toks[i].tok != .RParen { return .None }
+    }
+    if e.toks[i].tok == .RParen && e.toks[i + 1].tok == .Arrow { .Some(params) } else { .None }
+}
+
+fn Eval.atom(mut e: Eval) -> Val needs { Libm } fails { Fault } {
+    let line = e.line()
+    let t = e.bump()
+    match t {
+        .Num(n) => .Num(n)
+        .Text(s) => .Str(e.names.text(s))
+        .LParen => e.parens()?
+        .LBracket => {
+            let at = e.scan(e.pos, { x => x is .Comma || x == .Word(KW_FOR) })
+            if e.toks[at].tok == .Word(KW_FOR) { return e.comprehension(at, line)? }
+            let xs = Vec.new<Val>()
+            while !(e.peek() is .RBracket | .Eof) {
+                xs.push(e.expr()?)
+                if !e.accept(.Comma) { break }
+            }
+            e.expect(.RBracket)?
+            .List(xs)
+        }
+        .Word(w) => {
+            if e.accept(.Arrow) { return e.lambda([w]) }
+            if e.peek() == .LParen { return e.call(w, line)? }
+            e.name(w, line)?
+        }
+        _ => fail fault("line $line: unexpected ${t.describe(e.names)}")
+    }
+}
+
+/// After `(`: a lambda, a value in parentheses or a tuple.
+fn Eval.parens(mut e: Eval) -> Val needs { Libm } fails { Fault } {
+    if e.lambda_params() is .Some(params) {
+        while !e.accept(.Arrow) { e.advance() }
+        return e.lambda(params.clone())
+    }
+    if e.accept(.RParen) { return .List([]) }
+    let first = e.argument()?
+    if e.accept(.RParen) { return first }
+    let xs: Vec<Val> = [move first]
+    while e.accept(.Comma) {
+        if e.peek() == .RParen { break }
+        xs.push(e.argument()?)
+    }
+    e.expect(.RParen)?
+    if xs.len() == 3 && xs[0] is .Num(a) && xs[1] is .Num(b) && xs[2] is .Num(c) && e.toks[e.pos - 2].tok != .Comma {
+        return .Triple(v3(a, b, c))
+    }
+    .List(xs)
+}
+
+/// The value of a bare name.
+fn Eval.name(mut e: Eval, word: u32, line: u64) -> Val fails { Fault } {
+    let name = e.names.text(word)
+    match name {
+        "true" | "True" => return .Bool(true)
+        "false" | "False" => return .Bool(false)
+        "pi" | "PI" => return .Num(PI)
+        _ => {}
+    }
+    if e.local(word) is .Some(i) { return e.locals[i].val.clone() }
+    let part = e.scene.find(name)
+    if e.in_boolean > 0 && part is .Some(_) { e.consumed.push(name.clone()) }
+    if e.vars.get_view(word) is .Some(v) { return v.to_owned() }
+    if part is .Some(id) { return .Mesh(id) }
+    if e.find_macro(word) is .Some(i) {
+        let m = e.macros[i]
+        return .Lambda(Lambda { params: m.params.map({ p => p.name }), start: m.start, end: m.end })
+    }
+    if name is "x" | "y" | "z" { return .Axis(name) }
+    if word_in(SELECTORS, name) { return .Str(name) }
+    fail fault("line $line: unknown identifier '$name'${e.name_hint(name)}")
+}
+
+fn Eval.name_hint(e: Eval, name: str) -> str {
+    let known = Vec.new<str>()
+    for w in e.vars.keys_view() { known.push(e.names.text(w)) }
+    for l in e.locals { known.push(e.names.text(l.name)) }
+    for p in e.scene.state.parts { known.push(p.name.clone()) }
+    let lower = std.text.ascii_lower_str(name)
+    let best = std.u64.MAX
+    let near = ""
+    for k in known {
+        let d = edit_distance(lower, std.text.ascii_lower_str(k))
+        if d < best || (d == best && k < near) {
+            best = d
+            near = k.clone()
+        }
+    }
+    if best <= std.num.max(2, name.len() / 3) { return " (did you mean '$near'?)" }
+    if name.starts_with("_") { return " (`_`-prefixed names are local to a single eval and are not saved to the scene)" }
+    ""
+}
+
+fn Eval.comprehension(mut e: Eval, body_end: u64, line: u64) -> Val needs { Libm } fails { Fault } {
+    let ctx = "line $line: list comprehension"
+    let body = e.pos
+    if body == body_end { fail fault("$ctx: missing expression before 'for'") }
+    let clauses = Vec.new<Clause>()
+    e.pos = body_end
+    while e.accept(.Word(KW_FOR)) {
+        e.enter()?
+        clauses.push(e.clause(ctx)?)
+    }
+    e.expect(.RBracket)?
+    e.depth -= clauses.len()
+    let after = e.pos
+    let out = Vec.new<Val>()
+    e.loop_over(clauses, body, body_end, ctx, mut out)?
+    e.pos = after
+    .List(out)
+}
+
+/// `names in items if filter ...`, after `for`.
+fn Eval.clause(mut e: Eval, ctx: str) -> Clause fails { Fault } {
+    let (names, unpack) = e.loop_names(ctx)?
+    let sep = e.bump()
+    if sep != .Word(KW_IN) {
+        let shown = names.map({ n => e.names.text(n) })
+        fail fault("$ctx: expected 'in' after '${std.text.join(shown, ", ")}', got ${sep.describe(e.names)}")
+    }
+    let start = e.pos
+    let end = e.scan(start, { t => t == .Word(KW_FOR) || t == .Word(KW_IF) })
+    if e.toks[end].tok is .Eof | .RParen { fail fault("$ctx: missing closing ']' in list comprehension") }
+    if start == end { fail fault("$ctx: missing iterable expression after 'in'") }
+    e.pos = end
+    let filters = Vec.new<(u64, u64)>()
+    while e.peek() == .Word(KW_IF) {
+        let line = e.line()
+        e.advance()
+        let from = e.pos
+        e.pos = e.scan(from, { t => t == .Word(KW_FOR) || t == .Word(KW_IF) })
+        if e.peek() == .Eof { fail fault("line $line: unclosed '[' in list comprehension") }
+        if e.peek() == .RParen { fail fault("line ${e.line()}: unexpected ')' in list comprehension") }
+        if e.pos == from { fail fault("line $line: list comprehension: missing condition after 'if'") }
+        filters.push((from, e.pos))
+    }
+    Clause { names: move names, unpack, start, end, filters: move filters }
+}
+
+/// The names between `for` and `in`. A comma asks for unpacking, so `(x,)` takes a one-item list
+/// apart while `x` and `(x)` take the item itself.
+fn Eval.loop_names(mut e: Eval, ctx: str) -> (Vec<u32>, bool) fails { Fault } {
+    let parens = e.accept(.LParen)
+    let names = Vec.new<u32>()
+    let unpack = false
+    let after = if parens { "'('" } else { "'for'" }
+    while !(parens && unpack && e.peek() == .RParen) {
+        let t = e.bump()
+        if t is .Word(w) && w > KW_NOT && w != KW_DEF {
+            if names.contains(w) { fail fault("$ctx: loop variable '${e.names.text(w)}' is named twice") }
+            names.push(w)
+        } else {
+            fail fault("$ctx: expected loop variable name after $after, got ${t.describe(e.names)}")
+        }
+        if !e.accept(.Comma) { break }
+        unpack = true
+        after = "','"
+    }
+    if parens {
+        let t = e.bump()
+        if t != .RParen {
+            let shown = names.map({ n => e.names.text(n) })
+            fail fault("$ctx: expected ',' or ')' after loop variable '${std.text.join(shown, ", ")}', got ${t.describe(e.names)}")
+        }
+    }
+    (names, unpack)
+}
+
+fn Eval.loop_over(mut e: Eval, clauses: [Clause], body: u64, body_end: u64, ctx: str, mut out: Vec<Val>) needs { Libm } fails { Fault } {
+    if clauses.is_empty() {
+        e.loop_steps += 1
+        if e.loop_steps > MAX_LOOP_STEPS {
+            fail fault("$ctx: total list comprehension iterations exceed limit ($MAX_LOOP_STEPS). Reduce nested comprehension size, use array()/radial()/inst(), or split across eval calls")
+        }
+        e.pos = body
+        out.push(e.expr()?)
+        if e.pos != body_end { fail e.stray("before 'for' in list comprehension") }
+        return
+    }
+    let c = clauses[0]
+    e.pos = c.start
+    let is_range = e.peek() == .Word(KW_RANGE) && e.second() == .LParen
+    let items = Vec.new<Val>()
+    if is_range {
+        e.advance()
+        let args = e.call_args(ctx)?
+        if e.pos != c.end { fail e.stray("in list comprehension iterable") }
+        items = expand_range(args)?
+    } else {
+        let v = e.either()?
+        if e.pos != c.end { fail e.stray("in list comprehension iterable") }
+        items = loop_items(v, ctx)?
+        e.scene.meshes.keep(v)
+    }
+    let mark = e.locals.len()
+    for i in 0..items.len() {
+        e.locals.truncate(mark)
+        if c.unpack {
+            let parts = unpack(items[i], c.names.len(), i, items.len(), ctx)?
+            for k in 0..parts.len() { e.locals.push(Local { name: c.names[k], val: parts[k].clone() }) }
+        } else {
+            e.locals.push(Local { name: c.names[0], val: items[i].clone() })
+        }
+        let keep = true
+        for f in c.filters {
+            e.pos = f.0
+            let answer = e.either()?
+            if e.pos != f.1 { fail e.stray("in list comprehension filter") }
+            if !answer.is_truthy() {
+                keep = false
+                break
+            }
+        }
+        if keep { e.loop_over(clauses[1..], body, body_end, ctx, mut out)? }
+    }
+    e.locals.truncate(mark)
+}
+
+fn Eval.find_macro(e: Eval, word: u32) -> Option<u64> {
+    for i in 0..e.macros.len() {
+        if e.macros[i].name == word { return .Some(i) }
+    }
+    .None
+}
+
+fn Eval.call_macro(mut e: Eval, index: u64, move args: Args, line: u64) -> Val needs { Libm } fails { Fault } {
+    let m = e.macros[index].clone()
+    let name = e.names.text(m.name)
+    if e.macro_depth >= MAX_MACRO_DEPTH {
+        fail fault("${args.ctx}: macro call depth exceeds limit ($MAX_MACRO_DEPTH). Check for recursion or flatten nested def calls")
+    }
+    e.macro_calls += 1
+    if e.macro_calls > MAX_MACRO_CALLS {
+        fail fault("${args.ctx}: total macro calls exceed limit ($MAX_MACRO_CALLS). Reuse one _proto mesh with at=[...] or inst() instead of calling a macro per copy")
+    }
+    if args.pos.len() > m.params.len() {
+        fail fault("${args.ctx}: takes at most ${m.params.len()} positional argument(s), got ${args.pos.len()}")
+    }
+    let labels = m.params.map({ p => e.names.text(p.name) })
+    if !args.kw.is_empty() {
+        args.check_keywords(std.text.join(labels, " "))?
+        for i in 0..args.pos.len() {
+            if args.has(labels[i]) { fail fault("${args.ctx}: parameter '${labels[i]}' passed both positionally and by keyword") }
+        }
+    }
+    let back = e.pos
+    let mark = e.locals.len()
+    e.macro_depth += 1
+    for i in 0..m.params.len() {
+        let p = m.params[i]
+        let v = Val.Bool(false)
+        if args.given(i, labels[i]) is .Some(x) {
+            v = move x
+        } else if p.end > 0 {
+            e.pos = p.start
+            v = e.expr()?
+            if e.pos != p.end { fail e.stray("in default value for parameter '${labels[i]}'") }
+        } else {
+            fail fault("${args.ctx}: missing required argument '${labels[i]}'")
+        }
+        e.scene.meshes.keep(v)
+        e.locals.push(Local { name: p.name, val: move v })
+    }
+    e.pos = m.start
+    let out = e.expr()?
+    if e.pos != m.end { fail e.stray("in body of macro '$name'") }
+    e.locals.truncate(mark)
+    e.pos = back
+    e.macro_depth -= 1
+    out
+}
+
+/// `(a, b, key=c)`. `ctx` starts the error messages of the call.
+fn Eval.call_args(mut e: Eval, ctx: str) -> Args needs { Libm } fails { Fault } {
+    e.expect(.LParen)?
+    let args = Args { ctx: ctx.clone(), pos: [], words: [], kw: [] }
+    while !(e.peek() is .RParen | .Eof) {
+        let key = ""
+        if e.second() == .Eq && e.peek() is .Word(k) {
+            key = e.names.text(k)
+            e.advance()
+            if args.has(key) { fail fault("line ${e.line()}: duplicate keyword argument '$key'") }
+            e.advance()
+        }
+        let start = e.pos
+        let val = e.argument()?
+        let word = UNNAMED
+        if e.pos == start + 1 && e.toks[start].tok is .Word(w) { word = w }
+        if key.is_empty() {
+            args.pos.push(move val)
+            args.words.push(word)
+        } else {
+            args.kw.push(Named { key, val: move val, word })
+        }
+        if !e.accept(.Comma) { break }
+    }
+    e.expect(.RParen)?
+    args
+}
+
+/// `name(...)`, at the opening parenthesis.
+fn Eval.call(mut e: Eval, word: u32, line: u64) -> Val needs { Libm } fails { Fault } {
+    let name = e.names.text(word)
+    let is_boolean = is_boolean_op(name)
+    if is_boolean { e.in_boolean += 1 }
+    let args = e.call_args("line $line: $name()")?
+    if is_boolean { e.in_boolean -= 1 }
+    if e.find_macro(word) is .Some(m) { return e.call_macro(m, move args, line)? }
+    if is_refinement(name) && !args.words.is_empty() && args.words[0] != UNNAMED {
+        let part = e.names.text(args.words[0])
+        if e.scene.find(part) is .Some(_) { e.refined.push(part) }
+    }
+    e.builtin(name, args, line) catch { Fault { msg, strict } => fail Fault { msg: with_usage(name, msg), strict } }
+}
+
+/// Add how to call an operation to its error, for the operations that have such a line.
+fn with_usage(name: str, msg: str) -> str {
+    if usage_hint(name) is .Some(usage) && !msg.contains("usage:") { "$msg (usage: $usage)" } else { msg.clone() }
+}

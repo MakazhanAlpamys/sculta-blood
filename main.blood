@@ -1,13 +1,149 @@
 namespace sculta
 
-pub fn greet() -> str {
-    "hello from sculta\n"
+/// What the command line asked `eval` for.
+struct Options {
+    /// The script; `-` or nothing reads standard input.
+    file: str
+    strict: bool
+    json: bool
+    unit: Option<Unit>
+    chord_tol: Option<f64>
 }
 
-pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_out(greet())?
+const USAGE: str = """
+sculta (Blood) - headless 3D modelling
+
+  sculta eval [OPTIONS] [FILE]    run a Sculta-Pipe script; without FILE it is read from stdin
+
+  --json                 print the full report as JSON
+  --strict, --no-strict  refuse parts that are not closed solids (default: refuse)
+  --scene                accepted for compatibility: a report always covers every part
+  -u, --unit UNIT        m, cm, mm, um, in or ft
+  --chord-tol X          give round shapes enough sides to stay within X of the true surface
+
+Exit codes: 0 done, 1 script or file error, 2 wrong usage, 3 a part broke a promise of strict mode.
+
+"""
+
+/// A usage error.
+struct Misuse { why: str }
+
+fn value_of(args: [str], i: u64, need: str) -> str fails { Misuse } {
+    let v = if i + 1 < args.len() { args[i + 1].clone() } else { "--" }
+    if v.starts_with("--") || (v.len() == 2 && v.byte(0) == '-' && !is_digit(v.byte(1)) && is_word_byte(v.byte(1))) {
+        fail Misuse { why: "${args[i]} requires $need" }
+    }
+    v
 }
 
-test "greets" {
-    assert greet() == "hello from sculta\n"
+fn parse_options(args: [str]) -> Options fails { Misuse } {
+    let o = Options { file: "-", strict: true, json: false, unit: .None, chord_tol: .None }
+    let ended = false
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i]
+        i += 1
+        if ended || a == "-" || !a.starts_with("-") {
+            if o.file != "-" { fail Misuse { why: "unexpected extra input file '$a' (only one script file is accepted)" } }
+            o.file = a.clone()
+            continue
+        }
+        match a {
+            "--" => { ended = true }
+            "--json" => { o.json = true }
+            "--strict" => { o.strict = true }
+            "--no-strict" => { o.strict = false }
+            "--scene" => {}
+            "--unit" | "-u" => {
+                let name = value_of(args, i - 1, "value (m|cm|mm|um|in|ft)")?
+                o.unit = .Some(Unit.parse(name) catch { Fault { msg, .. } => fail Misuse { why: msg } })
+                i += 1
+            }
+            "--chord-tol" => {
+                let text = value_of(args, i - 1, "a positive finite number")?
+                let tol = std.num.parse_f64(text) catch { std.Malformed { .. } => 0.0 }
+                if !(tol.is_finite() && tol > 0.0) { fail Misuse { why: "--chord-tol must be positive and finite (got '$text')" } }
+                o.chord_tol = .Some(tol)
+                i += 1
+            }
+            "--dialect" | "-d" => {
+                let name = value_of(args, i - 1, "value (pipe|compact)")?
+                if name != "pipe" { fail Misuse { why: "dialect '$name' is not implemented in sculta-blood yet (only pipe)" } }
+                i += 1
+            }
+            _ => fail Misuse { why: "unknown flag '$a'. Run `sculta --help`." }
+        }
+    }
+    o
+}
+
+fn read_script(file: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let bytes = if file == "-" {
+        std.sys.Stdio.read_all_bytes(std.u64.MAX) catch { std.sys.IoError { .. } => fail fault("cannot read stdin") }
+    } else {
+        std.bytes.Bytes.from_vec(std.sys.Fs.read(file) catch { std.sys.IoError { .. } => fail fault("cannot read '$file'") })
+    }
+    let b = bytes.view_of()
+    let start: u64 = if b.len() >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF { 3 } else { 0 }
+    std.text.from_utf8_slice(b[start..]) catch { std.Malformed { .. } => fail fault("cannot read '$file': stream did not contain valid UTF-8") }
+}
+
+/// Print an error where scripts look for it.
+fn report_failure(msg: str, json: bool) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if !json { return std.sys.Stdio.eprintln("ERR: $msg") }
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("error", msg)
+    w.field_bool("ok", false)
+    w.end_object()
+    std.sys.Stdio.write_out("${w.finish()}\n")?
+}
+
+fn evaluate(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, Libm } fails { std.sys.IoError } {
+    let src = read_script(o.file) catch {
+        Fault { msg, .. } => {
+            report_failure(msg, o.json)?
+            return 1
+        }
+    }
+    let start = std.perf.now_ns()
+    let e = Eval.new()
+    e.scene.strict = o.strict
+    e.scene.state.chord_tol = o.chord_tol
+    if o.unit is .Some(u) { e.scene.state.unit = u }
+    e.run(src) catch {
+        Fault { msg, strict } => {
+            report_failure(msg, o.json)?
+            return if o.strict && strict { 3 } else { 1 }
+        }
+    }
+    let report = e.scene.observe((std.perf.now_ns() - start).to_f64() / 1e6, [])
+    std.sys.Stdio.write_out(if o.json { "${e.scene.json(report)}\n" } else { "${report.text}\n" })?
+    if o.strict && !report.ok { 3 } else { 0 }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, Libm } {
+        let args = std.os.args()
+        let verb = args.get_cloned(0) ?? "help"
+        if verb is "help" | "--help" | "-h" {
+            std.sys.Stdio.write_out(USAGE)?
+            return 0
+        }
+        if verb is "--version" | "-V" {
+            std.sys.Stdio.write_out("sculta-blood 0.1.0 (behaves as sculta 0.6.0)\n")?
+            return 0
+        }
+        if verb != "eval" {
+            std.sys.Stdio.eprintln("ERR: unknown subcommand '$verb'. Run `sculta --help`.")
+            return 2
+        }
+        let options = parse_options(args.view_of()[1..]) catch {
+            Misuse { why } => {
+                std.sys.Stdio.eprintln("ERR: $why")
+                return 2
+            }
+        }
+        evaluate(options)?
+    }
 }
