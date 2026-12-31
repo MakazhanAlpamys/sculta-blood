@@ -1,0 +1,114 @@
+namespace sculta
+
+/// One of twelve slopes for a corner of the grid of whole numbers, times the way from that corner.
+fn slope_at(x: i64, y: i64, z: i64, seed: u64, dx: f64, dy: f64, dz: f64) -> f64 {
+    let h = mix(seed ^ 0x243F_6A88_85A3_08D3 ^ x.cast_unsigned())
+    h = mix(h ^ y.cast_unsigned().wrapping_mul(0x9E37_79B9_7F4A_7C15))
+    h = mix(h ^ z.cast_unsigned().wrapping_mul(0xBF58_476D_1CE4_E5B9))
+    match h & 15 {
+        0 | 12 => dx + dy
+        1 | 13 => -dx + dy
+        2 => dx - dy
+        3 => -dx - dy
+        4 => dx + dz
+        5 => -dx + dz
+        6 => dx - dz
+        7 => -dx - dz
+        8 => dy + dz
+        9 | 14 => -dy + dz
+        10 => dy - dz
+        _ => -dy - dz
+    }
+}
+
+fn eased(t: f64) -> f64 { t * t * t * (t * (t * 6.0 - 15.0) + 10.0) }
+
+/// Smooth repeatable noise from 0 to 1 (Perlin). The offsets keep whole numbers off the grid, where
+/// it is always 0.5.
+fn noise_at(x: f64, y: f64, z: f64, seed: u64) -> f64 {
+    let px = x + 0.3141592653589793
+    let py = y + 0.2718281828459045
+    let pz = z + 0.1618033988749895
+    let i = grid_floor(px)
+    let j = grid_floor(py)
+    let k = grid_floor(pz)
+    let fx = px - i.to_f64()
+    let fy = py - j.to_f64()
+    let fz = pz - k.to_f64()
+    let u = eased(fx)
+    let v = eased(fy)
+    let level = [0.0f64, 0.0]
+    for c in 0..2 {
+        let down = c.to_f64()
+        let kc = k.wrapping_add(c.to_i64())
+        let a = slope_at(i, j, kc, seed, fx, fy, fz - down)
+        let b = slope_at(i.wrapping_add(1), j, kc, seed, fx - 1.0, fy, fz - down)
+        let d = slope_at(i, j.wrapping_add(1), kc, seed, fx, fy - 1.0, fz - down)
+        let e = slope_at(i.wrapping_add(1), j.wrapping_add(1), kc, seed, fx - 1.0, fy - 1.0, fz - down)
+        let near = a + u * (b - a)
+        let far = d + u * (e - d)
+        level[c] = near + v * (far - near)
+    }
+    (0.5 + 0.5 * (level[0] + eased(fz) * (level[1] - level[0]))).max(0.0).min(1.0)
+}
+
+fn grid_floor(x: f64) -> i64 { x.floor().max(-9.223372036854775e18).min(9.223372036854775e18).to_i64() }
+
+/// Noise in several sizes on top of each other, from -1 to 1.
+fn layered_noise(p: V3, layers: u64, seed: u64) -> f64 {
+    let sum: f64 = 0.0
+    let total: f64 = 0.0
+    let strength: f64 = 1.0
+    let scale: f64 = 1.0
+    for i in 0..std.num.clamp(layers, 1, 12) {
+        let s = mix(seed.wrapping_add(i.wrapping_mul(0x9E37_79B9_7F4A_7C15)))
+        sum += strength * (2.0 * noise_at(p.x * scale, p.y * scale, p.z * scale, s) - 1.0)
+        total += strength
+        strength *= 0.5
+        scale *= 2.0
+    }
+    (sum / total).max(-1.0).min(1.0)
+}
+
+fn unit_part(bits: u64) -> f64 { (bits >> 11).to_f64() * (1.0 / 9007199254740992.0) }
+
+/// Repeatable points spread evenly over the chosen faces.
+fn Mesh.scattered(m: Mesh, count: u64, seed: u64, pick: FaceSel) -> Vec<V3> needs { Libm } fails { BadShape } {
+    if count == 0 { return [] }
+    if m.verts.is_empty() || m.faces.is_empty() { fail BadShape { why: "scatter: empty mesh" } }
+    let chosen = m.picked(pick)
+    if chosen.is_empty() { fail BadShape { why: "scatter: face selector matched 0 faces" } }
+    let tris = Vec.new<Tri>()
+    let sums = Vec.new<f64>()
+    let total: f64 = 0.0
+    let some = Vec.new<Tri>()
+    for f in chosen {
+        some.clear()
+        m.triangulate(f.to_u64(), mut some)
+        for t in some {
+            let a = m.at(t.a)
+            let area = 0.5 * m.at(t.b).sub(a).cross(m.at(t.c).sub(a)).length()
+            if !(area.is_finite() && area > 1e-18) { continue }
+            total += area
+            tris.push(t)
+            sums.push(total)
+        }
+    }
+    if tris.is_empty() { fail BadShape { why: "scatter: selected faces have zero surface area" } }
+    let out = Vec.with_capacity<V3>(count)
+    for i in 0..count {
+        let base = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(i.wrapping_mul(0xBF58_476D_1CE4_E5B9))
+        let where_to = unit_part(mix(base ^ 1)) * total
+        let r = unit_part(mix(base ^ 2)).sqrt()
+        let side = unit_part(mix(base ^ 3))
+        let lo: u64 = 0
+        let hi = sums.len()
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if sums[mid] < where_to { lo = mid + 1 } else { hi = mid }
+        }
+        let t = tris[std.num.min(lo, tris.len() - 1)]
+        out.push(m.at(t.a).mul(1.0 - r).add(m.at(t.b).mul(r * (1.0 - side))).add(m.at(t.c).mul(r * side)))
+    }
+    out
+}

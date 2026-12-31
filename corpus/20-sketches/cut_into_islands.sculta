@@ -1,0 +1,1 @@
+a = rect2d(10, 4) | cut2d(rect2d(2, 6)) | extrude2d(0, 1)

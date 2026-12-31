@@ -1,0 +1,4 @@
+p = rect2d(4, 2, at=(1, 0)) | fillet2d(0.4)
+a = p | extrude2d(0, 1, plane="xz")
+b = p | extrude2d(x0=2, x1=3, plane="yz", at=(8, 0, 0))
+c = p | extrude2d(0, 1, holes=[circle2d(0.3)], rot=(0, 0, 45), at=(0, 8, 0))

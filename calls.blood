@@ -104,6 +104,12 @@ fn maths(name: str, a: Args) -> Option<f64> needs { Libm } fails { Fault } {
             let i = seed_arg(a.num(0, ["i"])?, "i", ctx)?
             return .Some(seeded(i, seed_arg(a.num_or(1, ["seed"], 0.0)?, "seed", ctx)?))
         }
+        "noise" => {
+            let x = a.num(0, ["x"])?
+            let y = a.num_or(1, ["y"], 0.0)?
+            let z = a.num_or(2, ["z"], 0.0)?
+            noise_at(x, y, z, seed_arg(a.num_or(3, ["seed"], 0.0)?, "seed", ctx)?.max(0.0).to_u64())
+        }
         _ => return .None
     }
     .Some(plus_zero(finite(v, ctx)?))
@@ -180,7 +186,20 @@ fn Eval.builtin(mut e: Eval, name: str, a: Args, line: u64) -> Val needs { Libm 
     if lists(name, a)? is .Some(v) { return v.clone() }
     if e.scene_call(name, a)? is .Some(v) { return v.clone() }
     if name is "between" | "slope" { return .Str(selector_text(name, a)?) }
-    if word_in(PIPE_NAMES, name) && !(name is "fillet2d" | "chamfer2d" | "offset2d" | "union2d" | "cut2d" | "intersect2d" | "extrude2d") {
+    if e.sketch(name, a)? is .Some(v) { return v.clone() }
+    if e.curve(name, a)? is .Some(v) { return v.clone() }
+    if is_sketch_op(name) && name != "extrude2d" {
+        let .Some(v) = a.pos_first(0, ["points", "pts", "profile", "a"]) else { fail fault("${a.ctx}: missing 2D profile") }
+        let rest = a.clone()
+        rest.kw.retain({ k => !(k.key is "points" | "pts" | "profile" | "a") })
+        if !rest.pos.is_empty() {
+            let _ = rest.pos.remove(0) catch { NotFound => Val.Bool(false) }
+            let _ = rest.words.remove(0) catch { NotFound => UNNAMED }
+        }
+        rest.ctx = "line $line: | $name()"
+        return e.sketch_op(name, v, rest)?
+    }
+    if word_in(PIPE_NAMES, name) && name != "extrude2d" {
         if a.pos.is_empty() { fail fault("${a.ctx}: requires target mesh as first argument (or use `mesh | $name(...)`)") }
         let rest = a.clone()
         let target = rest.pos.remove(0) catch { NotFound => Val.Bool(false) }
@@ -280,7 +299,21 @@ fn Eval.scene_call(mut e: Eval, name: str, a: Args) -> Option<Val> needs { Libm 
         "group" => return .Some(.Num(e.group_parts(a)?))
         "inst" | "instance" => return .Some(.Num(e.add_instances(a)?))
         "clearance" => return .Some(.Num(e.measure_clearance(a)?))
-        "section" => return .Some(e.cut_sections(a)?)
+        "swing_clear" | "slide_clear" => return .Some(.Num(e.measure_travel(a, name == "swing_clear")?))
+        "grounded" => {
+            let .Some(v) = a.pos_first(0, ["part", "p"]) else { fail fault("$ctx: missing part") }
+            let b = e.scene.meshes.at(v.as_mesh(ctx)?).bounds()
+            let z = a.num_or(1, ["z"], 0.0)?
+            let tol = a.num_or(2, ["tol"], 1e-4)?
+            return .Some(.Bool(b.is_valid() && (b.min.z - z).abs() <= tol))
+        }
+        "connected" => {
+            let tol: Option<f64> = if a.arg(1, ["tol"]) is .Some(v) { .Some(v.as_num(ctx)?) } else { .None }
+            let .Some(v) = a.pos_first(0, ["part", "p"]) else { return .Some(.Bool(e.scene.is_connected(tol))) }
+            return .Some(.Bool(e.scene.meshes.at(v.as_mesh(ctx)?).stats().components == 1))
+        }
+        "scatter" => return .Some(.List(e.scatter(a)?))
+        "section" | "section_loops" | "section_area" => return .Some(e.cut_sections(a, name)?)
         "features" | "facts" => return .Some(.Num(e.list_features(a)?))
         _ => return .None
     }

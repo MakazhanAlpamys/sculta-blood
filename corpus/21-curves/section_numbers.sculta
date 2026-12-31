@@ -1,0 +1,4 @@
+a = box(4, 4, 4) | cut(cyl(1, 9))
+assert section_loops(a, 0) == 2, "two outlines"
+b = box(section_area(a, 1) / 10, 1, 1, at=(9, 0, 0))
+c = box(sum(section_area(a, [0, 1, 9])) / 10, 1, 1, at=(9, 5, 0))

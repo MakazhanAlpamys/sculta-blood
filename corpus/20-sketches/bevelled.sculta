@@ -1,0 +1,1 @@
+a = rect2d(8, 5) | cut2d(circle2d(1.2)) | extrude2d(0, 2) | bevel(top, 0.2)

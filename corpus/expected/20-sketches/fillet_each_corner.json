@@ -1,0 +1,123 @@
+{
+ "exit": 0,
+ "ok": true,
+ "parts": {
+  "a": {
+   "bbox_max": [
+    10.0,
+    6.0,
+    1.0
+   ],
+   "bbox_min": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 57,
+   "euler": 2,
+   "faces": 21,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 56.81559480312316,
+   "size": [
+    10.0,
+    6.0,
+    1.0
+   ],
+   "surface_area": 143.01725750866018,
+   "tags": {
+    "bottom": 1,
+    "side": 19,
+    "top": 1
+   },
+   "tris": 72,
+   "verts": 38,
+   "volume": 56.81559480312316,
+   "watertight": true
+  },
+  "b": {
+   "bbox_max": [
+    30.0,
+    6.0,
+    1.0
+   ],
+   "bbox_min": [
+    20.0,
+    0.0,
+    0.0
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 60,
+   "euler": 2,
+   "faces": 22,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 55.03549379464953,
+   "size": [
+    10.0,
+    6.0,
+    1.0
+   ],
+   "surface_area": 138.9963091886566,
+   "tags": {
+    "bottom": 1,
+    "side": 20,
+    "top": 1
+   },
+   "tris": 76,
+   "verts": 40,
+   "volume": 55.03549379464953,
+   "watertight": true
+  },
+  "c": {
+   "bbox_max": [
+    9.14142135623731,
+    9.14142135623731,
+    20.2
+   ],
+   "bbox_min": [
+    0.0,
+    -0.2,
+    19.8
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 276,
+   "euler": 2,
+   "faces": 134,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 1.8207944188214016,
+   "size": [
+    9.14142135623731,
+    9.341421356237309,
+    0.3999999999999986
+   ],
+   "surface_area": 19.090250912294184,
+   "tags": {
+    "cap_end": 1,
+    "cap_start": 1,
+    "tube": 132
+   },
+   "tris": 284,
+   "verts": 144,
+   "volume": 1.8207944188214016,
+   "watertight": true
+  }
+ }
+}

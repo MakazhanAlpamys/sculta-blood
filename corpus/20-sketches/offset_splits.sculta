@@ -1,0 +1,4 @@
+# Moved inwards, the bridge between the two squares disappears
+dumbbell = [(0, 0), (6, 0), (6, 2.5), (10, 2.5), (10, 0), (16, 0), (16, 6), (10, 6), (10, 3.5), (6, 3.5), (6, 6), (0, 6)]
+a = dumbbell | offset2d(-0.8) | extrude2d(0, 1)
+b = dumbbell | offset2d(-0.8, join="round") | extrude2d(0, 1, at=(0, 10, 0))

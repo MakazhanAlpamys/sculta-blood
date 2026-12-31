@@ -1,0 +1,2 @@
+a = circle2d(4, segs=2) | extrude2d(0, 1)
+b = circle2d(4, segs=999) | extrude2d(0, 1, at=(10, 0, 0))

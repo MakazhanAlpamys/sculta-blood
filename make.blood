@@ -245,9 +245,22 @@ fn make_outlines(loops: [Vec<P2>], holes: [Vec<P2>], z0: f64, z1: f64, op: u32) 
 }
 
 fn extrude_call(a: Args, op: u32) -> Mesh needs { Libm } fails { Fault } {
+    let .Some(v) = a.arg(0, ["points", "pts"]) else { fail fault("${a.ctx}: missing points") }
+    let e = extent_of(a, 1)?
+    e.extruded(v.as_region(a.ctx)?, op, a.ctx)?
+}
+
+/// Where an extrusion starts and ends.
+struct Extent {
+    plane: SketchPlane
+    from: f64
+    to: f64
+    holes: Vec<Vec<P2>>
+}
+
+/// The two distances are the arguments at position `at` and after it, or keywords.
+fn extent_of(a: Args, at: u64) -> Extent fails { Fault } {
     let ctx = a.ctx
-    let .Some(v) = a.arg(0, ["points", "pts"]) else { fail fault("$ctx: missing points") }
-    let loops = v.as_region(ctx)?
     let plane = if a.key(["plane"]) is .Some(p) { SketchPlane.parse(p.as_text(ctx)?, ctx)? } else { SketchPlane.Xy }
     let has_x = a.has("x0") || a.has("x1")
     let has_y = a.has("y0") || a.has("y1")
@@ -270,14 +283,18 @@ fn extrude_call(a: Args, op: u32) -> Mesh needs { Libm } fails { Fault } {
         .Xz => ["y1", "d1", "z1"]
         .Yz => ["x1", "d1", "z1"]
     }
-    let d0 = a.num_or(1, from, 0.0)?
-    let d1 = a.num_or(2, to, 1.0)?
+    let d0 = a.num_or(at, from, 0.0)?
+    let d1 = a.num_or(at + 1, to, 1.0)?
     let holes = Vec.new<Vec<P2>>()
     if a.key(["holes"]) is .Some(v) {
         let .List(xs) = v else { fail fault("$ctx: holes must be list of 2D polygons") }
         for x in xs { holes.push(x.as_pairs(ctx)?) }
     }
-    let m = make_outlines(loops, holes, d0, d1, op) catch { BadShape { why } => fail shape_fault(ctx, why) }
-    m.stand_up(plane)
+    Extent { plane, from: d0, to: d1, holes }
+}
+
+fn Extent.extruded(x: Extent, loops: [Vec<P2>], op: u32, ctx: str) -> Mesh needs { Libm } fails { Fault } {
+    let m = make_outlines(loops, x.holes, x.from, x.to, op) catch { BadShape { why } => fail shape_fault(ctx, why) }
+    m.stand_up(x.plane)
     m
 }

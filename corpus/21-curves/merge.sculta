@@ -1,0 +1,3 @@
+a = merge(box(2, 2, 2), [box(1, 1, 1, at=(0, 0, 3)), sphere(0.5, segs=8, at=(0, 0, 6))])
+b = [cyl(1, 2), cyl(1, 2, at=(3, 0, 0))] | merge() | color((1, 0, 0))
+c = merge(parts=[box(1, 1, 1, at=(0, 9, 0))])

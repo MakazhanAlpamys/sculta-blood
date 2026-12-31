@@ -1,0 +1,2 @@
+a = extrude2d(fillet2d(cut2d(rect2d(8, 4), circle2d(1)), 0.5), 0, 1)
+b = extrude2d(offset2d(points=rect2d(8, 4), d=1), 0, 1) | move(0, 10, 0)

@@ -1,0 +1,119 @@
+namespace sculta
+
+/// The smallest gap between a moving part and an obstacle over all tested poses.
+@derive(Copy)
+struct Travel {
+    is_hit: bool
+    gap: f64
+    /// The angle or distance where the gap is smallest, or where they collide.
+    at: f64
+    point: V3
+    poses: u64
+}
+
+fn Travel.text(t: Travel, kind: str, unit: str) -> str {
+    if t.is_hit { return "$kind(moving, obstacle): COLLIDING at ${fixed(t.at, 2)}$unit hit=${list3(t.point)} (samples=${t.poses})" }
+    "$kind(moving, obstacle): CLEAR min_dist=${fixed(t.gap, 4)} at ${fixed(t.at, 2)}$unit (samples=${t.poses})"
+}
+
+/// Even steps from 0 to `end`, and a little beyond both ends if there is a tolerance.
+fn poses_of(end: f64, steps: u64, tol: f64) -> Vec<f64> {
+    let n = std.num.clamp(steps, 2, 256)
+    let out = Vec.from_fn(n + 1, { i => end * i.to_f64() / n.to_f64() })
+    if tol > 0.0 {
+        let sign = if end >= 0.0 { 1.0 } else { -1.0 }
+        out.push(-sign * tol)
+        out.push(end + sign * tol)
+    }
+    out
+}
+
+fn travel_gap(moving: Mesh, obstacle: Mesh, poses: [f64], place: (V3, f64) -> V3) -> Travel needs { Libm } {
+    let posed = moving.clone()
+    let best = Travel { is_hit: false, gap: INF, at: 0.0, point: ZERO, poses: poses.len() }
+    for t in poses {
+        for i in 0..moving.verts.len() { posed.verts[i] = place(moving.verts[i], t) }
+        let c = clearance(posed, obstacle)
+        if c.contact == .Crossing { return Travel { is_hit: true, gap: -1e-6, at: t, point: c.a, poses: poses.len() } }
+        if c.distance < best.gap {
+            best.gap = c.distance
+            best.at = t
+            best.point = c.a
+        }
+    }
+    if !best.gap.is_finite() { best.gap = 0.0 }
+    best
+}
+
+fn is_direction(v: V3) -> bool { v.len_sq() > 1e-18 && v.is_finite() }
+
+fn swing_gap(moving: Mesh, obstacle: Mesh, origin: V3, axis: V3, deg: f64, steps: u64, tol: f64) -> Travel needs { Libm } fails { BadShape } {
+    if !deg.is_finite() || !tol.is_finite() || tol < 0.0 { fail BadShape { why: "swing_clear: deg must be finite and tol >= 0" } }
+    if !is_direction(axis) { fail BadShape { why: "swing_clear: axis must be a non-zero finite vector" } }
+    let unit = axis.normalized()
+    travel_gap(moving, obstacle, poses_of(deg, steps, tol), { p, t => {
+        let v = p.sub(origin)
+        let c = Libm.cos(to_radians(t))
+        let s = Libm.sin(to_radians(t))
+        origin.add(v.mul(c)).add(unit.cross(v).mul(s)).add(unit.mul(unit.dot(v) * (1.0 - c)))
+    } })
+}
+
+fn slide_gap(moving: Mesh, obstacle: Mesh, dir: V3, dist: f64, steps: u64, tol: f64) -> Travel needs { Libm } fails { BadShape } {
+    if !dist.is_finite() || !tol.is_finite() || tol < 0.0 { fail BadShape { why: "slide_clear: dist must be finite and tol >= 0" } }
+    if !is_direction(dir) { fail BadShape { why: "slide_clear: dir must be a non-zero finite vector" } }
+    let unit = dir.normalized()
+    travel_gap(moving, obstacle, poses_of(dist, steps, tol), { p, t => p.add(unit.mul(t)) })
+}
+
+/// `swing_clear(moving, obstacle, ...)` and `slide_clear(moving, obstacle, ...)`.
+fn Eval.measure_travel(mut e: Eval, a: Args, turns: bool) -> f64 needs { Libm } fails { Fault } {
+    let ctx = a.ctx
+    let first = e.scene.meshes.at(a.travel_part(0, ["moving", "part", "a"], "moving part")?)
+    let second = e.scene.meshes.at(a.travel_part(1, ["obstacle", "other", "b"], "obstacle part")?)
+    let made: Result<Travel, BadShape> = if turns {
+        let origin = if a.arg(2, ["origin", "pivot", "at"]) is .Some(v) { v.as_point(ctx)? } else { ZERO }
+        let axis = if a.arg(3, ["axis"]) is .Some(v) { v.as_direction(ctx)? } else { Z_AXIS }
+        let deg = a.num_or(4, ["deg", "angle", "max_deg"], 90.0)?
+        let steps = a.count_or(5, ["steps"], 24)?
+        let tol = a.num_or(6, ["tol"], 0.0)?
+        try swing_gap(first, second, origin, axis, deg, steps, tol)
+    } else {
+        let dir = if a.arg(2, ["dir", "axis"]) is .Some(v) { v.as_direction(ctx)? } else { X_AXIS }
+        let dist = a.needed(3, ["dist", "distance"])?
+        let steps = a.count_or(4, ["steps"], 24)?
+        let tol = a.num_or(5, ["tol"], 0.0)?
+        try slide_gap(first, second, dir, dist, steps, tol)
+    }
+    match made {
+        .Ok(t) => {
+            e.scene.notes.push(if turns { t.text("swing_clear", "deg") } else { t.text("slide_clear", "") })
+            t.gap
+        }
+        .Err(b) => fail shape_fault(ctx, b.why)
+    }
+}
+
+fn Args.travel_part(a: Args, i: u64, keys: [str], what: str) -> u32 fails { Fault } {
+    let .Some(v) = a.pos_first(i, keys) else { fail fault("${a.ctx}: missing $what") }
+    v.as_mesh(a.ctx)?
+}
+
+/// Whether all parts hang together, each touching or crossing another.
+fn Scene.is_connected(s: Scene, tol: Option<f64>) -> bool needs { Libm } {
+    let bodies = Vec.new<PlacedPart>()
+    for p in s.state.parts { bodies.push(PlacedPart { name: p.name.clone(), mesh: p.mesh, place: AT_ORIGIN, box: p.stats.bounds, solid: .None }) }
+    let groups = Sets.new(bodies.len())
+    let left = bodies.len()
+    for i in 0..bodies.len() {
+        for k in i + 1..bodies.len() {
+            if groups.find(i.to_u32()) == groups.find(k.to_u32()) { continue }
+            let (how, _) = s.meeting(mut bodies, i, k, LintOptions { small_gap: 1e-3, tolerance: tol })
+            if how is .Crossing | .Touching {
+                groups.join(i.to_u32(), k.to_u32())
+                left -= 1
+            }
+        }
+    }
+    left <= 1
+}

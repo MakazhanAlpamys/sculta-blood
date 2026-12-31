@@ -1,0 +1,5 @@
+p = [(0, 0, 0), (3, 1, 0), (4, 4, 1), (1, 5, 2)]
+a = tube(spline(p), 0.2)
+b = tube(spline(p, segs=5, closed=true), 0.2, closed=true) | move(10, 0, 0)
+c = tube(curve([(0, 0, 0), (0, 0, 5)]), 0.2) | move(20, 0, 0)
+d = extrude2d(spline([(0, 0), (4, 0), (4, 4), (0, 4)], closed=true), 0, 1) | move(30, 0, 0)

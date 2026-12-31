@@ -11,7 +11,7 @@ State of the Blood rewrite of Sculta v0.6.0. Read this first, then `git log`.
 | 3. GLB, STL, OBJ | done, the files are equal byte for byte |
 | 4. PNG preview | done, all pixels are equal |
 | 5. lint, spec, MCP | done, see its list of known differences |
-| 6. The rest | not started (needs the owner's choice) |
+| 6. The rest | in work: the rest of the language of `spec` first, see its section |
 
 ## Spike (`spike/`)
 `cd spike && blood build -o spike.exe && ./spike.exe`. The same work in Rust (`-O`, overflow checks on, x86-64-v3) for comparison:
@@ -72,8 +72,6 @@ How the code is laid out:
 - Queries: `queries` dispatches; `instances`, `section`, `gap` + `search` (clearance), `features` + `facts`, `chords`.
 
 Known differences:
-- `clearance` prints other closest points than upstream for about 1 random script in 200, when several pairs are equally
-  close. Upstream orders equal candidates by an unstable sort of the Rust library. The distance is the same.
 - Not there, and refused with a message: `bevel(shape=)` on edges other than rims and uprights, `gear(internal=true)`,
   `text3d(font=)`, `clearance(analytic=true)`. None is in the core `spec`.
 - Vertex colours do not pass through booleans (colours come with `vcolor`, phase 6).
@@ -120,8 +118,6 @@ How the code is laid out:
 - `std.f32` prints a number halfway between two short ones with the even digit, Rust with the larger one (`Decimal.of32`).
 
 Known differences:
-- The warning about creases after `subsurf` can count a few edges more or less (2 scripts of 1800) when the solid is
-  broken and neighbouring faces turn different ways. Upstream's count then depends on an unstable sort.
 - When a file cannot be read or written the reason has the words of Blood ("No such file or directory"), not of Windows.
 - `.gltf`, `.3mf`, `.step` and the other formats are refused with "not implemented in sculta-blood yet" (phase 6).
 - Texture coordinates, textures, vertex colours, cameras, lights and decals are not in the files, since the operations
@@ -223,6 +219,19 @@ Speed (wall time in ms, best of 3 to 5 runs, upstream uses several threads):
 | session: 9 previews | 119 | 184 |
 | session: 20,000 pings | 51 | 65 |
 | session: the same plate sent 30 times | 73 | 1787 |
+
+## Phase 6
+The owner wants the work to go on without stops. Order: the operations of `spec` that are missing, then UV and
+`load`, then cheap formats, `convert`, `inspect` and cameras. Not planned: the CAD suite, print, FEM, sheet metal, server, WASM.
+
+Done, with corpus folder and kind of `fuzz.py`:
+- 2D sketches (`20-sketches`, `sketches`): `outline` (shapes, rounding), `arrange` (cutting sides at all crossings, joining
+  regions, `offset2d`), `sketch` (the calls).
+- Curves (`21-curves`, `curves`): `curves` (`bezier`, `nurbs`, `spline`, `nurbs_surface`), `hull` (`hull`, `merge`), `noise`
+  (`noise`, `scatter`), `motion` (`swing_clear`, `slide_clear`, `connected`).
+
+`unstable` is the quicksort of the Rust library (ipnsort). Upstream sorts candidates with equal keys by it, so the order it
+leaves them in shows in answers: the closest points of `clearance` and the number of creases that `subsurf` reports.
 
 ## Notes on upstream
 - `docs/upstream-boolean-map.md`: call map of `boolean.rs`, made by a small model. Check a line before relying on it.

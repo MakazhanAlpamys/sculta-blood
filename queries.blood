@@ -17,24 +17,43 @@ fn Eval.measure_clearance(mut e: Eval, a: Args) -> f64 needs { Libm } fails { Fa
     if c.contact == .Crossing { -1e-6 } else { c.distance }
 }
 
-/// `section(part, z)`: the area at one height or a list of areas.
-fn Eval.cut_sections(mut e: Eval, a: Args) -> Val needs { Libm } fails { Fault } {
+/// `section(part, z)`: the area at one height or a list of areas. `section_area` does not note it, and
+/// `section_loops` counts the outlines.
+fn Eval.cut_sections(mut e: Eval, a: Args, how: str) -> Val needs { Libm } fails { Fault } {
     let (id, name) = e.mesh_arg(a, 0, ["part", "p"], "part")?
     if a.arg(1, ["z"]) is .Some(.List(zs)) {
         if zs.len() > MAX_COMP_ITEMS { fail fault("${a.ctx}: height list length (${zs.len()}) exceeds limit ($MAX_COMP_ITEMS)") }
-        let areas = Vec.with_capacity<Val>(zs.len())
-        for z in zs { areas.push(.Num(e.cut_section(id, name, z.as_num(a.ctx)?))) }
-        return .List(move areas)
+        let all = Vec.with_capacity<Val>(zs.len())
+        for z in zs { all.push(.Num(e.cut_section(id, name, z.as_num(a.ctx)?, how))) }
+        return .List(move all)
     }
-    .Num(e.cut_section(id, name, a.num_or(1, ["z"], 0.0)?))
+    .Num(e.cut_section(id, name, a.num_or(1, ["z"], 0.0)?, how))
 }
 
-fn Eval.cut_section(mut e: Eval, id: u32, name: str, z: f64) -> f64 needs { Libm } {
+fn Eval.cut_section(mut e: Eval, id: u32, name: str, z: f64, how: str) -> f64 needs { Libm } {
     let s = e.scene.meshes.at(id).section(name, z)
+    if how == "section_loops" { return s.loops.to_f64() }
     let area = s.area
-    e.scene.notes.push(s.text())
-    e.scene.sections.push(move s)
+    if how == "section" {
+        e.scene.notes.push(s.text())
+        e.scene.sections.push(move s)
+    }
     area
+}
+
+/// `scatter(part, count)`: random points on the surface.
+fn Eval.scatter(mut e: Eval, a: Args) -> Vec<Val> needs { Libm } fails { Fault } {
+    let ctx = a.ctx
+    let .Some(v) = a.arg(0, ["part", "mesh", "p"]) else { fail fault("$ctx: missing part/mesh argument") }
+    let id = v.as_mesh(ctx)?
+    let .Some(n) = a.arg(1, ["count", "n"]) else { fail fault("$ctx: missing point count") }
+    let count = count_of(n.as_num(ctx)?, ctx)?
+    if count > MAX_BATCH { fail fault("$ctx: scatter count $count exceeds limit ($MAX_BATCH)") }
+    let seed = seed_arg(a.num_or(2, ["seed"], 0.0)?, "seed", ctx)?.max(0.0).to_u64()
+    let pick = FaceSel.All
+    if a.arg(3, ["faces", "tag"]) is .Some(f) { pick = FaceSel.parse(f.as_text(ctx)?) catch { Fault { msg, .. } => fail fault("$ctx: $msg") } }
+    let points = e.scene.meshes.at(id).scattered(count, seed, pick) catch { BadShape { why } => fail shape_fault(ctx, why) }
+    points.map({ p => Val.of_point(p) })
 }
 
 /// `features(part)`: how many planes and cylinders were found.

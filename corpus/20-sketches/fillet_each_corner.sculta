@@ -1,0 +1,4 @@
+a = fillet2d([(0, 0, 0), (10, 0, 2), (10, 6, 3), (0, 6, 1)], segs=5) | extrude2d(0, 1)
+b = fillet2d([(0, 0), (10, 0, 4), (10, 6, 9), (0, 6)], r=0.5) | extrude2d(0, 1, at=(20, 0, 0))
+line = fillet2d([(0, 0), (5, 0), (5, 5), (9, 9)], r=1, closed=false)
+c = tube([(x, y, 20) for x, y in line], 0.2)

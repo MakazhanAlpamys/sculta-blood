@@ -1,0 +1,3 @@
+chord_tol(0.01)
+a = circle2d(4) | extrude2d(0, 1)
+b = rect2d(6, 6, r=2) | extrude2d(0, 1, at=(12, 0, 0))

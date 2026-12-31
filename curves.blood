@@ -1,0 +1,279 @@
+namespace sculta
+
+/// A Bézier curve through the first and the last control point.
+fn bezier_curve(ctrl: [V3], segs_in: u64) -> Vec<V3> fails { BadShape } {
+    if ctrl.len() < 2 { fail BadShape { why: "bezier requires at least 2 control points" } }
+    if ctrl.len() > 64 { fail BadShape { why: "bezier exceeds 64 control points" } }
+    let segs = std.num.clamp(segs_in, 4, 128)
+    let out = Vec.with_capacity<V3>(segs + 1)
+    for i in 0..=segs {
+        let t = i.to_f64() / segs.to_f64()
+        let work = ctrl.to_vec()
+        let n = work.len()
+        while n > 1 {
+            for j in 0..n - 1 { work[j] = work[j].mul(1.0 - t).add(work[j + 1].mul(t)) }
+            n -= 1
+        }
+        out.push(work[0])
+    }
+    out
+}
+
+/// Knots that make a spline of degree `p` start and end in its outer control points.
+fn end_knots(n: u64, p: u64) -> Vec<f64> {
+    let last = n + p
+    let inner = std.num.max(last - 2 * p, 1)
+    Vec.from_fn(last + 1, { i => if i <= p { 0.0 } else if i >= last - p { 1.0 } else { (i - p).to_f64() / inner.to_f64() } })
+}
+
+/// The weights of all `n` control points at parameter `t`.
+fn spline_basis(n: u64, p: u64, knots: [f64], t: f64) -> Vec<f64> {
+    let basis = Vec.from_fn(n, { i => if t >= knots[i] && t < knots[i + 1] { 1.0 } else { 0.0 } })
+    for d in 1..=p {
+        for i in 0..n {
+            let wide = knots[i + d] - knots[i]
+            let left = if wide.abs() > 1e-12 { (t - knots[i]) / wide * basis[i] } else { 0.0 }
+            let right: f64 = 0.0
+            if i + 1 < n {
+                let next = knots[i + d + 1] - knots[i + 1]
+                if next.abs() > 1e-12 { right = (knots[i + d + 1] - t) / next * basis[i + 1] }
+            }
+            basis[i] = left + right
+        }
+    }
+    basis
+}
+
+/// A rational B-spline that starts and ends in its outer control points.
+fn nurbs_curve(ctrl: [V3], weights: [f64], degree: u64, segs_in: u64) -> Vec<V3> fails { BadShape } {
+    let n = ctrl.len()
+    if n < 2 { fail BadShape { why: "nurbs requires at least 2 control points" } }
+    if n > 128 { fail BadShape { why: "nurbs exceeds 128 control points" } }
+    let p = std.num.clamp(degree, 1, std.num.min(n - 1, 5))
+    let segs = std.num.clamp(segs_in, 4, 128)
+    let knots = end_knots(n, p)
+    let out = Vec.with_capacity<V3>(segs + 1)
+    for s in 0..segs {
+        let basis = spline_basis(n, p, knots, s.to_f64() / segs.to_f64())
+        let sum = ZERO
+        let total: f64 = 0.0
+        for i in 0..n {
+            if basis[i] == 0.0 { continue }
+            let w = basis[i] * (if i < weights.len() { weights[i] } else { 1.0 }).max(1e-6)
+            sum = sum.add(ctrl[i].mul(w))
+            total += w
+        }
+        out.push(if total.abs() > 1e-12 { sum.div(total) } else { ctrl[n - 1] })
+    }
+    out.push(ctrl[n - 1])
+    out
+}
+
+/// A smooth curve through all points (centripetal Catmull-Rom), with `steps` segments between two.
+fn smooth_curve(p: [V3], steps: u64, closed: bool) -> Vec<V3> fails { BadShape } {
+    let n = p.len()
+    if n < 2 { fail BadShape { why: "spline requires at least 2 points" } }
+    if n > 256 { fail BadShape { why: "spline exceeds 256 control points" } }
+    if p.any({ q => !q.is_finite() }) { fail BadShape { why: "spline control points must be finite" } }
+    let s = std.num.clamp(steps, 2, 64)
+    if n == 2 {
+        return Vec.from_fn(s + 1, { i => {
+            let t = i.to_f64() / s.to_f64()
+            p[0].mul(1.0 - t).add(p[1].mul(t))
+        } })
+    }
+    let spans = if closed { n } else { n - 1 }
+    let out = Vec.with_capacity<V3>(spans * s + 1)
+    for i in 0..spans {
+        let b = p[i]
+        let c = p[(i + 1) % n]
+        let a = if closed { p[(i + n - 1) % n] } else if i == 0 { b.mul(2.0).sub(c) } else { p[i - 1] }
+        let d = if closed { p[(i + 2) % n] } else if i + 2 < n { p[i + 2] } else { c.mul(2.0).sub(b) }
+        let last = if !closed && i + 1 == spans { s } else { s - 1 }
+        for k in 0..=last { out.push(between_points(a, b, c, d, k.to_f64() / s.to_f64())) }
+    }
+    out
+}
+
+fn knot_step(a: V3, b: V3) -> f64 { b.sub(a).length().sqrt().max(1e-6) }
+
+/// The point at `u` between `b` and `c`.
+fn between_points(a: V3, b: V3, c: V3, d: V3, u: f64) -> V3 {
+    let t1 = 0.0 + knot_step(a, b)
+    let t2 = t1 + knot_step(b, c)
+    let t3 = t2 + knot_step(c, d)
+    let t = t1 + u * (t2 - t1)
+    let a1 = a.mul((t1 - t) / t1).add(b.mul(t / t1))
+    let a2 = b.mul((t2 - t) / (t2 - t1)).add(c.mul((t - t1) / (t2 - t1)))
+    let a3 = c.mul((t3 - t) / (t3 - t2)).add(d.mul((t - t2) / (t3 - t2)))
+    let b1 = a1.mul((t2 - t) / t2).add(a2.mul(t / t2))
+    let b2 = a2.mul((t3 - t) / (t3 - t1)).add(a3.mul((t - t1) / (t3 - t1)))
+    b1.mul((t2 - t) / (t2 - t1)).add(b2.mul((t - t1) / (t2 - t1)))
+}
+
+/// `bezier(...)`, `nurbs(...)` and `spline(...)` answer lists of points, flat if the given ones are.
+fn Eval.curve(mut e: Eval, name: str, a: Args) -> Option<Val> needs { Libm } fails { Fault } {
+    if !(name is "bezier" | "nurbs" | "bspline" | "spline" | "curve") { return .None }
+    let ctx = a.ctx
+    let .Some(v) = a.arg(0, ["points", "pts"]) else { fail fault("$ctx: missing control points") }
+    let .List(xs) = v else { fail fault("$ctx: expected list of 2D or 3D points") }
+    if xs.is_empty() { fail fault("$ctx: curve requires at least 2 control points") }
+    let is_flat = xs[0] is .List(p) && p.len() == 2
+    let ctrl = Vec.with_capacity<V3>(xs.len())
+    for x in xs {
+        ctrl.push(match x {
+            .List(p) if is_flat && p.len() == 2 => v3(p[0].as_num(ctx)?, p[1].as_num(ctx)?, 0.0)
+            .List(p) if !is_flat && p.len() == 3 => x.as_point(ctx)?
+            .Triple(p) if !is_flat => p
+            _ => fail fault("$ctx: expected uniform list of ${if is_flat { "(x, y)" } else { "(x, y, z)" }} points")
+        })
+    }
+    let made: Result<Vec<V3>, BadShape> = match name {
+        "bezier" => {
+            let segs = a.count_or(1, ["segs", "segments"], 24)?
+            let _ = e.held("bezier", "segs", segs, 4, 128)
+            try bezier_curve(ctrl, segs)
+        }
+        "nurbs" | "bspline" => {
+            let degree = a.count_or(1, ["degree", "deg"], 3)?
+            let segs = a.count_or(2, ["segs", "segments"], 32)?
+            let _ = e.held("nurbs", "segs", segs, 4, 128)
+            let weights = Vec.new<f64>()
+            if a.key(["weights"]) is .Some(w) {
+                let .Some(ws) = w.items() else { fail fault("$ctx: weights must be list of numbers") }
+                for x in ws { weights.push(x.as_num(ctx)?) }
+            }
+            try nurbs_curve(ctrl, weights, degree, segs)
+        }
+        _ => {
+            let segs = a.count_or(1, ["segs", "segments", "n"], 12)?
+            let closed = a.flag_or(2, ["closed"], false)?
+            try smooth_curve(ctrl, segs, closed)
+        }
+    }
+    match made {
+        .Ok(pts) => .Some(.List(pts.map({ p => if is_flat { Val.List([.Num(p.x), .Num(p.y)]) } else { Val.of_point(p) } })))
+        .Err(b) => fail shape_fault(ctx, b.why)
+    }
+}
+
+fn Val.of_point(p: V3) -> Val { .List([.Num(p.x), .Num(p.y), .Num(p.z)]) }
+
+/// A surface over a grid of control points, refined where it bends more than `tol`.
+struct ControlNet {
+    ctrl: Vec<Vec<V3>>
+    weights: Vec<Vec<f64>>
+    wraps: bool
+    degree_u: u64
+    degree_v: u64
+    knots_u: Vec<f64>
+    knots_v: Vec<f64>
+}
+
+fn ControlNet.at(g: ControlNet, along_u: f64, along_v: f64) -> V3 {
+    let n = g.ctrl[0].len()
+    let columns = if g.wraps { n + g.degree_u } else { n }
+    let first = if g.wraps { g.knots_u[g.degree_u] } else { 0.0 }
+    let last = if g.wraps { g.knots_u[columns] } else { 1.0 }
+    let u = first + along_u.max(0.0).min(1.0) * (last - first)
+    let bu = spline_basis(columns, g.degree_u, g.knots_u, before_end(u, last, g.knots_u[0]))
+    let bv = spline_basis(g.ctrl.len(), g.degree_v, g.knots_v, before_end(along_v.max(0.0).min(1.0), 1.0, g.knots_v[0]))
+    let sum = ZERO
+    let total: f64 = 0.0
+    for j in 0..bv.len() {
+        if bv[j] == 0.0 { continue }
+        for i in 0..bu.len() {
+            if bu[i] == 0.0 { continue }
+            let w = bu[i] * bv[j] * (if g.weights.is_empty() { 1.0 } else { g.weights[j][i % n] })
+            sum = sum.add(g.ctrl[j][i % n].mul(w))
+            total += w
+        }
+    }
+    if total.abs() > 1e-12 { sum.mul(1.0 / total) } else { g.ctrl[0][0] }
+}
+
+/// The last knot span is open at its end, so the end itself moves in a little.
+fn before_end(t: f64, end: f64, start: f64) -> f64 { if (t - end).abs() < 1e-13 { end - 1e-12 * (end - start).abs().max(1.0) } else { t } }
+
+/// Halve the steps in one direction where the surface leaves the straight line by more than `tol`.
+fn ControlNet.refined(g: ControlNet, steps: [f64], others: u64, is_u: bool, tol: f64) -> Vec<f64> {
+    let out = Vec.with_capacity<f64>(2 * steps.len())
+    for k in 1..steps.len() {
+        let a = steps[k - 1]
+        let b = steps[k]
+        out.push(a)
+        let mid = 0.5 * (a + b)
+        let worst: f64 = 0.0
+        for w in [0.0f64, 0.25, 0.5, 0.75, 1.0] {
+            let p = if is_u { g.at(a, w) } else { g.at(w, a) }
+            let q = if is_u { g.at(b, w) } else { g.at(w, b) }
+            let m = if is_u { g.at(mid, w) } else { g.at(w, mid) }
+            worst = worst.max(m.sub(p.add(q).mul(0.5)).length())
+        }
+        if worst > tol && (out.len() + steps.len()) * others < 65536 { out.push(mid) }
+    }
+    out.push(steps[steps.len() - 1])
+    out
+}
+
+fn even_steps(n: u64) -> Vec<f64> { Vec.from_fn(n + 1, { i => i.to_f64() / n.to_f64() }) }
+
+fn make_nurbs_sheet(move ctrl: Vec<Vec<V3>>, move weights: Vec<Vec<f64>>, degree_u: u64, degree_v: u64, tol: f64, thickness: f64, wraps: bool, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    let rows = ctrl.len()
+    if rows < 2 { fail BadShape { why: "nurbs_surface requires at least 2 control rows (v direction)" } }
+    let n = ctrl[0].len()
+    let least: u64 = if wraps { 3 } else { 2 }
+    if n < least { fail BadShape { why: "nurbs_surface requires at least $least control columns (got $n)" } }
+    for r in 0..rows {
+        if ctrl[r].len() != n { fail BadShape { why: "nurbs_surface row $r has ${ctrl[r].len()} points, expected $n" } }
+        if ctrl[r].any({ p => !p.is_finite() }) { fail BadShape { why: "nurbs_surface control points must be finite" } }
+    }
+    if !weights.is_empty() {
+        if weights.len() != rows || weights.any({ r => r.len() != n }) { fail BadShape { why: "nurbs_surface weights must match control grid dimensions (${rows}x$n)" } }
+        if weights.any({ r => r.any({ w => !w.is_finite() || w <= 0.0 }) }) { fail BadShape { why: "nurbs_surface weights must be finite and > 0" } }
+    }
+    if !tol.is_finite() || tol <= 0.0 { fail BadShape { why: "nurbs_surface tol must be finite and > 0 (got ${num(tol)})" } }
+    let pv = std.num.clamp(degree_v, 1, std.num.min(rows - 1, 5))
+    let pu = std.num.clamp(degree_u, 1, std.num.min(n - 1, 5))
+    let knots_u = if wraps { Vec.from_fn(n + 2 * pu + 1, { i => i.to_f64() }) } else { end_knots(n, pu) }
+    let g = ControlNet { ctrl, weights, wraps, degree_u: pu, degree_v: pv, knots_u, knots_v: end_knots(rows, pv) }
+    let us = even_steps(if wraps { std.num.max(n, 6) } else if pu == 1 { n - 1 } else { std.num.max(n - 1, 2) })
+    let vs = even_steps(if pv == 1 { rows - 1 } else { std.num.max(rows - 1, 2) })
+    for _ in 0..8 {
+        let before = us.len() + vs.len()
+        if pu > 1 { us = g.refined(us, vs.len(), true, tol) }
+        if pv > 1 { vs = g.refined(vs, us.len(), false, tol) }
+        if us.len() + vs.len() == before { break }
+    }
+    if wraps { us.truncate(us.len() - 1) }
+    let grid = vs.map({ v => us.map({ u => g.at(u, v) }) })
+    make_sheet(grid, .Some(thickness), wraps, op)?
+}
+
+/// `nurbs_surface(...)`.
+fn nurbs_sheet_call(a: Args, op: u32) -> Result<Mesh, BadShape> needs { Libm } fails { Fault } {
+    let ctx = a.ctx
+    let .Some(v) = a.arg(0, ["grid", "points", "pts", "ctrl"]) else { fail fault("$ctx: missing control point grid") }
+    let .List(rows) = v else { fail fault("$ctx: control grid must be a list of point rows") }
+    let ctrl = Vec.with_capacity<Vec<V3>>(rows.len())
+    for r in rows { ctrl.push(r.as_points(ctx)?) }
+    let weights = Vec.new<Vec<f64>>()
+    let is_weighted = false
+    if a.key(["weights"]) is .Some(w) {
+        let .List(all) = w else { fail fault("$ctx: weights must be a 2D list of numbers") }
+        is_weighted = true
+        for r in all {
+            let .List(ws) = r else { fail fault("$ctx: weights must be a 2D list of numbers") }
+            let row = Vec.with_capacity<f64>(ws.len())
+            for x in ws { row.push(x.as_num(ctx)?) }
+            weights.push(move row)
+        }
+    }
+    let degree_u = a.count_or(1, ["degree_u", "deg_u"], 2)?
+    let degree_v = a.count_or(2, ["degree_v", "deg_v"], 2)?
+    let tol = a.num_or(3, ["tol", "tolerance"], 0.01)?
+    let thickness = a.num_or(4, ["thickness", "t", "wall"], 0.05)?
+    let wraps = a.flag_or(5, ["wrap_u", "closed"], false)?
+    if is_weighted && weights.is_empty() { weights.push([]) }
+    try make_nurbs_sheet(move ctrl, move weights, degree_u, degree_v, tol, thickness, wraps, op)
+}

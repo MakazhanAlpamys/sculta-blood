@@ -1,0 +1,133 @@
+{
+ "exit": 0,
+ "instances": "instances: 5 (1 proto: inst x5)",
+ "ok": true,
+ "parts": {
+  "base": {
+   "bbox_max": [
+    5.0,
+    5.0,
+    0.5
+   ],
+   "bbox_min": [
+    -5.0,
+    -5.0,
+    -0.5
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 12,
+   "euler": 2,
+   "faces": 6,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 100.0,
+   "size": [
+    10.0,
+    10.0,
+    1.0
+   ],
+   "surface_area": 240.0,
+   "tags": {
+    "back": 1,
+    "bottom": 1,
+    "front": 1,
+    "left": 1,
+    "right": 1,
+    "top": 1
+   },
+   "tris": 12,
+   "verts": 8,
+   "volume": 100.0,
+   "watertight": true
+  },
+  "none": {
+   "bbox_max": [
+    0.5,
+    0.5,
+    9.5
+   ],
+   "bbox_min": [
+    -0.5,
+    -0.5,
+    8.5
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 12,
+   "euler": 2,
+   "faces": 6,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 1.0,
+   "size": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "surface_area": 6.0,
+   "tags": {
+    "back": 1,
+    "bottom": 1,
+    "front": 1,
+    "left": 1,
+    "right": 1,
+    "top": 1
+   },
+   "tris": 12,
+   "verts": 8,
+   "volume": 1.0,
+   "watertight": true
+  },
+  "stones": {
+   "bbox_max": [
+    3.012911484717082,
+    4.169138925207758,
+    0.525
+   ],
+   "bbox_min": [
+    -3.56566773800797,
+    -5.009537363389871,
+    0.4749999999999999
+   ],
+   "boundary_edges": 0,
+   "components": 12,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 144,
+   "euler": 24,
+   "faces": 72,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 0.0014999999999999998,
+   "size": [
+    6.578579222725052,
+    9.178676288597629,
+    0.0500000000000001
+   ],
+   "surface_area": 0.17999999999999988,
+   "tags": {
+    "back": 12,
+    "bottom": 12,
+    "front": 12,
+    "left": 12,
+    "right": 12,
+    "top": 12
+   },
+   "tris": 144,
+   "verts": 96,
+   "volume": 0.0014999999999999998,
+   "watertight": true
+  }
+ }
+}

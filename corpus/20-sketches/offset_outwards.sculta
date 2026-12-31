@@ -1,0 +1,4 @@
+star = [(0, 5), (1, 1), (5, 0), (1, -1), (0, -5), (-1, -1), (-5, 0), (-1, 1)]
+a = star | offset2d(0.4) | extrude2d(0, 1)
+b = star | offset2d(0.4, join="round") | extrude2d(0, 1, at=(15, 0, 0))
+c = star | offset2d(0.4, "arc", segs=2) | extrude2d(0, 1, at=(30, 0, 0))

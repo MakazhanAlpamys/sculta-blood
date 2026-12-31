@@ -147,6 +147,7 @@ pub fn Mesh.count_sharp(m: Mesh, cos: f64) -> (u64, u64) {
     let face_of = m.corner_faces()
     let convex: u64 = 0
     let concave: u64 = 0
+    let is_mixed = false
     let start: u64 = 0
     for u in 0..m.verts.len() {
         let end = table.ends[u].to_u64()
@@ -163,10 +164,47 @@ pub fn Mesh.count_sharp(m: Mesh, cos: f64) -> (u64, u64) {
                     let along = m.verts[high].sub(m.verts[u])
                     let side = a.cross(b).dot(if table.items[i] & 1 != 0 { along } else { along.neg() })
                     if side < 0.0 { concave += 1 } else { convex += 1 }
+                    if (table.items[i] ^ table.items[i + 1]) & 1 == 0 { is_mixed = true }
                 }
             }
             i = j
         }
+    }
+    if is_mixed { m.count_sharp_unoriented(cos, normals) } else { (convex, concave) }
+}
+
+/// The same count where some neighbours turn different ways. The side then depends on which of the
+/// two faces comes first, and upstream leaves that to its sort.
+fn Mesh.count_sharp_unoriented(m: Mesh, cos: f64, normals: [V3]) -> (u64, u64) {
+    let sides = Vec.with_capacity<(f64, u32)>(m.loops.len())
+    let from = Vec.with_capacity<(u32, u32, u32)>(m.loops.len())
+    let scale = m.verts.len().to_f64()
+    for f in 0..m.faces.len() {
+        let c = m.corners(f)
+        for i in 0..c.len() {
+            let a = c[i]
+            let b = c[(i + 1) % c.len()]
+            if a == b { continue }
+            sides.push((std.num.min(a, b).to_f64() * scale + std.num.max(a, b).to_f64(), from.len().to_u32()))
+            from.push((f.to_u32(), a, b))
+        }
+    }
+    sort_unstable(mut sides, { x, y => x.0 < y.0 })
+    let convex: u64 = 0
+    let concave: u64 = 0
+    let i: u64 = 0
+    while i < sides.len() {
+        let j = i + 1
+        while j < sides.len() && sides[j].0 == sides[i].0 { j += 1 }
+        if j - i == 2 {
+            let (f, u, v) = from[sides[i].1.to_u64()]
+            let a = normals[f.to_u64()]
+            let b = normals[from[sides[i + 1].1.to_u64()].0.to_u64()]
+            if a.len_sq() > 1e-18 && b.len_sq() > 1e-18 && a.dot(b) < cos {
+                if a.cross(b).dot(m.at(v).sub(m.at(u))) < 0.0 { concave += 1 } else { convex += 1 }
+            }
+        }
+        i = j
     }
     (convex, concave)
 }

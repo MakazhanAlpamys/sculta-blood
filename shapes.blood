@@ -45,6 +45,9 @@ fn Eval.formed(mut e: Eval, name: str, a: Args, op: u32) -> Option<Mesh> needs {
             if !is_open && t.abs() <= 1e-6 { fail fault("$ctx: sheet thickness must be > 0 (or pass open=true for a single-sided open sheet outside --strict)") }
             try make_sheet(grid, if is_open { .None } else { .Some(t) }, wraps, op)
         }
+        "nurbs_surface" => nurbs_sheet_call(a, op)?
+        "hull" => return .Some(e.hull_of(a.all_of(["parts", "points", "pts"]), op, ctx)?)
+        "merge" => return .Some(e.merge_of(a.all_of(["parts", "meshes"]), ctx)?)
         "thread" | "helix" => e.thread(a, op)?
         "text3d" | "text" => {
             let .Some(v) = a.arg(0, ["text"]) else { fail fault("$ctx: missing text string") }
@@ -76,6 +79,14 @@ fn Eval.formed(mut e: Eval, name: str, a: Args, op: u32) -> Option<Mesh> needs {
         .Ok(m) => .Some(m)
         .Err(b) => fail fault("$ctx: ${b.why}")
     }
+}
+
+/// The keyword argument, if there is one, and all positional ones.
+fn Args.all_of(a: Args, keys: [str]) -> Vec<Val> {
+    let out = Vec.new<Val>()
+    if a.key(keys) is .Some(v) { out.push(v.to_owned()) }
+    for v in a.pos { out.push(v.clone()) }
+    out
 }
 
 fn Args.flag_key(a: Args, key: str, other: bool) -> bool fails { Fault } { if a.key([key.clone()]) is .Some(v) { v.as_bool(a.ctx)? } else { other } }

@@ -1,0 +1,4 @@
+base = box(10, 10, 1)
+stones = [box(0.05, 0.05, 0.05, at=p) for p in scatter(base, 12, seed=3, faces="top")] | merge()
+n = inst(sphere(0.1, segs=8), at=scatter(base, count=5))
+none = [box(1, 1, 1, at=(0, 0, 9))] + [box(1, 1, 1, at=p) for p in scatter(base, 0)] | merge()

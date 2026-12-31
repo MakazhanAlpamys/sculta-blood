@@ -1,0 +1,1 @@
+a = box(noise(1, seed=0.5))

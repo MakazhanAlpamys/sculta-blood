@@ -166,6 +166,76 @@ def forms(r):
     if r.random() < 0.2: text += f'\n  | bevel("{r.choice(EDGES)}", {small * 0.3})'
     return text + "\n"
 
+def sketch(r, size, depth=2):
+    """An outline or a region: a basic shape, changed and combined with others."""
+    a, b = (abs(num(r, 0.2, 2)) * size for _ in range(2))
+    at = r.choice(["", "", f", at=({num(r, -1.5, 1.5) * size:.5g}, {num(r, -1.5, 1.5) * size:.5g})"])
+    segs = r.choice(["", "", f", segs={r.choice([1, 3, 5, 8, 16, 40 if depth == 2 else 4])}"])
+    text = r.choice([
+        f"rect2d({a:.5g}, {b:.5g}{at})", f"rect2d({a:.5g}, {b:.5g}{at}, r={size * r.choice([0.1, 0.25, 2]):.5g}{segs})", f"rrect({a:.5g}{at})",
+        f"circle2d({a:.5g}{at}{segs})", f"ellipse2d({a:.5g}, {b:.5g}{at}{segs})", f"slot2d({a + b:.5g}, {b:.5g}{at}{segs})",
+        f"superellipse({a:.5g}, {b:.5g}, {r.choice([0.5, 1, 2.5, 4, 40])}{at}{segs})", f"lens({a:.5g}, {b:.5g}{at}{segs})",
+        f"regpoly2d({r.randint(3, 9)}, {a:.5g}{at}{r.choice(['', ', rot=15', ', rot=90'])})", outline(r, size),
+        "[" + ", ".join(f"({num(r, -2, 2) * size:.5g}, {num(r, -2, 2) * size:.5g})" for _ in range(r.randint(3, 9))) + "]"])
+    segs = r.choice(["", ", segs=1", ", segs=3"])
+    for _ in range(r.choice([0, 0, 1, 1, 2]) if depth else 0):
+        d = size * r.choice([0.05, 0.1, 0.25, 0.5, round(r.uniform(0, 1), 3)])
+        text += " | " + r.choice([
+            f"fillet2d({d:.5g}{segs})", f"chamfer2d({d:.5g})", f"offset2d({r.choice([d, -d]):.5g})", f'offset2d({r.choice([d, -d]):.5g}, join="round"{segs})',
+            f"union2d({sketch(r, size, depth - 1)})", f"cut2d({sketch(r, size, depth - 1)})", f"cut2d({sketch(r, size, depth - 1)})", f"intersect2d({sketch(r, size, depth - 1)})"])
+    return text
+
+def sketches(r):
+    """Outlines that are rounded, moved outwards or inwards and combined, then extruded."""
+    size = r.choice([1.0, 1.0, 2.5, 0.05, 40.0, 1000.0])
+    text = f"p = {sketch(r, size)}\n"
+    if r.random() < 0.15:
+        text = "p = fillet2d([" + ", ".join(f"({num(r, -2, 2) * size:.5g}, {num(r, -2, 2) * size:.5g}{r.choice(['', f', {abs(num(r, 0, 1)) * size:.5g}'])})" for _ in range(r.randint(2, 8)))
+        text += f"]{r.choice(['', ', r=' + str(size / 4)])}{r.choice(['', ', segs=7'])}{r.choice(['', '', ', closed=false'])})\n"
+    text = r.choice(["", "", "", f"chord_tol({size / 50})\n"]) + text
+    plane = r.choice(["", "", ', plane="xz"', ', plane="yz"'])
+    holes = r.choice(["", "", "", f", holes=[{sketch(r, size / 4, 0)}]"])
+    text += r.choice([f"a = p | extrude2d({r.choice([0, -1]) * size}, {size}{plane}{holes}{r.choice(['', ', rot=(10, 20, 30)', ', at=(1, 2, 3)'])})", f"a = extrude2d(p, 0, {size}{plane}{holes})",
+                      f"a = p | extrude2d(0, {size}{plane})", f"a = p | extrude2d(d1={size})"])
+    if r.random() < 0.2: text += f"\n  | cut({solid(r, size)})"
+    if r.random() < 0.15: text += f'\n  | bevel("{r.choice(EDGES)}", {size * 0.02})'
+    if r.random() < 0.1: text += f"\nb = revolve([(x + {3 * size}, y) for x, y in p], segs=8)"
+    return text + "\n"
+
+def curves(r):
+    """Smooth lines and surfaces, hulls, noise and scattered points."""
+    size = r.choice([1.0, 1.0, 2.5, 0.05, 40.0])
+    def points(n, flat=False):
+        return "[" + ", ".join("(" + ", ".join(f"{num(r, -1.5, 1.5) * size:.5g}" for _ in range(2 if flat else 3)) + ")" for _ in range(n)) + "]"
+    def line(flat=False):
+        n = r.choice([1, 2, 3, 4, 4, 5, 6, 8])
+        segs = r.choice(["", "", f", segs={r.choice([1, 3, 8, 16, 40, 200])}"])
+        return r.choice([f"bezier({points(n, flat)}{segs})", f"nurbs({points(n, flat)}{r.choice(['', ', degree=2', ', degree=5', ', degree=1'])}{segs})",
+                         f"nurbs({points(n, flat)}, weights=[{', '.join(str(r.choice([1, 0.5, 2, 5, 0])) for _ in range(n))}]{segs})",
+                         f"spline({points(n, flat)}{segs}{r.choice(['', '', ', closed=true'])})"])
+    def grid():
+        rows, cols = r.choice([1, 2, 3, 3, 4, 5]), r.choice([2, 3, 4, 5])
+        text = "[" + ", ".join("[" + ", ".join(f"({c * size}, {w * size}, {num(r, -0.5, 0.5) * size:.4g})" for c in range(cols)) + "]" for w in range(rows)) + "]"
+        if r.random() < 0.3: text += ", weights=[" + ", ".join("[" + ", ".join(str(r.choice([1, 1, 2, 0.5])) for _ in range(cols)) + "]" for _ in range(rows)) + "]"
+        return text + r.choice(["", "", ", degree_u=1", ", degree_v=1", ", degree_u=3, degree_v=3"]) + r.choice(["", ", wrap_u=true"]) + f", tol={size * r.choice([0.01, 0.05, 0.2])}, t={size * r.choice([0.05, 0.2, -0.1])}"
+    w = size * r.choice([0.05, 0.1])
+    text = "a = " + r.choice([
+        f"tube({line()}, {w}, segs=8)", f"sweep({outline(r, w)}, {line()})", f"extrude2d({line(True)}, 0, {size})", f"{line(True)} | offset2d({w}) | extrude2d(0, {size})",
+        f"nurbs_surface({grid()})", f"nurbs_surface({grid()})", f"hull({points(r.choice([3, 4, 5, 8, 20]))})",
+        f"hull({solid(r, size)}, {solid(r, size)})", f"[{solid(r, size)}, {solid(r, size)}, ({size * 2}, 0, 0)] | hull()", f"{solid(r, size)} | hull()",
+        f"merge({solid(r, size)}, [{solid(r, size)}])", f"[{solid(r, size)}, {solid(r, size)}] | merge()", f"{solid(r, size)} | merge() | move({size}, 0, 0)",
+        f"sheet([[(x * {size}, y * {size}, noise(x * 0.4, y * 0.4, seed={r.randint(-2, 9)}) * {size}) for x in range(5)] for y in range(4)], {w})",
+        f"[box({w}, at=p) for p in scatter({solid(r, size)}, {r.randint(1, 5)}, seed={r.randint(0, 99)}{r.choice(['', ', faces=' + chr(34) + r.choice(['top', 'sides', 'all', 'hole']) + chr(34)])})] | merge()"]) + "\n"
+    if r.random() < 0.3: text = text[:-1] + f" | {r.choice(['cut', 'add'])}({solid(r, size)})\n"
+    if r.random() < 0.15: text = text[:-1] + f" | subsurf(1)\n"
+    if r.random() < 0.5:
+        text += f"b = {solid(r, size)} | move({num(r, -4, 4) * size:.5g}, {num(r, -4, 4) * size:.5g}, 0)\n"
+        more = r.choice(["", "", f", steps={r.randint(1, 9)}", f", tol={r.choice([1, 0.1, 0])}"])
+        text += r.choice([f"swing_clear(a, b{r.choice(['', ', axis=x', ', origin=(1, 0, 0)', ', deg=-200'])}{more})\n", f"slide_clear(b, a, dir={r.choice(['x', '(1, 1, 0)', 'top'])}, dist={num(r, -3, 3) * size:.5g}{more})\n",
+                          f"d = if_far(slide_clear(moving=a, obstacle=b, dist={size}))\n", f"x = section_area(a, {num(r, -1, 1) * size:.4g})\nc = box(x + 0.01)\n", f"x = sum(section_loops(a, [0, {w}, {size / 2}]))\nc = box(x + 1)\n",
+                          f"c = box({size} if connected(){r.choice(['', ' and grounded(a)', ' or connected(b)'])} else {size * 2}, at=({9 * size}, 0, 0))\n", f"assert connected(tol={r.choice([w, 0.001])})\n", f"assert grounded(a, z={-size / 2}, tol={w})\n"])
+    return text
+
 def queries(r):
     """Instances, sections, distances between parts, and lists of features."""
     size = r.choice([1.0, 1.0, 1.0, 0.05, 40.0])
@@ -343,7 +413,7 @@ def check(script):
         out += compare_lint(script, "--no-strict " + random.Random(script.stem).choice(parity.LINTS)) + compare_lint(script, "")
     return want["exit"], out
 
-KINDS = {"booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "queries": queries, "exports": exports, "bisect": bisect,
+KINDS = {"booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "queries": queries, "exports": exports, "bisect": bisect,
          "assembly": assembly, "mistakes": mistakes, "sessions": sessions}
 
 def main():

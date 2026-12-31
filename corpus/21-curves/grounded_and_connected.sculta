@@ -1,0 +1,8 @@
+a = box(2, 2, 2, z0=0)
+b = box(2, 2, 2, at=(2, 0, 1))
+assert grounded(a), "a stands"
+assert connected(), "all touch"
+assert connected(a), "one piece"
+c = box(1, 1, 1, at=(9, 0, 0))
+r = box(1, 1, 1 if connected() else 2, at=(0, 9, 0))
+s = box(1, 1, 1 if connected(tol=0.5) or grounded(c) else 3, at=(0, 12, 0))

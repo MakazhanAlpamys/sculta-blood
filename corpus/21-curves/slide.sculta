@@ -1,0 +1,5 @@
+drawer = box(3, 3, 1)
+stop = box(1, 1, 1, at=(8, 0, 0))
+d = slide_clear(drawer, stop, dist=5)
+e = slide_clear(drawer, stop, dir=(-1, 0, 0), dist=3, steps=3, tol=0.5)
+f = slide_clear(drawer, stop, x, 7)

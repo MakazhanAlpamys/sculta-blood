@@ -1,0 +1,162 @@
+namespace sculta
+
+fn is_sketch_op(op: str) -> bool { op is "fillet2d" | "chamfer2d" | "offset2d" | "union2d" | "cut2d" | "intersect2d" | "extrude2d" }
+
+fn Val.of_outline(p: [P2]) -> Val { .List(p.to_vec().map({ q => Val.List([.Num(q.x), .Num(q.y)]) })) }
+
+/// One outline as a list of points, several as a list of such lists.
+fn Val.of_region(loops: [Vec<P2>]) -> Val {
+    if loops.len() == 1 { return Val.of_outline(loops[0]) }
+    .List(loops.to_vec().map({ l => Val.of_outline(l) }))
+}
+
+/// An outline such as `rect2d(3, 2)`.
+fn Eval.sketch(mut e: Eval, name: str, a: Args) -> Option<Val> needs { Libm } fails { Fault } {
+    if !(name is "rect2d" | "rrect" | "circle2d" | "ellipse2d" | "ellipse" | "superellipse" | "lens" | "slot2d" | "regpoly2d") { return .None }
+    let ctx = a.ctx
+    let at = P2 { x: 0.0, y: 0.0 }
+    if a.key(["at", "center"]) is .Some(v) {
+        let .List(p) = v else { fail fault("$ctx: expected 2-tuple (x, y)") }
+        if p.len() != 2 { fail fault("$ctx: expected 2-tuple (x, y)") }
+        at = P2 { x: p[0].as_num(ctx)?, y: p[1].as_num(ctx)? }
+    }
+    match e.outline(name, a, at)? {
+        .Ok(p) => .Some(Val.of_outline(p))
+        .Err(BadShape { why }) => fail shape_fault(ctx, why)
+    }
+}
+
+fn Eval.outline(mut e: Eval, name: str, a: Args, at: P2) -> Result<Vec<P2>, BadShape> needs { Libm } fails { Fault } {
+    match name {
+        "rect2d" | "rrect" => {
+            let w = a.needed(0, ["w", "width"])?
+            let h = a.num_or(1, ["h", "height"], w)?
+            let r = a.num_or(2, ["r", "radius"], 0.0)?
+            let segs = a.count_or(3, ["segs", "segments"], 8)?
+            if r > 1e-9 && e.scene.chord_tol is .Some(_) { segs = (e.sides("rect2d", r, segs * 4, 8, 256) + 3) / 4 }
+            try rect_outline(w, h, at, r, segs)
+        }
+        "circle2d" => {
+            let r = a.needed(0, ["r", "radius"])?
+            let segs = e.sides("circle2d", r, a.count_or(1, ["segs", "segments"], 32)?, 3, 256)
+            try circle_outline(r, at, segs)
+        }
+        "ellipse2d" | "ellipse" => {
+            let rx = a.needed(0, ["rx"])?
+            let ry = a.needed(1, ["ry"])?
+            let segs = a.count_or(2, ["segs", "segments"], 32)?
+            try oval_outline(rx, ry, at, segs)
+        }
+        "superellipse" => {
+            let rx = a.needed(0, ["a", "rx"])?
+            let ry = a.num_or(1, ["b", "ry"], rx)?
+            let n = a.num_or(2, ["n", "exp"], 2.5)?
+            let segs = a.count_or(3, ["segs", "segments"], 48)?
+            try superellipse_outline(rx, ry, n, at, segs)
+        }
+        "lens" => {
+            let length = a.needed(0, ["a", "length", "l"])?
+            let width = a.needed(1, ["b", "width", "w"])?
+            let segs = a.count_or(2, ["segs", "segments"], 32)?
+            try lens_outline(length, width, at, segs)
+        }
+        "slot2d" => {
+            let length = a.needed(0, ["length", "len", "l"])?
+            let width = a.needed(1, ["width", "w"])?
+            let segs = a.count_or(2, ["segs", "segments"], 16)?
+            try slot_outline(length, width, at, segs)
+        }
+        _ => {
+            let n = count_of(a.needed(0, ["n", "sides"])?, a.ctx)?
+            let r = a.needed(1, ["r", "radius"])?
+            let turn = a.num_or(2, ["rot", "rotate"], 0.0)?
+            try polygon_outline(n, r, at, turn)
+        }
+    }
+}
+
+fn Args.needed(a: Args, i: u64, keys: [str]) -> f64 fails { Fault } {
+    let .Some(v) = a.arg(i, keys) else { fail fault("${a.ctx}: missing argument '${keys[0]}'") }
+    v.as_num(a.ctx)?
+}
+
+/// `profile | fillet2d(...)` and the like.
+fn Eval.sketch_op(mut e: Eval, op: str, v: Val, a: Args) -> Val needs { Libm } fails { Fault } {
+    let ctx = a.ctx
+    a.check(pipe_rule(op))?
+    if op == "fillet2d" && round_each(v, a)? is .Some(p) { return Val.of_outline(p) }
+    let loops = v.as_region(ctx)?
+    if op == "extrude2d" {
+        let extent = extent_of(a, 0)?
+        let m = extent.extruded(loops, e.scene.next_op(), ctx)?
+        if a.key(["rot", "rotate"]) is .Some(r) {
+            let turn = r.as_point(ctx)?
+            m.rotate_deg(turn.x, turn.y, turn.z)
+        }
+        if a.key(["at", "center"]) is .Some(p) { m.translate(p.as_point(ctx)?) }
+        return .Mesh(e.scene.meshes.put(move m))
+    }
+    Val.of_region(changed_region(op, loops, a)?)
+}
+
+fn changed_region(op: str, loops: [Vec<P2>], a: Args) -> Vec<Vec<P2>> needs { Libm } fails { Fault } {
+    let ctx = a.ctx
+    let out = Vec.new<Vec<P2>>()
+    match op {
+        "fillet2d" => {
+            let .Some(r) = a.arg(0, ["r", "radius"]) else { fail fault("$ctx: missing fillet radius r") }
+            let radius = r.as_num(ctx)?
+            let segs = a.count_or(1, ["segs", "segments"], 6)?
+            for l in loops { out.push(rounded(l, radius, segs) catch { BadShape { why } => fail shape_fault(ctx, why) }) }
+        }
+        "chamfer2d" => {
+            let .Some(d) = a.arg(0, ["d", "dist", "distance"]) else { fail fault("$ctx: missing chamfer distance d") }
+            let dist = d.as_num(ctx)?
+            for l in loops { out.push(chamfered(l, dist) catch { BadShape { why } => fail shape_fault(ctx, why) }) }
+        }
+        "offset2d" => {
+            let .Some(d) = a.arg(0, ["d", "delta", "dist"]) else { fail fault("$ctx: missing offset distance d") }
+            let dist = d.as_num(ctx)?
+            let is_round = false
+            if a.arg(1, ["join"]) is .Some(j) {
+                let name = std.text.ascii_lower_str(bare(j.as_text(ctx)?))
+                is_round = name is "round" | "arc"
+                if !(name is "round" | "arc" | "miter" | "sharp") { fail fault("$ctx: offset2d: unknown join '$name' (expected \"miter\" or \"round\")") }
+            }
+            let segs = a.count_or(2, ["segs", "segments"], 6)?
+            for l in loops { out.append_move(moved_outline(l, dist, is_round, segs) catch { BadShape { why } => fail shape_fault(ctx, why) }) }
+        }
+        _ => {
+            let .Some(other) = a.pos_first(0, ["other", "b"]) else { fail fault("$ctx: missing second 2D profile") }
+            let how = if op == "union2d" { Merge.Union } else if op == "cut2d" { Merge.Difference } else { Merge.Intersection }
+            let others = other.as_region(ctx)?
+            return merged_regions(loops, others, how) catch { BadShape { why } => fail shape_fault(ctx, why) }
+        }
+    }
+    out
+}
+
+/// `fillet2d` of points `(x, y, r)`, each with a radius of its own, or of an open line.
+fn round_each(v: Val, a: Args) -> Option<Vec<P2>> needs { Libm } fails { Fault } {
+    let ctx = a.ctx
+    let closed = if a.arg(2, ["closed"]) is .Some(c) { c.as_bool(ctx)? } else { true }
+    let has_radii = v is .List(xs) && xs.any({ x => match x {
+        .Triple(_) => true
+        .List(p) => p.len() == 3 && !p.any({ q => !(q is .Num(_)) })
+        _ => false
+    } })
+    if !has_radii && closed { return .None }
+    let other = a.num_or(0, ["r", "radius"], 0.0)?
+    let segs = a.count_or(1, ["segs", "segments"], 4)?
+    let .List(xs) = v else { fail fault("$ctx: expected list of (x, y) or (x, y, r) points") }
+    let pts = Vec.with_capacity<V3>(xs.len())
+    for x in xs {
+        pts.push(match x {
+            .Triple(_) => x.as_point(ctx)?
+            .List(p) if p.len() == 2 => v3(p[0].as_num(ctx)?, p[1].as_num(ctx)?, other)
+            .List(p) if p.len() == 3 => v3(p[0].as_num(ctx)?, p[1].as_num(ctx)?, p[2].as_num(ctx)?)
+            _ => fail fault("$ctx: expected (x, y) or (x, y, r) points")
+        })
+    }
+    .Some(rounded_each(pts, segs, closed) catch { BadShape { why } => fail shape_fault(ctx, why) })
+}

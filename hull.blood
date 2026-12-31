@@ -1,0 +1,186 @@
+namespace sculta
+
+@derive(Copy)
+struct HullFace {
+    v: [u32; 3]
+    n: V3
+    d: f64
+}
+
+fn hull_face(p: [V3], a: u64, b: u64, c: u64, center: V3) -> HullFace {
+    let n = p[b].sub(p[a]).cross(p[c].sub(p[a]))
+    let is_turned = n.dot(p[a].sub(center)) < 0.0
+    let unit = (if is_turned { n.neg() } else { n }).normalized()
+    let v: [u32; 3] = if is_turned { [a.to_u32(), c.to_u32(), b.to_u32()] } else { [a.to_u32(), b.to_u32(), c.to_u32()] }
+    HullFace { v, n: unit, d: unit.dot(p[a]) }
+}
+
+/// Every point once; points within `eps` in one cell of a grid count as one.
+fn without_repeats(points: [V3], eps: f64) -> Vec<V3> {
+    let scale = 1.0 / eps.max(1e-12)
+    let out = Vec.with_capacity<V3>(points.len())
+    let cells = Map.new<(i64, i64, i64), Vec<u32>>()
+    for p in points {
+        let key = (grid_cell(p.x * scale), grid_cell(p.y * scale), grid_cell(p.z * scale))
+        let id = out.len().to_u32()
+        if cells.get_view(key) is .Some(ids) {
+            if ids.any({ i => out[i.to_u64()].sub(p).len_sq() <= eps * eps }) { continue }
+            let more = ids.to_owned()
+            more.push(id)
+            cells.insert(key, move more)
+        } else {
+            cells.insert(key, [id])
+        }
+        out.push(p)
+    }
+    out
+}
+
+/// The point with the largest measure; the last one if there are several.
+fn farthest(p: [V3], measure: V3 -> f64) -> u64 {
+    let best: u64 = 0
+    let most = NEG_INF
+    for i in 0..p.len() {
+        let x = measure(p[i])
+        if x >= most {
+            most = x
+            best = i
+        }
+    }
+    best
+}
+
+/// Whether `a` is the lower corner: by x, then y, then z, with -0 below 0.
+fn is_lower_point(a: V3, b: V3) -> bool {
+    if order_key(a.x) != order_key(b.x) { return order_key(a.x) < order_key(b.x) }
+    if order_key(a.y) != order_key(b.y) { return order_key(a.y) < order_key(b.y) }
+    order_key(a.z) < order_key(b.z)
+}
+
+/// The smallest convex solid around all points.
+fn make_hull(points: [V3], op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    if points.len() < 4 { fail BadShape { why: "hull: requires at least 4 non-coplanar 3D points" } }
+    if points.any({ p => !p.is_finite() }) { fail BadShape { why: "hull: input contains non-finite vertex coordinates" } }
+    let scale = Bounds.of(points).size().length().max(1.0)
+    let eps = 1e-9 * scale
+    let p = without_repeats(points, eps)
+    if p.len() < 4 { fail BadShape { why: "hull: requires at least 4 distinct non-coplanar points" } }
+    let a: u64 = 0
+    for i in 1..p.len() {
+        if is_lower_point(p[i], p[a]) { a = i }
+    }
+    let b = farthest(p, { q => q.sub(p[a]).len_sq() })
+    let edge = p[b].sub(p[a])
+    if edge.length() <= eps { fail BadShape { why: "hull: input points collapse to a single point" } }
+    let c = farthest(p, { q => q.sub(p[a]).cross(edge).len_sq() })
+    let normal = edge.cross(p[c].sub(p[a]))
+    if normal.length() <= eps * edge.length() { fail BadShape { why: "hull: input points are collinear (zero volume)" } }
+    let unit = normal.normalized()
+    let d = farthest(p, { q => q.sub(p[a]).dot(unit).abs() })
+    if p[d].sub(p[a]).dot(unit).abs() <= eps { fail BadShape { why: "hull: input points are coplanar (zero volume)" } }
+    let center = p[a].add(p[b]).add(p[c]).add(p[d]).mul(0.25)
+    let faces: Vec<HullFace> = [hull_face(p, a, b, c, center), hull_face(p, a, b, d, center), hull_face(p, b, c, d, center), hull_face(p, c, a, d, center)]
+    for i in 0..p.len() {
+        if i != a && i != b && i != c && i != d { reach_out(mut faces, p, i, scale) }
+    }
+    let m = Mesh.new()
+    let tags = m.tag_set(["hull"])
+    let ids = Vec.filled(p.len(), NONE)
+    for f in faces {
+        let v = f.v
+        for k in 0..3 {
+            let i = v[k].to_u64()
+            if ids[i] == NONE { ids[i] = m.add_vert(p[i]) }
+            v[k] = ids[i]
+        }
+        m.add_face(v, tags, op, NONE)
+    }
+    m.ensure_outward()
+    let s = m.stats()
+    if !s.is_solid() {
+        fail BadShape { why: "hull: resulting convex hull failed manifold check (B=${s.boundary_edges}, NM=${s.non_manifold_edges}, V=${s.verts}, F=${s.faces})" }
+    }
+    m.is_clear = true
+    m
+}
+
+/// Replace the faces that point `i` sees by a cone from their border to the point.
+fn reach_out(mut faces: Vec<HullFace>, p: [V3], i: u64, scale: f64) {
+    let seen = Vec.new<u64>()
+    for f in 0..faces.len() {
+        if faces[f].n.dot(p[i]) - faces[f].d > 1e-8 * scale { seen.push(f) }
+    }
+    if seen.is_empty() { return }
+    let uses = Map.new<(u32, u32), u32>()
+    for f in seen {
+        let v = faces[f].v
+        for k in 0..3 {
+            let e = (v[k], v[(k + 1) % 3])
+            uses.insert(e, (uses.lookup(e) ?? 0) + 1)
+        }
+    }
+    let border = Vec.new<(u32, u32)>()
+    for f in seen {
+        let v = faces[f].v
+        for k in 0..3 {
+            let u = v[k]
+            let w = v[(k + 1) % 3]
+            if uses.lookup((u, w)) == .Some(1) && !uses.contains((w, u)) { border.push((u, w)) }
+        }
+    }
+    if border.is_empty() { return }
+    seen.reverse()
+    for f in seen {
+        faces[f] = faces[faces.len() - 1]
+        faces.truncate(faces.len() - 1)
+    }
+    for (u, w) in border {
+        let from = p[u.to_u64()]
+        let n = p[w.to_u64()].sub(from).cross(p[i].sub(from))
+        let l = n.length()
+        if l <= 1e-12 * scale * scale { continue }
+        let unit = n.mul(1.0 / l)
+        faces.push(HullFace { v: [u, w, i.to_u32()], n: unit, d: unit.dot(from) })
+    }
+}
+
+/// All points in a value: of meshes, single points and lists of both.
+fn Eval.gather_points(e: Eval, v: Val, mut out: Vec<V3>, ctx: str) fails { Fault } {
+    match v {
+        .Mesh(id) => { for p in e.scene.meshes.at(id).verts { out.push(p) } }
+        .Triple(p) => out.push(p)
+        .List(xs) => {
+            if xs.len() == 3 && !xs.any({ x => !(x is .Num(_)) }) {
+                out.push(v.as_point(ctx)?)
+                return
+            }
+            for x in xs { e.gather_points(x, mut out, ctx)? }
+        }
+        _ => fail fault("$ctx: hull() expects meshes, 3D points (x, y, z), or lists of them")
+    }
+}
+
+fn gather_meshes(v: Val, mut out: Vec<u32>, ctx: str) fails { Fault } {
+    match v {
+        .Mesh(id) => out.push(id)
+        .List(xs) => { for x in xs { gather_meshes(x, mut out, ctx)? } }
+        _ => fail fault("$ctx: merge() expects meshes or lists of meshes")
+    }
+}
+
+/// The convex hull of everything in the values.
+fn Eval.hull_of(e: Eval, given: [Val], op: u32, ctx: str) -> Mesh needs { Libm } fails { Fault } {
+    let points = Vec.new<V3>()
+    for v in given { e.gather_points(v, mut points, ctx)? }
+    make_hull(points, op) catch { BadShape { why } => fail shape_fault(ctx, why) }
+}
+
+/// All meshes in the values as one, without joining them.
+fn Eval.merge_of(e: Eval, given: [Val], ctx: str) -> Mesh fails { Fault } {
+    let ids = Vec.new<u32>()
+    for v in given { gather_meshes(v, mut ids, ctx)? }
+    if ids.is_empty() { fail fault("$ctx: merge() requires at least one mesh") }
+    let out = e.scene.meshes.at(ids[0]).to_owned()
+    for i in 1..ids.len() { out.append(e.scene.meshes.at(ids[i])) }
+    out
+}

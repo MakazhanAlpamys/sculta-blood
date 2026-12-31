@@ -1,0 +1,201 @@
+{
+ "exit": 0,
+ "ok": true,
+ "parts": {
+  "a": {
+   "bbox_max": [
+    9.214413233071138,
+    0.7945683544990495,
+    3.8512637506946543
+   ],
+   "bbox_min": [
+    -0.26566960514667876,
+    -2.218979854594607,
+    -0.13935444342111167
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 780,
+   "euler": 2,
+   "faces": 386,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 3.3835557520673727,
+   "size": [
+    9.480082838217816,
+    3.0135482090936567,
+    3.990618194115766
+   ],
+   "surface_area": 23.89276450136583,
+   "tags": {
+    "cap_end": 1,
+    "cap_start": 1,
+    "tube": 384
+   },
+   "tris": 788,
+   "verts": 396,
+   "volume": 3.3835557520673727,
+   "watertight": true
+  },
+  "b": {
+   "bbox_max": [
+    9.223565631469986,
+    9.312479481064013,
+    4.294024877313564
+   ],
+   "bbox_min": [
+    -0.2683281572999748,
+    5.777526287858809,
+    -0.3621530849956138
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 780,
+   "euler": 2,
+   "faces": 386,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 4.108587113733434,
+   "size": [
+    9.49189378876996,
+    3.5349531932052045,
+    4.656177962309178
+   ],
+   "surface_area": 28.896815826586945,
+   "tags": {
+    "cap_end": 1,
+    "cap_start": 1,
+    "tube": 384
+   },
+   "tris": 788,
+   "verts": 396,
+   "volume": 4.108587113733434,
+   "watertight": true
+  },
+  "c": {
+   "bbox_max": [
+    9.209579079505534,
+    16.589254207729134,
+    3.103835953037851
+   ],
+   "bbox_min": [
+    -0.2600275679025604,
+    13.778540111446585,
+    -0.14961839435938132
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 396,
+   "euler": 2,
+   "faces": 194,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 3.0564981759471705,
+   "size": [
+    9.469606647408094,
+    2.810714096282549,
+    3.2534543473972324
+   ],
+   "surface_area": 21.63546504683315,
+   "tags": {
+    "cap_end": 1,
+    "cap_start": 1,
+    "tube": 192
+   },
+   "tris": 404,
+   "verts": 204,
+   "volume": 3.0564981759471705,
+   "watertight": true
+  },
+  "d": {
+   "bbox_max": [
+    9.204001287643285,
+    24.660018828022444,
+    4.242325621071768
+   ],
+   "bbox_min": [
+    -0.2677972270305541,
+    21.780118910225067,
+    -0.13522072768161641
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 780,
+   "euler": 2,
+   "faces": 386,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 3.39282700031144,
+   "size": [
+    9.47179851467384,
+    2.8798999177973776,
+    4.377546348753385
+   ],
+   "surface_area": 23.956753184497497,
+   "tags": {
+    "cap_end": 1,
+    "cap_start": 1,
+    "tube": 384
+   },
+   "tris": 788,
+   "verts": 396,
+   "volume": 3.39282700031144,
+   "watertight": true
+  },
+  "e": {
+   "bbox_max": [
+    9.212056244861076,
+    32.96539297428983,
+    4.099499395611349
+   ],
+   "bbox_min": [
+    -0.26445271503851125,
+    29.781784769570883,
+    -0.1416501376941087
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 780,
+   "euler": 2,
+   "faces": 386,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 3.4337311790742207,
+   "size": [
+    9.476508959899586,
+    3.1836082047189436,
+    4.241149533305458
+   ],
+   "surface_area": 24.23906733084648,
+   "tags": {
+    "cap_end": 1,
+    "cap_start": 1,
+    "tube": 384
+   },
+   "tris": 788,
+   "verts": 396,
+   "volume": 3.4337311790742207,
+   "watertight": true
+  }
+ }
+}

@@ -1,0 +1,141 @@
+namespace sculta
+
+/// Sort in the order that `sort_unstable_by` of the Rust library leaves equal items in (ipnsort, Rust
+/// 1.8x to 1.9x, items of 9 to 85 bytes). Upstream uses it where the first of several equal items
+/// shows in the result, so another order would answer something else.
+fn sort_unstable(mut v: Vec<(f64, u32)>, is_less: ((f64, u32), (f64, u32)) -> bool) {
+    let n = v.len()
+    if n < 2 { return }
+    if n <= 20 {
+        insert_sorted(mut v, 0, n, is_less)
+        return
+    }
+    let is_falling = is_less(v[1], v[0])
+    let run: u64 = 2
+    while run < n && is_less(v[run], v[run - 1]) == is_falling { run += 1 }
+    if run == n {
+        if is_falling { v.reverse() }
+        return
+    }
+    let rounds: u64 = 0
+    while (n >> (rounds + 1)) > 0 { rounds += 1 }
+    split_sort(mut v, 0, n, .None, 2 * rounds, is_less)
+}
+
+/// A stable sort of `v[lo..hi]`.
+fn insert_sorted(mut v: Vec<(f64, u32)>, lo: u64, hi: u64, is_less: ((f64, u32), (f64, u32)) -> bool) {
+    for i in lo + 1..hi {
+        let x = v[i]
+        let k = i
+        while k > lo && is_less(x, v[k - 1]) {
+            v[k] = v[k - 1]
+            k -= 1
+        }
+        v[k] = x
+    }
+}
+
+/// Quicksort of `v[lo..hi]`. No item is less than `floor`, the item before `lo`.
+fn split_sort(mut v: Vec<(f64, u32)>, lo_in: u64, hi: u64, floor_in: Option<(f64, u32)>, rounds_in: u64, is_less: ((f64, u32), (f64, u32)) -> bool) {
+    let lo = lo_in
+    let floor = floor_in
+    let rounds = rounds_in
+    loop {
+        if hi - lo <= 32 {
+            insert_sorted(mut v, lo, hi, is_less)
+            return
+        }
+        if rounds == 0 {
+            heap_sort(mut v, lo, hi, is_less)
+            return
+        }
+        rounds -= 1
+        let pivot = lo + pivot_place(v, lo, hi - lo, is_less)
+        if floor is .Some(f) && !is_less(f, v[pivot]) {
+            // Many items equal the last pivot: they go to the front and are done.
+            lo = split_around(mut v, lo, hi, pivot, { a, b => !is_less(b, a) }) + 1
+            floor = .None
+            continue
+        }
+        let mid = split_around(mut v, lo, hi, pivot, is_less)
+        split_sort(mut v, lo, mid, floor, rounds, is_less)
+        floor = .Some(v[mid])
+        lo = mid + 1
+    }
+}
+
+/// A median of medians, counted from `lo`.
+fn pivot_place(v: Vec<(f64, u32)>, lo: u64, n: u64, is_less: ((f64, u32), (f64, u32)) -> bool) -> u64 {
+    let eighth = n / 8
+    let a = lo
+    let b = lo + 4 * eighth
+    let c = lo + 7 * eighth
+    (if n < 64 { median_of(v, a, b, c, is_less) } else { deep_median(v, a, b, c, eighth, is_less) }) - lo
+}
+
+fn deep_median(v: Vec<(f64, u32)>, a: u64, b: u64, c: u64, n: u64, is_less: ((f64, u32), (f64, u32)) -> bool) -> u64 {
+    if n * 8 < 64 { return median_of(v, a, b, c, is_less) }
+    let e = n / 8
+    let p = deep_median(v, a, a + 4 * e, a + 7 * e, e, is_less)
+    let q = deep_median(v, b, b + 4 * e, b + 7 * e, e, is_less)
+    let r = deep_median(v, c, c + 4 * e, c + 7 * e, e, is_less)
+    median_of(v, p, q, r, is_less)
+}
+
+fn median_of(v: Vec<(f64, u32)>, a: u64, b: u64, c: u64, is_less: ((f64, u32), (f64, u32)) -> bool) -> u64 {
+    let x = is_less(v[a], v[b])
+    if x != is_less(v[a], v[c]) { return a }
+    if is_less(v[b], v[c]) != x { c } else { b }
+}
+
+/// Move the items below the pivot to the front, and the pivot behind them. Answers its place.
+fn split_around(mut v: Vec<(f64, u32)>, lo: u64, hi: u64, pivot: u64, is_less: ((f64, u32), (f64, u32)) -> bool) -> u64 {
+    let p = v[pivot]
+    v[pivot] = v[lo]
+    v[lo] = p
+    let base = lo + 1
+    let held = v[base]
+    let hole = base
+    let low = base
+    for i in base + 1..hi {
+        let is_low = is_less(v[i], p)
+        v[hole] = v[low]
+        v[low] = v[i]
+        hole = i
+        if is_low { low += 1 }
+    }
+    let is_low = is_less(held, p)
+    v[hole] = v[low]
+    v[low] = held
+    if is_low { low += 1 }
+    let at = low - 1
+    v[lo] = v[at]
+    v[at] = p
+    at
+}
+
+fn heap_sort(mut v: Vec<(f64, u32)>, lo: u64, hi: u64, is_less: ((f64, u32), (f64, u32)) -> bool) {
+    let n = hi - lo
+    let i = n + n / 2
+    while i > 0 {
+        i -= 1
+        let node: u64 = 0
+        if i >= n {
+            node = i - n
+        } else {
+            let x = v[lo]
+            v[lo] = v[lo + i]
+            v[lo + i] = x
+        }
+        let end = std.num.min(i, n)
+        while 2 * node + 1 < end {
+            let child = 2 * node + 1
+            if child + 1 < end && is_less(v[lo + child], v[lo + child + 1]) { child += 1 }
+            if !is_less(v[lo + node], v[lo + child]) { break }
+            let x = v[lo + node]
+            v[lo + node] = v[lo + child]
+            v[lo + child] = x
+            node = child
+        }
+    }
+}

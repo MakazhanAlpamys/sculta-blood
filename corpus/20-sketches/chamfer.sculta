@@ -1,0 +1,2 @@
+a = regpoly2d(5, 4) | chamfer2d(0.7) | extrude2d(0, 2)
+b = regpoly2d(5, 4) | chamfer2d(100) | extrude2d(0, 2, at=(12, 0, 0))

@@ -1,0 +1,266 @@
+namespace sculta
+
+fn check_center(what: str, at: P2) fails { BadShape } {
+    if !at.x.is_finite() || !at.y.is_finite() { fail BadShape { why: "$what: center must be finite" } }
+}
+
+fn P2.on_ellipse(c: P2, rx: f64, ry: f64, angle: f64) -> P2 needs { Libm } {
+    P2 { x: c.x + rx * Libm.cos(angle), y: c.y + ry * Libm.sin(angle) }
+}
+
+/// A rectangle around `at`, with round corners if `r` is not 0.
+fn rect_outline(w: f64, h: f64, at: P2, r: f64, segs: u64) -> Vec<P2> needs { Libm } fails { BadShape } {
+    if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 { fail BadShape { why: "rect2d: w and h must be > 0 (got w=${num(w)}, h=${num(h)})" } }
+    check_center("rect2d", at)?
+    if !r.is_finite() || r < 0.0 { fail BadShape { why: "rect2d: radius must be >= 0 (got ${num(r)})" } }
+    let x = 0.5 * w
+    let y = 0.5 * h
+    let corners: Vec<P2> = [
+        P2 { x: at.x - x, y: at.y - y }, P2 { x: at.x + x, y: at.y - y }, P2 { x: at.x + x, y: at.y + y }, P2 { x: at.x - x, y: at.y + y }
+    ]
+    if r > 1e-9 { rounded(corners, r, segs)? } else { corners }
+}
+
+fn ellipse_outline(rx: f64, ry: f64, at: P2, sides: u64) -> Vec<P2> needs { Libm } {
+    Vec.from_fn(sides, { i => at.on_ellipse(rx, ry, 2.0 * PI * i.to_f64() / sides.to_f64()) })
+}
+
+fn circle_outline(r: f64, at: P2, segs: u64) -> Vec<P2> needs { Libm } fails { BadShape } {
+    if !r.is_finite() || r <= 0.0 { fail BadShape { why: "circle2d: r must be > 0 (got ${num(r)})" } }
+    check_center("circle2d", at)?
+    ellipse_outline(r, r, at, std.num.clamp(segs, 3, MAX_CHORD_SEGS))
+}
+
+fn oval_outline(rx: f64, ry: f64, at: P2, segs: u64) -> Vec<P2> needs { Libm } fails { BadShape } {
+    if !rx.is_finite() || !ry.is_finite() || rx <= 0.0 || ry <= 0.0 { fail BadShape { why: "ellipse2d: rx and ry must be > 0 (got rx=${num(rx)}, ry=${num(ry)})" } }
+    check_center("ellipse2d", at)?
+    ellipse_outline(rx, ry, at, std.num.clamp(segs, 6, MAX_CHORD_SEGS))
+}
+
+/// A slot along x with round ends.
+fn slot_outline(length: f64, width: f64, at: P2, segs: u64) -> Vec<P2> needs { Libm } fails { BadShape } {
+    if !length.is_finite() || !width.is_finite() || length <= 0.0 || width <= 0.0 {
+        fail BadShape { why: "slot2d: length and width must be > 0 (got length=${num(length)}, width=${num(width)})" }
+    }
+    if length + 1e-9 < width { fail BadShape { why: "slot2d: overall length (${num(length)}) must be >= width (${num(width)})" } }
+    check_center("slot2d", at)?
+    let r = 0.5 * width
+    let straight = 0.5 * (length - width).max(0.0)
+    if straight <= 1e-9 { return circle_outline(r, at, std.num.max(segs, 12) * 2)? }
+    let steps = std.num.clamp(segs, 4, 64)
+    let out = Vec.with_capacity<P2>(2 * steps + 2)
+    for (x, start) in [(at.x + straight, -0.5 * PI), (at.x - straight, 0.5 * PI)] {
+        for i in 0..=steps { out.push(P2 { x, y: at.y }.on_ellipse(r, r, start + PI * i.to_f64() / steps.to_f64())) }
+    }
+    clean_outline(out)
+}
+
+fn polygon_outline(sides: u64, r: f64, at: P2, turn: f64) -> Vec<P2> needs { Libm } fails { BadShape } {
+    if sides < 3 || sides > 256 { fail BadShape { why: "regpoly2d: sides must be in 3..=256 (got $sides)" } }
+    if !r.is_finite() || r <= 0.0 { fail BadShape { why: "regpoly2d: r must be > 0 (got ${num(r)})" } }
+    if !at.x.is_finite() || !at.y.is_finite() || !turn.is_finite() { fail BadShape { why: "regpoly2d: center and rot must be finite" } }
+    let start = to_radians(turn)
+    Vec.from_fn(sides, { i => at.on_ellipse(r, r, start + 2.0 * PI * i.to_f64() / sides.to_f64()) })
+}
+
+/// The curve `|x / a|^n + |y / b|^n = 1`.
+fn superellipse_outline(a: f64, b: f64, n: f64, at: P2, segs: u64) -> Vec<P2> needs { Libm } fails { BadShape } {
+    if !a.is_finite() || a <= 1e-9 || !b.is_finite() || b <= 1e-9 { fail BadShape { why: "superellipse: semi-axes must be finite and > 0 (got a=${num(a)}, b=${num(b)})" } }
+    if !n.is_finite() || n <= 0.1 || n > 64.0 { fail BadShape { why: "superellipse: exponent n must be in (0.1, 64] (got ${num(n)})" } }
+    let sides = std.num.clamp(segs, 8, 256)
+    let power = 2.0 / n
+    let out = Vec.with_capacity<P2>(sides)
+    for i in 0..sides {
+        let t = 2.0 * PI * i.to_f64() / sides.to_f64()
+        let c = Libm.cos(t)
+        let s = Libm.sin(t)
+        out.push(P2 { x: a * sign_or_one(c) * Libm.pow(c.abs(), power) + at.x, y: b * sign_or_one(s) * Libm.pow(s.abs(), power) + at.y })
+    }
+    out
+}
+
+fn sign_or_one(x: f64) -> f64 { if x < 0.0 { -1.0 } else { 1.0 } }
+
+/// Two arcs that meet in points at both ends of the x axis.
+fn lens_outline(length: f64, width: f64, at: P2, segs: u64) -> Vec<P2> needs { Libm } fails { BadShape } {
+    if !length.is_finite() || length <= 1e-9 || !width.is_finite() || width <= 1e-9 {
+        fail BadShape { why: "lens: length a and width b must be finite and > 0 (got a=${num(length)}, b=${num(width)})" }
+    }
+    let x = length * 0.5
+    let y = width * 0.5
+    let steps = std.num.clamp(segs / 2, 4, 128)
+    let r = (x * x + y * y) / (2.0 * y)
+    let cy = y - r
+    let half = Libm.asin((x / r).max(-1.0).min(1.0))
+    let out = Vec.with_capacity<P2>(2 * steps)
+    for side in [-1.0f64, 1.0] {
+        for i in 0..steps {
+            let u = i.to_f64() / steps.to_f64()
+            let angle = if side < 0.0 { -half + 2.0 * half * u } else { half - 2.0 * half * u }
+            out.push(P2 { x: r * Libm.sin(angle) + at.x, y: side * (r * Libm.cos(angle) + cy) + at.y })
+        }
+    }
+    out
+}
+
+/// The corner `p` of an outline: unit vectors to the points before and after it, and both distances.
+@derive(Copy)
+struct Corner {
+    p: P2
+    back: P2
+    ahead: P2
+    back_length: f64
+    ahead_length: f64
+}
+
+fn sides_at(p: [P2], i: u64) -> Corner needs { Libm } {
+    let n = p.len()
+    let c = p[i]
+    let q = p[(i + n - 1) % n]
+    let r = p[(i + 1) % n]
+    let back = P2 { x: q.x - c.x, y: q.y - c.y }
+    let ahead = P2 { x: r.x - c.x, y: r.y - c.y }
+    Corner { p: c, back, ahead, back_length: Libm.hypot(back.x, back.y), ahead_length: Libm.hypot(ahead.x, ahead.y) }
+}
+
+/// Round every corner. A corner between short sides gets a smaller radius, so that arcs never meet.
+fn rounded(p: [P2], radius: f64, segs_in: u64) -> Vec<P2> needs { Libm } fails { BadShape } {
+    if !radius.is_finite() || radius < 0.0 { fail BadShape { why: "fillet2d: radius must be >= 0 (got ${num(radius)})" } }
+    let pts = clean_outline(p)
+    if pts.len() < 3 { fail BadShape { why: "fillet2d: polygon requires at least 3 distinct vertices" } }
+    if radius <= 1e-9 { return pts }
+    let segs = std.num.clamp(segs_in, 2, 256)
+    let out = Vec.with_capacity<P2>(pts.len() * (segs + 1))
+    for i in 0..pts.len() {
+        if !add_round_corner(mut out, sides_at(pts, i), radius, segs) { out.push(pts[i]) }
+    }
+    clean_outline(out)
+}
+
+/// Whether the corner could be rounded.
+fn add_round_corner(mut out: Vec<P2>, c: Corner, radius: f64, segs: u64) -> bool needs { Libm } {
+    if c.back_length < 1e-9 || c.ahead_length < 1e-9 { return false }
+    let u = P2 { x: c.back.x / c.back_length, y: c.back.y / c.back_length }
+    let v = P2 { x: c.ahead.x / c.ahead_length, y: c.ahead.y / c.ahead_length }
+    let turn = Libm.acos((u.x * v.x + u.y * v.y).max(-1.0).min(1.0))
+    if turn < 1e-3 || PI - turn < 1e-3 || (u.x * v.y - u.y * v.x).abs() < 1e-9 { return false }
+    let half = 0.5 * turn
+    let t = (radius / Libm.tan(half)).min(0.48 * c.back_length.min(c.ahead_length))
+    let r = t * Libm.tan(half)
+    if r <= 1e-9 { return false }
+    let from = P2 { x: c.p.x + u.x * t, y: c.p.y + u.y * t }
+    let to = P2 { x: c.p.x + v.x * t, y: c.p.y + v.y * t }
+    let mid = P2 { x: u.x + v.x, y: u.y + v.y }
+    let l = Libm.hypot(mid.x, mid.y)
+    if l < 1e-12 { return false }
+    let depth = r / Libm.sin(half)
+    let center = P2 { x: c.p.x + mid.x / l * depth, y: c.p.y + mid.y / l * depth }
+    let start = Libm.atan2(from.y - center.y, from.x - center.x)
+    let sweep = Libm.atan2(to.y - center.y, to.x - center.x) - start
+    if sweep > PI { sweep -= 2.0 * PI } else if sweep < -PI { sweep += 2.0 * PI }
+    for k in 0..=segs { out.push(center.on_ellipse(r, r, start + sweep * k.to_f64() / segs.to_f64())) }
+    true
+}
+
+/// Cut every corner off at `dist` along both sides.
+fn chamfered(p: [P2], dist: f64) -> Vec<P2> needs { Libm } fails { BadShape } {
+    if !dist.is_finite() || dist < 0.0 { fail BadShape { why: "chamfer2d: dist must be >= 0 (got ${num(dist)})" } }
+    let pts = clean_outline(p)
+    if pts.len() < 3 { fail BadShape { why: "chamfer2d: polygon requires at least 3 distinct vertices" } }
+    if dist <= 1e-9 { return pts }
+    let out = Vec.with_capacity<P2>(2 * pts.len())
+    for i in 0..pts.len() {
+        let c = sides_at(pts, i)
+        if c.back_length < 1e-9 || c.ahead_length < 1e-9 {
+            out.push(c.p)
+            continue
+        }
+        let d = dist.min(0.48 * c.back_length.min(c.ahead_length))
+        out.push(P2 { x: c.p.x + c.back.x * (d / c.back_length), y: c.p.y + c.back.y * (d / c.back_length) })
+        out.push(P2 { x: c.p.x + c.ahead.x * (d / c.ahead_length), y: c.p.y + c.ahead.y * (d / c.ahead_length) })
+    }
+    clean_outline(out)
+}
+
+/// Round each corner with its own radius, given as `z`. Where two arcs need more than the side between
+/// them has, both shrink by the same factor.
+fn rounded_each(given: [V3], segs_in: u64, closed: bool) -> Vec<P2> needs { Libm } fails { BadShape } {
+    if given.len() > 512 { fail BadShape { why: "fillet2d input length (${given.len()}) exceeds limit (512)" } }
+    let pts = Vec.with_capacity<P2>(given.len())
+    let radii = Vec.with_capacity<f64>(given.len())
+    for q in given {
+        if !q.is_finite() { fail BadShape { why: "fillet2d requires finite coordinates and radii" } }
+        if q.z < 0.0 { fail BadShape { why: "fillet2d radius must be >= 0 (got ${num(q.z)})" } }
+        let p = P2 { x: q.x, y: q.y }
+        if !pts.is_empty() && gap(p, pts[pts.len() - 1]) <= 1e-9 { continue }
+        pts.push(p)
+        radii.push(q.z)
+    }
+    if closed && pts.len() > 1 && gap(pts[0], pts[pts.len() - 1]) <= 1e-9 { pts.truncate(pts.len() - 1) }
+    let least: u64 = if closed { 3 } else { 2 }
+    if pts.len() < least { fail BadShape { why: "fillet2d requires at least $least distinct 2D points (got ${pts.len()})" } }
+    let n = pts.len()
+    if !closed && n == 2 { return pts }
+    let segs = std.num.clamp(segs_in, 1, 64)
+    let wanted = Vec.filled<f64>(n, 0.0)
+    let halves = Vec.filled<f64>(n, 0.0)
+    let corners = Vec.from_fn(n, { i => sides_at(pts, i) })
+    for i in 0..n {
+        if (!closed && (i == 0 || i == n - 1)) || radii[i] <= 1e-9 { continue }
+        let c = corners[i]
+        if c.back_length <= 1e-9 || c.ahead_length <= 1e-9 { continue }
+        let u = P2 { x: c.back.x / c.back_length, y: c.back.y / c.back_length }
+        let v = P2 { x: c.ahead.x / c.ahead_length, y: c.ahead.y / c.ahead_length }
+        corners[i].back = u
+        corners[i].ahead = v
+        if (u.x * v.y - u.y * v.x).abs() <= 1e-9 { continue }
+        let half = 0.5 * Libm.acos((u.x * v.x + u.y * v.y).max(-1.0).min(1.0))
+        let slope = Libm.tan(half)
+        if slope <= 1e-9 { continue }
+        wanted[i] = radii[i] / slope
+        halves[i] = half
+    }
+    let trims = wanted.clone()
+    for i in 0..(if closed { n } else { n - 1 }) {
+        let j = (i + 1) % n
+        let sum = wanted[i] + wanted[j]
+        let room = gap(pts[j], pts[i]) * (1.0 - 1e-4)
+        if sum > room && sum > 1e-12 {
+            let scale = room / sum
+            trims[i] = trims[i].min(wanted[i] * scale)
+            trims[j] = trims[j].min(wanted[j] * scale)
+        }
+    }
+    let out = Vec.with_capacity<P2>(n * (segs + 1))
+    for i in 0..n {
+        if !add_trimmed_corner(mut out, corners[i], trims[i], halves[i], segs) { add_apart(mut out, pts[i]) }
+    }
+    if closed && out.len() > 1 && gap(out[0], out[out.len() - 1]) <= 1e-9 { out.truncate(out.len() - 1) }
+    if out.len() > 4096 { fail BadShape { why: "fillet2d output length (${out.len()}) exceeds limit (4096)" } }
+    out
+}
+
+fn add_apart(mut out: Vec<P2>, p: P2) needs { Libm } {
+    if out.is_empty() || gap(p, out[out.len() - 1]) > 1e-9 { out.push(p) }
+}
+
+/// An arc that starts and ends `trim` away from the corner. Both directions of `c` are unit vectors.
+fn add_trimmed_corner(mut out: Vec<P2>, c: Corner, trim: f64, half: f64, segs: u64) -> bool needs { Libm } {
+    if trim <= 1e-9 { return false }
+    let r = trim * Libm.tan(half)
+    let mid = P2 { x: c.back.x + c.ahead.x, y: c.back.y + c.ahead.y }
+    let l = Libm.hypot(mid.x, mid.y)
+    if r <= 1e-9 || l <= 1e-12 { return false }
+    let from = P2 { x: c.p.x + c.back.x * trim, y: c.p.y + c.back.y * trim }
+    let to = P2 { x: c.p.x + c.ahead.x * trim, y: c.p.y + c.ahead.y * trim }
+    let depth = Libm.hypot(trim, r)
+    let center = P2 { x: c.p.x + mid.x / l * depth, y: c.p.y + mid.y / l * depth }
+    let start = Libm.atan2(from.y - center.y, from.x - center.x)
+    let sweep = Libm.atan2(to.y - center.y, to.x - center.x) - start
+    while sweep <= -PI { sweep += 2.0 * PI }
+    while sweep > PI { sweep -= 2.0 * PI }
+    for k in 0..=segs {
+        add_apart(mut out, if k == 0 { from } else if k == segs { to } else { center.on_ellipse(r, r, start + sweep * (k.to_f64() / segs.to_f64())) })
+    }
+    true
+}

@@ -163,7 +163,7 @@ fn smallest_gap(a: [Panel], b: [Panel], index: Option<Bvh>, box: Bounds) -> Clos
     }
     let order = Vec.with_capacity<(f64, u32)>(a.len())
     for i in 0..a.len() { order.push((a[i].box.gap_sq(box), i.to_u32())) }
-    order.sort_by { x, y => if x.0 < y.0 || (x.0 == y.0 && x.1 < y.1) { Ordering.Less } else { Ordering.Greater } }
+    sort_unstable(mut order, { x, y => x.0 < y.0 })
     for at in order {
         if at.0 >= best.sq { break }
         let s = a[at.1.to_u64()]

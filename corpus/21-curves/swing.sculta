@@ -1,0 +1,5 @@
+door = box(4, 0.2, 6, at=(2, 0, 0))
+wall = box(1, 1, 6, at=(0, 4.8, 0))
+d = swing_clear(door, wall, origin=(0, 0, 0), axis=z, deg=80, steps=8)
+e = swing_clear(door, wall, deg=120)
+f = swing_clear(moving=door, obstacle=wall, axis="z", deg=-90, steps=4, tol=2)

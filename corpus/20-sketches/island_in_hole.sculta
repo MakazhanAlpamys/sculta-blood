@@ -1,0 +1,2 @@
+ring = circle2d(10) | cut2d(circle2d(8))
+a = ring | union2d(circle2d(5)) | cut2d(circle2d(2)) | extrude2d(0, 2)

@@ -1,0 +1,1 @@
+plate = rect2d(60, 40) | fillet2d(6) | cut2d(slot2d(20, 8)) | cut2d(circle2d(3, at=(-20, 10))) | extrude2d(0, 5)
