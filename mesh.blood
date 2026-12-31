@@ -99,6 +99,15 @@ pub fn Mesh.new() -> Mesh {
     }
 }
 
+/// Take over the materials, the shading and the pivot of `other`.
+fn Mesh.dress_like(mut m: Mesh, other: Mesh) {
+    m.materials = other.materials.clone()
+    m.smooth_angle = other.smooth_angle
+    m.weighted_normals = other.weighted_normals
+    m.smooth_spans = other.smooth_spans.clone()
+    m.pivot = other.pivot
+}
+
 pub fn Mesh.add_vert(mut m: Mesh, p: V3) -> u32 {
     m.verts.push(p)
     (m.verts.len() - 1).to_u32()
@@ -189,6 +198,24 @@ fn splits_first(v0: V3, v1: V3, v2: V3, v3: V3) -> bool {
     let first = e1.cross(e2).dot(n) >= 0.0 && e2.cross(e3).dot(n) >= 0.0
     let second = v2.sub(v1).cross(v3.sub(v1)).dot(n) >= 0.0 && v3.sub(v1).cross(v0.sub(v1)).dot(n) >= 0.0
     if first != second { first } else { e2.len_sq() <= v1.sub(v3).len_sq() }
+}
+
+/// The triangles of face `f` as numbers of its corners.
+fn Mesh.corner_tris(m: Mesh, f: u64) -> Vec<Tri> {
+    let c = m.corners(f)
+    let out = Vec.new<Tri>()
+    if c.len() == 3 { out.push(Tri { a: 0, b: 1, c: 2 }) }
+    if c.len() == 4 {
+        if splits_first(m.at(c[0]), m.at(c[1]), m.at(c[2]), m.at(c[3])) {
+            out.push(Tri { a: 0, b: 1, c: 2 })
+            out.push(Tri { a: 0, b: 2, c: 3 })
+        } else {
+            out.push(Tri { a: 1, b: 2, c: 3 })
+            out.push(Tri { a: 1, b: 3, c: 0 })
+        }
+    }
+    if c.len() > 4 { clip_ears(m, f, mut out) }
+    out
 }
 
 /// Append the triangles of face `f`, as vertex indices, to `out`.

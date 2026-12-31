@@ -4,6 +4,7 @@ namespace sculta
 fn Eval.reshape(mut e: Eval, op: str, id: u32, a: Args, op_id: u32) -> Mesh needs { Libm } fails { Fault } {
     match op {
         "subsurf" | "subdiv" => e.subsurf(id, a, op_id)?
+        "bevel" => e.bevel(id, a, op_id)?
         "shell" => {
             let .Some(v) = a.arg(0, ["t", "thickness", "wall"]) else { fail fault("${a.ctx}: missing thickness") }
             let t = v.as_num(a.ctx)?
@@ -65,6 +66,24 @@ fn Eval.subsurf(mut e: Eval, id: u32, a: Args, op_id: u32) -> Mesh needs { Libm 
         }
     }
     out
+}
+
+fn Eval.bevel(mut e: Eval, id: u32, a: Args, op_id: u32) -> Mesh needs { Libm } fails { Fault } {
+    let ctx = a.ctx
+    let .Some(v) = a.arg(0, ["edges", "select"]) else { fail fault("$ctx: missing edges selector") }
+    let sel = EdgeSel.parse(v.as_text(ctx)?) catch { Fault { msg, strict } => fail Fault { msg: "$ctx: $msg", strict } }
+    // With a named selector the other arguments start one place earlier.
+    let at: u64 = if a.key(["edges", "select"]) is .Some(_) { 0 } else { 1 }
+    let .Some(w) = a.arg(at, ["w", "width", "r", "radius"]) else { fail fault("$ctx: missing width") }
+    let width = w.as_num(ctx)?
+    let segs = a.count_or(at + 1, ["segs", "segments"], 1)?
+    let shape = a.num_or(at + 2, ["shape"], 0.5)?
+    let made = e.scene.meshes.at(id).beveled(sel, width, segs, shape, op_id) catch { Fault { msg, strict } => fail Fault { msg: "$ctx: $msg", strict } }
+    if !made.notes.is_empty() {
+        let line = ctx.split(":")[0].clone()
+        e.scene.warn("$line${if e.target == "result" { "" } else { " ('${e.target}')" }}: ${std.text.join(made.notes, "; ")}")
+    }
+    move made.mesh
 }
 
 /// The faces that a selector picks, in order.

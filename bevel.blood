@@ -1,0 +1,679 @@
+namespace sculta
+
+/// A bevel, and what the user should know about it.
+struct Beveled {
+    mesh: Mesh
+    notes: Vec<str>
+    /// The width had to be less than asked for.
+    is_narrow: bool = false
+}
+
+/// Every edge joins two faces and the mesh is one closed surface; how many edges have only one
+/// face; and how many have more than two.
+fn Mesh.closure(m: Mesh) -> (bool, u64, u64) {
+    let t = m.topology()
+    let is_sound = !m.faces.is_empty() && t.bad_faces == 0 && t.boundary == 0 && t.bad_edges == 0 && t.bad_verts == 0 && t.consistent
+    (is_sound && !m.verts.any({ p => !p.is_finite() }), t.boundary, t.bad_edges)
+}
+
+/// Bevel the edges that a selector picks. `shape` is how full a rounded edge is; 0.5 is a circle.
+pub fn Mesh.beveled(m: Mesh, sel: EdgeSel, width: f64, segs: u64, shape: f64, op: u32) -> Beveled needs { Libm } fails { Fault } {
+    if !width.is_finite() || width <= 0.0 { fail fault("bevel: width must be finite and greater than 0 (got ${num(width)})") }
+    if !shape.is_finite() || shape <= 0.0 || shape >= 1.0 { fail fault("bevel: shape must be strictly between 0 and 1 (got ${num(shape)}; 0.5 is circular)") }
+    let out = m.bevel_unchecked(sel, width, segs, shape, op)?
+    let before = m.closure()
+    if !before.0 || before.2 != 0 { return out }
+    // Never trade a closed solid for an open one.
+    let after = out.mesh.closure()
+    if !after.0 || after.2 > 0 {
+        let room = if out.is_narrow { " (there is almost no room between these edges)" } else { "" }
+        fail fault("bevel: width=${num(width)} would leave an open surface (${after.1} boundary, ${after.2} non-manifold edges)$room; use a smaller width, select fewer edges, or bevel before adding fine detail")
+    }
+    if out.is_narrow {
+        // Edges that squeeze a bevel can also fold its faces through each other.
+        let found = out.mesh.find_crossing(FULL_BUDGET)
+        if found.0 == .Overlap && m.find_crossing(FULL_BUDGET).0 == .Clear {
+            let p = found.1
+            let near = if p.is_finite() { " near (${fixed(p.x, 3)}, ${fixed(p.y, 3)}, ${fixed(p.z, 3)})" } else { "" }
+            fail fault("bevel: width=${num(width)} folds faces through each other$near (there is almost no room between these edges); use a smaller width, select fewer edges, or bevel before adding fine detail")
+        }
+    }
+    out
+}
+
+fn Beveled.note_width(mut b: Beveled, asked: f64, used: f64) {
+    if !used.is_finite() { return }
+    b.is_narrow = true
+    b.notes.push("bevel: width=${num(asked)} clamped to ${fixed(used, 4)} to fit edge geometry")
+}
+
+fn Mesh.bevel_unchecked(m: Mesh, sel: EdgeSel, width: f64, asked: u64, shape: f64, op: u32) -> Beveled needs { Libm } fails { Fault } {
+    let out = Beveled { mesh: Mesh.new(), notes: [] }
+    if width <= 1e-7 {
+        out.mesh = m.clone()
+        return out
+    }
+    let is_circular = (shape - 0.5).abs() <= 1e-12
+    let is_simple = sel is .Vertical | .TopRim | .BottomRim | .OuterRim
+    let most: u64 = if is_simple || !is_circular { 32 } else { 8 }
+    let segs = std.num.clamp(asked, 1, most)
+    if segs != asked { out.notes.push("bevel: segs=$asked clamped to $segs (supported range 1..=$most)") }
+    let edges = m.picked_edges(sel)
+    if edges.is_empty() { fail fault("bevel: edge selector matched 0 edges") }
+    if sel is .Vertical && m.round_uprights(width, segs, shape, op) is .Some(r) {
+        out.note_width(width, r.1)
+        out.mesh = r.0.clone()
+        return out
+    }
+    if sel is .TopRim | .BottomRim | .OuterRim && m.bevel_rims(width, segs, shape, !(sel is .BottomRim), !(sel is .TopRim), op) is .Some(r) {
+        out.note_width(width, r.used)
+        if r.skipped > 0 {
+            let advice = match sel {
+                .TopRim => ("top_rim", "between(top, sides)")
+                .BottomRim => ("bottom_rim", "between(bottom, sides)")
+                _ => ("outer_rim", "between(top, sides) and between(bottom, sides)")
+            }
+            out.notes.push("bevel: ${advice.0} skipped ${r.skipped} hole ${if r.skipped == 1 { "rim" } else { "rims" }}; use ${advice.1} to bevel hole rims too")
+        }
+        out.mesh = r.mesh.clone()
+        let mat = m.faces[0].mat
+        if m.faces.any({ f => f.mat != mat }) {
+            // Cut the old solid down to the new one, which keeps the borders of its materials.
+            out.mesh = m.join(out.mesh, .Intersect, "", op, false)?
+        } else {
+            for f in mut out.mesh.faces { f.mat = mat }
+        }
+        return out
+    }
+    if !is_circular { fail fault("bevel: shape= on these edges is not ported yet") }
+    let made = m.bevel_edges(edges, width, segs, op) catch { BadShape { why } => fail fault(why) }
+    if made.is_plain { out.notes.push("bevel: multi-segment fillet pinched on tight junction; fell back to 1-segment chamfer") }
+    out.note_width(width, made.used)
+    out.mesh = move made.mesh
+    out
+}
+
+struct Chamfered {
+    mesh: Mesh
+    /// The width used, if that had to be less than asked for.
+    used: f64
+    /// Rounding failed, and the edges were cut flat instead.
+    is_plain: bool
+}
+
+fn Mesh.bevel_edges(m: Mesh, edges: [(u32, u32)], width: f64, segs: u64, op: u32) -> Chamfered needs { Libm } fails { BadShape } {
+    if segs > 1 {
+        let round: Option<Chamfered> = try { .Some(m.chamfer(edges, width, segs, op)?) } catch { BadShape { .. } => .None }
+        if round is .Some(r) {
+            let c = r.mesh.closure()
+            if c.0 && c.2 == 0 {
+                let is_clear = r.mesh.find_crossing(FULL_BUDGET).0 == .Clear
+                if is_clear || m.find_crossing(FULL_BUDGET).0 == .Overlap {
+                    let mesh = r.mesh.clone()
+                    mesh.is_clear = is_clear
+                    return Chamfered { mesh: move mesh, used: r.used, is_plain: false }
+                }
+            }
+        }
+    }
+    let flat = m.chamfer(edges, width, 1, op)?
+    flat.is_plain = segs > 1
+    flat
+}
+
+/// A corner of a face at some vertex: the face, the vertices before and after, and its place in
+/// `Mesh.loops`.
+@derive(Copy)
+struct Spoke2 {
+    face: u32
+    prev: u32
+    next: u32
+    slot: u32
+}
+
+/// The points across a rounded edge. They lie on a conic with the control point `ctrl`.
+struct Rail {
+    chain: Vec<u32>
+    ctrl: V3
+    weight: f64
+}
+
+/// Builds a mesh where the chosen edges are replaced by strips. Around each vertex the faces
+/// between two chosen edges stay together and move away from them as one.
+struct Chamfer {
+    out: Mesh
+    /// Where every new vertex comes from, and how far it moves.
+    from: Vec<V3>
+    by: Vec<V3>
+    normal: Vec<V3>
+    /// The one or two new vertices of every corner of the old mesh.
+    slots: Vec<[u32; 2]>
+    /// Pairs of vertices that are joined by a straight line, not by an arc.
+    straight: Set<(u32, u32)>
+    rails: Map<(u32, u32), Rail>
+    /// The holes that are left at vertices, with their material.
+    caps: Vec<(Vec<u32>, u16)>
+    width: f64
+    used: f64
+    segs: u64
+    op: u32
+}
+
+fn edge_pair(a: u32, b: u32) -> (u32, u32) { (std.num.min(a, b), std.num.max(a, b)) }
+
+fn Chamfer.add(mut c: Chamfer, p: V3, by: V3, normal: V3) -> u32 {
+    c.from.push(p)
+    c.by.push(by)
+    c.normal.push(normal)
+    c.out.add_vert(p.add(by))
+}
+
+/// Keep a vertex in place for all its faces.
+fn Chamfer.stay(mut c: Chamfer, p: V3, spokes: [Spoke2]) {
+    let v = c.add(p, ZERO, ZERO)
+    for s in spokes { c.slots[s.slot.to_u64()] = [v, NO_SURFACE] }
+}
+
+/// The spokes around a vertex, each one next to the one before. Empty when they are not one fan.
+fn in_order(spokes: [Spoke2]) -> Vec<Spoke2> {
+    let n = spokes.len()
+    if n > 16 {
+        let prevs = Set.new<u32>()
+        for s in spokes {
+            if !prevs.insert(s.prev) { return [] }
+        }
+    }
+    let out = Vec.with_capacity<Spoke2>(n)
+    let at = spokes[0]
+    for _ in 0..n {
+        out.push(at)
+        let next: Option<Spoke2> = .None
+        for s in spokes {
+            if s.prev != at.next { continue }
+            if next is .Some(_) { return [] }
+            next = .Some(s)
+        }
+        let .Some(s) = next else { return [] }
+        at = s
+    }
+    if at.face != spokes[0].face { return [] }
+    out
+}
+
+/// A unit vector, or zero for one that is not longer than 1e-12.
+fn V3.unit_or_zero(v: V3) -> V3 {
+    let l = v.length()
+    if l > 1e-12 { v.div(l) } else { ZERO }
+}
+
+fn Mesh.chamfer(m: Mesh, edges: [(u32, u32)], width: f64, segs: u64, op: u32) -> Chamfered needs { Libm } fails { BadShape } {
+    let c = Chamfer {
+        out: Mesh.new()
+        from: []
+        by: []
+        normal: []
+        slots: Vec.filled(m.loops.len(), [NO_SURFACE, NO_SURFACE])
+        straight: Set.new()
+        rails: Map.new()
+        caps: []
+        width
+        used: INF
+        segs: std.num.min(segs, 8)
+        op
+    }
+    c.out.dress_like(m)
+    c.out.surfaces = m.surfaces.clone()
+    c.out.tag_sets = m.tag_sets.clone()
+    let normals = Vec.with_capacity<V3>(m.faces.len())
+    for f in 0..m.faces.len() { normals.push(m.normal(f)) }
+    // The spokes of vertex v are `spokes[first[v]..first[v + 1]]`.
+    let first = Vec.filled<u32>(m.verts.len() + 1, 0)
+    for v in m.loops { first[v.to_u64() + 1] += 1 }
+    for v in 0..m.verts.len() { first[v + 1] += first[v] }
+    let fill = first.clone()
+    let spokes = Vec.filled(m.loops.len(), Spoke2 { face: 0, prev: 0, next: 0, slot: 0 })
+    for f in 0..m.faces.len() {
+        let ring = m.corners(f)
+        let n = ring.len()
+        for i in 0..n {
+            let v = ring[i].to_u64()
+            spokes[fill[v].to_u64()] = Spoke2 { face: f.to_u32(), prev: ring[(i + n - 1) % n], next: ring[(i + 1) % n], slot: (m.start(f) + i).to_u32() }
+            fill[v] += 1
+        }
+    }
+    let chosen = Set.new<(u32, u32)>()
+    let is_touched = Vec.filled(m.verts.len(), false)
+    for e in edges {
+        let _ = chosen.insert(e)
+        is_touched[e.0.to_u64()] = true
+        is_touched[e.1.to_u64()] = true
+    }
+    for v in 0..m.verts.len() {
+        let mine = spokes.view_of()[first[v].to_u64()..first[v + 1].to_u64()]
+        if !is_touched[v] {
+            c.stay(m.verts[v], mine)
+            continue
+        }
+        if mine.len() == 0 { continue }
+        let fan = in_order(mine)
+        let cuts = Vec.new<u64>()
+        for i in 0..fan.len() {
+            if chosen.contains(edge_pair(v.to_u32(), fan[i].next)) { cuts.push(i) }
+        }
+        if cuts.is_empty() {
+            c.stay(m.verts[v], mine)
+        } else if cuts.len() == 1 {
+            c.end_strip(m, normals, m.verts[v], fan, cuts[0], is_touched)
+        } else {
+            c.part_sectors(m, normals, m.verts[v], fan, cuts, is_touched)
+        }
+    }
+    c.avoid_flips(m, normals)
+    c.add_old_faces(m)
+    let count: u64 = 0
+    for e in edges { count += c.add_strip(m, e, spokes.view_of()[first[e.0.to_u64()].to_u64()..first[e.0.to_u64() + 1].to_u64()]) }
+    if count == 0 { fail BadShape { why: "bevel: selected edges could not be beveled at this width (0 bevel strips emitted)" } }
+    c.add_caps()
+    let used = c.used
+    let out = move c.out
+    out.weld((m.bounds().size().length() * 1e-8).max(1e-12).min(1e-7))
+    out.ensure_outward()
+    out.find_planes((out.bounds().size().length() * 1e-5).max(1e-7))
+    Chamfered { mesh: move out, used, is_plain: false }
+}
+
+/// A single chosen edge ends at `p`, after spoke `s` of the fan. Split the vertex along the edges
+/// on both sides of it, so that the strip ends within the faces across.
+fn Chamfer.end_strip(mut c: Chamfer, m: Mesh, normals: [V3], p: V3, fan: [Spoke2], s: u64, is_touched: [bool]) {
+    let d = fan.len()
+    let left = fan[s]
+    let right = fan[(s + 1) % d]
+    let to_left = m.at(left.prev).sub(p)
+    let to_right = m.at(right.next).sub(p)
+    let on = m.at(left.next).sub(p).unit_or_zero()
+    let ul = to_left.unit_or_zero()
+    let ur = to_right.unit_or_zero()
+    let ll = to_left.length()
+    let lr = to_right.length()
+    let sl = ul.cross(on).length()
+    let sr = ur.cross(on).length()
+    if ll <= 1e-12 || lr <= 1e-12 || sl <= 1e-3 || sr <= 1e-3 || (d >= 4 && ul.cross(ur).length() <= 1e-3) {
+        // The strip has to taper here.
+        c.stay(p, fan)
+        return
+    }
+    let tl = (c.width / sl.max(0.35)).min((if is_touched[left.prev.to_u64()] { 0.45 } else { 0.85 }) * ll)
+    let tr = (c.width / sr.max(0.35)).min((if is_touched[right.next.to_u64()] { 0.45 } else { 0.85 }) * lr)
+    for w in [tl * sl, tr * sr] {
+        if w < c.width - 1e-9 { c.used = c.used.min(w) }
+    }
+    let vl = c.add(p, ul.mul(tl), normals[left.face.to_u64()])
+    let vr = c.add(p, ur.mul(tr), normals[right.face.to_u64()])
+    c.slots[left.slot.to_u64()] = [vl, NO_SURFACE]
+    c.slots[right.slot.to_u64()] = [vr, NO_SURFACE]
+    if d == 3 {
+        let _ = c.straight.insert(edge_pair(vr, vl))
+        c.slots[fan[(s + 2) % 3].slot.to_u64()] = [vr, vl]
+        return
+    }
+    let vm = c.add(p, ZERO, ZERO)
+    let _ = c.straight.insert(edge_pair(vr, vm))
+    let _ = c.straight.insert(edge_pair(vm, vl))
+    let last = (s + d - 1) % d
+    c.slots[fan[(s + 2) % d].slot.to_u64()] = [vr, vm]
+    c.slots[fan[last].slot.to_u64()] = [vm, vl]
+    let k = (s + 3) % d
+    while k != last {
+        c.slots[fan[k].slot.to_u64()] = [vm, NO_SURFACE]
+        k = (k + 1) % d
+    }
+    c.caps.push(([vl, vm, vr], m.faces[left.face.to_u64()].mat))
+}
+
+/// Give every sector between two chosen edges its own copy of the vertex at `p`.
+fn Chamfer.part_sectors(mut c: Chamfer, m: Mesh, normals: [V3], p: V3, fan: [Spoke2], cuts: [u64], is_touched: [bool]) {
+    let d = fan.len()
+    let cap = Vec.new<u32>()
+    for s in 0..cuts.len() {
+        let sector = Vec.new<Spoke2>()
+        let k = (cuts[s] + 1) % d
+        let end = cuts[(s + 1) % cuts.len()]
+        sector.push(fan[k])
+        while k != end {
+            k = (k + 1) % d
+            sector.push(fan[k])
+        }
+        let head = sector[0]
+        let tail = sector[sector.len() - 1]
+        let to_in = m.at(head.prev).sub(p)
+        let to_out = m.at(tail.next).sub(p)
+        let li = to_in.length().max(1e-12)
+        let lo = to_out.length().max(1e-12)
+        let ui = to_in.div(li)
+        let uo = to_out.div(lo)
+        let n0 = normals[head.face.to_u64()]
+        let n1 = normals[tail.face.to_u64()]
+        let sum = ZERO
+        for x in sector { sum = sum.add(normals[x.face.to_u64()]) }
+        let normal = if sum.len_sq() > 1e-12 { sum.normalized() } else { n0 }
+        let is_flat = !sector.any({ x => !(normals[x.face.to_u64()].dot(n0) > 0.995) })
+        let way = if is_flat { way_in_plane(ui, uo, normal) } else { way_on_crease(ui, uo, n0, n1) }
+        // Never cross the edges that bound or divide the sector.
+        let w = c.width
+        let pi = way.dot(ui)
+        if pi > 1e-6 { w = w.min(0.45 * li / pi) }
+        let po = way.dot(uo)
+        if po > 1e-6 { w = w.min(0.45 * lo / po) }
+        for i in 0..sector.len() - 1 {
+            let e = m.at(sector[i].next).sub(p)
+            let l = e.length()
+            if l <= 1e-12 { continue }
+            let pk = way.dot(e.div(l))
+            if pk > 1e-6 { w = w.min((if is_touched[sector[i].next.to_u64()] { 0.45 } else { 0.85 }) * l / pk) }
+        }
+        if w < c.width - 1e-9 { c.used = c.used.min(w) }
+        let v = c.add(p, way.mul(w), normal)
+        cap.push(v)
+        for x in sector { c.slots[x.slot.to_u64()] = [v, NO_SURFACE] }
+    }
+    if cap.len() >= 3 {
+        cap.reverse()
+        c.caps.push((move cap, m.faces[fan[0].face.to_u64()].mat))
+    }
+}
+
+/// Where the corner between two edges in one plane goes when both move inward by 1.
+fn way_in_plane(ui: V3, uo: V3, normal: V3) -> V3 {
+    let a = ui.cross(normal).normalized()
+    let b = normal.cross(uo).normalized()
+    let k = 1.0 + a.dot(b)
+    let sum = a.add(b)
+    if k > 0.15 {
+        let way = sum.div(k)
+        let l = way.length()
+        return if l > 2.5 { way.mul(2.5 / l) } else { way }
+    }
+    if sum.len_sq() > 1e-12 { sum.normalized() } else { ui.add(uo).normalized() }
+}
+
+/// The same for a sector of several planes: slide along the line where the outer two meet.
+fn way_on_crease(ui: V3, uo: V3, n0: V3, n1: V3) -> V3 {
+    let sum = ui.cross(n0).normalized().add(n1.cross(uo).normalized())
+    let crease = n0.cross(n1)
+    if !(crease.len_sq() > 1e-10) { return if sum.len_sq() > 1e-12 { sum.normalized() } else { ZERO } }
+    crease = crease.normalized()
+    if crease.dot(sum) < 0.0 { crease = crease.neg() }
+    let sin = 0.5 * (crease.cross(ui).length() + crease.cross(uo).length())
+    crease.mul((1.0 / sin.max(0.4)).min(2.5))
+}
+
+/// Shorten all moves until no triangle of an old face turns over or nearly disappears.
+fn Chamfer.avoid_flips(mut c: Chamfer, m: Mesh, normals: [V3]) {
+    let scale: f64 = 1.0
+    for f in 0..m.faces.len() {
+        let n = normals[f]
+        if n.len_sq() < 1e-12 { continue }
+        let base = m.start(f)
+        for t in m.corner_tris(f) {
+            let a = base + t.a.to_u64()
+            let b = base + t.b.to_u64()
+            let d = base + t.c.to_u64()
+            if c.slots[a][0] == NO_SURFACE || c.slots[b][0] == NO_SURFACE || c.slots[d][0] == NO_SURFACE { continue }
+            let p = m.at(m.loops[a])
+            let old = m.at(m.loops[b]).sub(p).cross(m.at(m.loops[d]).sub(p)).dot(n)
+            if old <= 1e-12 { continue }
+            let least = 0.05 * old
+            for x in c.slots[a] {
+                for y in c.slots[b] {
+                    for z in c.slots[d] {
+                        if x == NO_SURFACE || y == NO_SURFACE || z == NO_SURFACE { continue }
+                        let i = x.to_u64()
+                        let j = y.to_u64()
+                        let k = z.to_u64()
+                        if c.by[i].len_sq() < 1e-24 && c.by[j].len_sq() < 1e-24 && c.by[k].len_sq() < 1e-24 { continue }
+                        if !(c.area_at(i, j, k, scale, n) < least) { continue }
+                        let lo: f64 = 0.0
+                        let hi = scale
+                        for _ in 0..16 {
+                            let mid = 0.5 * (lo + hi)
+                            if c.area_at(i, j, k, mid, n) >= least { lo = mid } else { hi = mid }
+                        }
+                        scale = lo
+                    }
+                }
+            }
+        }
+    }
+    if scale < 1.0 - 1e-6 {
+        c.used = c.used.min(c.width * scale)
+        for v in 0..c.from.len() { c.out.verts[v] = c.from[v].add(c.by[v].mul(scale)) }
+    }
+}
+
+/// Twice the area of a triangle, seen along `n`, with a part of the moves done.
+fn Chamfer.area_at(c: Chamfer, i: u64, j: u64, k: u64, part: f64, n: V3) -> f64 {
+    let a = c.from[i].add(c.by[i].mul(part))
+    let b = c.from[j].add(c.by[j].mul(part))
+    let d = c.from[k].add(c.by[k].mul(part))
+    b.sub(a).cross(d.sub(a)).dot(n)
+}
+
+/// The control point and the weight of the conic between two points that leaves both at a right
+/// angle to their normals.
+fn conic_between(p: V3, np: V3, q: V3, nq: V3, is_straight: bool) -> (V3, f64) {
+    let mid = p.add(q).mul(0.5)
+    if is_straight || np.len_sq() < 0.5 || nq.len_sq() < 0.5 { return (mid, 1.0) }
+    let c = np.dot(nq).max(-1.0).min(1.0)
+    let k = 1.0 - c * c
+    if k <= 1e-4 { return (mid, 1.0) }
+    let d = p.sub(q)
+    let r0 = 0.5 * d.dot(np)
+    let r1 = -0.5 * d.dot(nq)
+    let off = np.mul((r0 - c * r1) / k).add(nq.mul((r1 - c * r0) / k))
+    let most = (d.length() * 1.5).max(1e-12)
+    let l = off.length()
+    if l > most { off = off.mul(most / l) }
+    (mid.add(off), (0.5 * (1.0 + c)).max(0.04).min(1.0).sqrt())
+}
+
+/// The points from `a` to `b` across a rounded edge. Neighbours share them.
+fn Chamfer.rail(mut c: Chamfer, a: u32, b: u32) -> Rail {
+    if a == b || c.segs <= 1 { return Rail { chain: [a, b], ctrl: c.out.at(a).add(c.out.at(b)).mul(0.5), weight: 1.0 } }
+    let key = edge_pair(a, b)
+    if !c.rails.contains(key) {
+        let p = c.out.at(key.0)
+        let q = c.out.at(key.1)
+        let np = c.normal[key.0.to_u64()]
+        let nq = c.normal[key.1.to_u64()]
+        let is_straight = c.straight.contains(key)
+        let (ctrl, w) = conic_between(p, np, q, nq, is_straight)
+        let sum = np.add(nq)
+        let mid = if sum.len_sq() > 1e-12 { sum.normalized() } else { ZERO }
+        let chain: Vec<u32> = [key.0]
+        for s in 1..c.segs {
+            let t = s.to_f64() / c.segs.to_f64()
+            let u = 1.0 - t
+            let b0 = u * u
+            let b1 = 2.0 * w * u * t
+            let b2 = t * t
+            let on_arc = p.mul(b0).add(ctrl.mul(b1)).add(q.mul(b2)).mul(1.0 / (b0 + b1 + b2).max(1e-12))
+            chain.push(c.out.add_vert(if is_straight { p.lerp(q, t) } else { on_arc }))
+            c.normal.push(mid)
+        }
+        chain.push(key.1)
+        c.rails.insert(key, Rail { chain: move chain, ctrl, weight: w })
+    }
+    let .Some(known) = c.rails.get_view(key) else { return Rail { chain: [], ctrl: ZERO, weight: 1.0 } }
+    let r = Rail { chain: known.chain.clone(), ctrl: known.ctrl, weight: known.weight }
+    if a != key.0 { r.chain.reverse() }
+    r
+}
+
+/// Add `v` to the face that is being built, unless it repeats the vertex before.
+fn Mesh.push_corner(mut m: Mesh, from: u64, v: u32) {
+    if m.loops.len() == from || m.loops[m.loops.len() - 1] != v { m.loops.push(v) }
+}
+
+/// Drop a last corner that repeats the first one of the face. Without three corners the whole face
+/// goes, and the answer is false.
+fn Mesh.close_corners(mut m: Mesh, from: u64) -> bool {
+    if m.loops.len() > from + 1 && m.loops[from] == m.loops[m.loops.len() - 1] { m.loops.truncate(m.loops.len() - 1) }
+    if m.loops.len() >= from + 3 { return true }
+    m.loops.truncate(from)
+    false
+}
+
+fn Chamfer.add_old_faces(mut c: Chamfer, m: Mesh) {
+    for f in 0..m.faces.len() {
+        let from = c.out.loops.len()
+        for i in m.start(f)..m.faces[f].end.to_u64() {
+            let s = c.slots[i]
+            if s[0] == NO_SURFACE { continue }
+            if s[1] == NO_SURFACE {
+                c.out.push_corner(from, s[0])
+            } else {
+                for v in c.rail(s[0], s[1]).chain { c.out.push_corner(from, v) }
+            }
+        }
+        if c.out.close_corners(from) { c.out.faces.push(Face { end: c.out.loops.len().to_u32(), ..m.faces[f] }) }
+    }
+}
+
+/// The new vertex of a face at old vertex `v`: the first of two, or the last.
+fn Chamfer.vertex_of(c: Chamfer, m: Mesh, f: u32, v: u32, last: bool) -> u32 {
+    let ring = m.corners(f.to_u64())
+    let i = place_of(ring, v)
+    if i == ring.len() { return NO_SURFACE }
+    let s = c.slots[m.start(f.to_u64()) + i]
+    if last && s[1] != NO_SURFACE { s[1] } else { s[0] }
+}
+
+/// Add the strip that replaces a chosen edge, given the spokes of its lower vertex. Answers how
+/// many faces that took.
+fn Chamfer.add_strip(mut c: Chamfer, m: Mesh, e: (u32, u32), spokes: [Spoke2]) -> u64 {
+    let sides = Vec.new<(u32, bool)>()
+    for s in spokes {
+        if s.next == e.1 { sides.push((s.face, true)) }
+        if s.prev == e.1 { sides.push((s.face, false)) }
+    }
+    if sides.len() != 2 { return 0 }
+    let f = sides[0].0
+    let g = sides[1].0
+    let a = if sides[0].1 { e.0 } else { e.1 }
+    let b = if sides[0].1 { e.1 } else { e.0 }
+    let a0 = c.vertex_of(m, f, a, true)
+    let b0 = c.vertex_of(m, f, b, false)
+    let b1 = c.vertex_of(m, g, b, true)
+    let a1 = c.vertex_of(m, g, a, false)
+    if a0 == NO_SURFACE || b0 == NO_SURFACE || b1 == NO_SURFACE || a1 == NO_SURFACE { return 0 }
+    let ra = c.rail(a0, a1).chain
+    let rb = c.rail(b0, b1).chain
+    let set = c.out.tag_set(["bevel"])
+    let count: u64 = 0
+    for s in 0..std.num.min(ra.len(), rb.len()) - 1 {
+        let from = c.out.loops.len()
+        for v in [ra[s], ra[s + 1], rb[s + 1], rb[s]] { c.out.push_corner(from, v) }
+        if !c.out.close_corners(from) { continue }
+        c.out.end_face(set, c.op, NO_SURFACE)
+        c.out.faces[c.out.faces.len() - 1].mat = m.faces[f.to_u64()].mat
+        count += 1
+    }
+    count
+}
+
+/// Close the holes at vertices where three or more strips meet, or where one ends.
+fn Chamfer.add_caps(mut c: Chamfer) {
+    let caps = std.mem.take(mut c.caps)
+    let set = c.out.tag_set(["bevel_corner"])
+    for cap in caps {
+        let ring = cap.0.view_of()
+        let n = ring.len()
+        if n < 3 { continue }
+        if c.segs == 1 {
+            for v in ring { c.out.loops.push(v) }
+            c.end_cap(set, cap.1)
+            continue
+        }
+        if n == 3 {
+            c.add_patch(ring[0], ring[1], ring[2], set, cap.1)
+            continue
+        }
+        let sum = ZERO
+        let normal = ZERO
+        let den: f64 = 0.0
+        for i in 0..n {
+            let r = c.rail(ring[i], ring[(i + 1) % n])
+            sum = sum.add(c.out.at(ring[i]).add(r.ctrl.mul(2.0 * r.weight)))
+            den += 1.0 + 2.0 * r.weight
+            normal = normal.add(c.normal[ring[i].to_u64()])
+        }
+        let mid = c.out.add_vert(sum.mul(1.0 / den.max(1e-12)))
+        c.normal.push(if normal.len_sq() > 1e-12 { normal.normalized() } else { ZERO })
+        for i in 0..n { c.add_patch(mid, ring[i], ring[(i + 1) % n], set, cap.1) }
+    }
+}
+
+fn Chamfer.end_cap(mut c: Chamfer, set: u32, mat: u16) {
+    c.out.end_face(set, c.op, NO_SURFACE)
+    c.out.faces[c.out.faces.len() - 1].mat = mat
+}
+
+/// Fill the triangle between three points with a rounded patch that shares the rails at its sides.
+fn Chamfer.add_patch(mut c: Chamfer, a: u32, b: u32, d: u32, set: u32, mat: u16) {
+    let n = c.segs
+    let ab = c.rail(a, b)
+    let bd = c.rail(b, d)
+    let da = c.rail(d, a)
+    if ab.chain.len() != n + 1 || bd.chain.len() != n + 1 || da.chain.len() != n + 1 {
+        if a != b && b != d && a != d {
+            for v in [a, b, d] { c.out.loops.push(v) }
+            c.end_cap(set, mat)
+        }
+        return
+    }
+    // Vertex (i, j) is at row i and column j.
+    let grid = Vec.filled((n + 1) * (n + 1), NO_SURFACE)
+    let w = n + 1
+    for t in 0..=n {
+        grid[(n - t) * w + t] = ab.chain[t]
+        grid[n - t] = bd.chain[t]
+        grid[t * w] = da.chain[t]
+    }
+    let pa = c.out.at(a)
+    let pb = c.out.at(b)
+    let pd = c.out.at(d)
+    let sum = c.normal[a.to_u64()].add(c.normal[b.to_u64()]).add(c.normal[d.to_u64()])
+    let normal = if sum.len_sq() > 1e-12 { sum.normalized() } else { ZERO }
+    let step = 1.0 / n.to_f64()
+    for i in 1..n {
+        for j in 1..n - i {
+            let u = i.to_f64() * step
+            let v = j.to_f64() * step
+            let x = (n - i - j).to_f64() * step
+            let k01 = 2.0 * ab.weight * u * v
+            let k12 = 2.0 * bd.weight * v * x
+            let k20 = 2.0 * da.weight * x * u
+            let all = (u * u + v * v + x * x + k01 + k12 + k20).max(1e-12)
+            let p = pa.mul(u * u).add(pb.mul(v * v)).add(pd.mul(x * x)).add(ab.ctrl.mul(k01)).add(bd.ctrl.mul(k12)).add(da.ctrl.mul(k20))
+            grid[i * w + j] = c.out.add_vert(p.mul(1.0 / all))
+            c.normal.push(normal)
+        }
+    }
+    for i in 0..n {
+        for j in 0..n - i {
+            let p = grid[(i + 1) * w + j]
+            let q = grid[i * w + j + 1]
+            let r = grid[i * w + j]
+            if p != q && q != r && r != p {
+                for v in [p, q, r] { c.out.loops.push(v) }
+                c.end_cap(set, mat)
+            }
+            if i + j + 1 >= n { continue }
+            let s = grid[(i + 1) * w + j + 1]
+            if p != s && s != q && q != p {
+                for v in [p, s, q] { c.out.loops.push(v) }
+                c.end_cap(set, mat)
+            }
+        }
+    }
+}

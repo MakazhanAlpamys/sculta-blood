@@ -134,12 +134,8 @@ pub fn Mesh.subdivided(m: Mesh, levels: u64, crease: Option<Crease>, op: u32) ->
     if levels == 0 { return m.clone() }
     let out = m.subdivide_once(crease, op)
     for _ in 1..levels { out = out.subdivide_once(crease, op) }
-    out.materials = m.materials.clone()
+    out.dress_like(m)
     out.surfaces = m.surfaces.clone()
-    out.smooth_angle = m.smooth_angle
-    out.weighted_normals = m.weighted_normals
-    out.smooth_spans = m.smooth_spans.clone()
-    out.pivot = m.pivot
     out
 }
 

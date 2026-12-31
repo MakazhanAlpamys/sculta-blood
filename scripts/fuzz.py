@@ -97,12 +97,27 @@ def hollow(r):
         f"solidify({r.choice([step, -step])}, offset={r.choice([-1, 0, 1, 0.5])}, open_top={r.choice(['true', 'false'])})"])
     return text + "\n"
 
+EDGES = ["all", "vertical", "horizontal", "top_rim", "bottom_rim", "outer_rim", "sharp", "sharp:60", "seam", "between(top, sides)",
+         "between:bottom,sides", "on(top)", "on:tag:bool:tool", "boundary"]
+
+def bevel(r):
+    """Bevels of prisms, of boolean results and of other solids."""
+    text = hollow(r).split("\n  | shell")[0].split("\n  | solidify")[0]
+    size = max(0.01, 0.3 * r.choice([1, 1, 0.3, 0.1]))
+    if "40" in text: size *= 40
+    if "0.05" in text: size *= 0.05
+    for _ in range(r.choice([1, 1, 2])):
+        text += f'\n  | bevel("{r.choice(EDGES)}", {abs(num(r, 0.05 * size, size)) or size}'
+        if r.random() < 0.7: text += f", segs={r.choice([1, 2, 3, 4, 6, 8, 12])}"
+        text += ")"
+    return text + "\n"
+
 def check(script):
     """The exit code of the reference, and what our result has different."""
     want = run(ORACLE, script, TEXT)
     return want["exit"], diff(want, run(OURS, script, TEXT))
 
-KINDS = {"booleans": booleans, "reshape": reshape, "hollow": hollow}
+KINDS = {"booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel}
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]

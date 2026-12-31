@@ -1,0 +1,542 @@
+namespace sculta
+
+/// Points of a rounded edge from (1, 0) to (0, 1), evenly spaced along `x^r + y^r = 1`. `shape`
+/// between 0 and 1 says how full it is: 0.25 is a straight line and 0.5 a circle.
+fn edge_profile(segs: u64, shape: f64) -> Vec<P2> needs { Libm } {
+    let out: Vec<P2> = [P2 { x: 1.0, y: 0.0 }]
+    let half = segs / 2
+    if (shape - 0.5).abs() <= 1e-12 {
+        for i in 1..=half {
+            let a = 2.0 * i.to_f64() / segs.to_f64() * PI / 4.0
+            out.push(P2 { x: Libm.cos(a), y: Libm.sin(a) })
+        }
+    } else {
+        let steps: u64 = 256
+        let lengths: Vec<f64> = [0.0]
+        let last = superellipse(0.0, shape)
+        for i in 1..=steps {
+            let next = superellipse(i.to_f64() / steps.to_f64(), shape)
+            lengths.push(lengths[i - 1] + Libm.hypot(next.x - last.x, next.y - last.y))
+            last = next
+        }
+        for i in 1..=half {
+            let goal = 2.0 * i.to_f64() / segs.to_f64() * lengths[steps]
+            let k: u64 = 1
+            while k < steps && lengths[k] < goal { k += 1 }
+            let within = (goal - lengths[k - 1]) / (lengths[k] - lengths[k - 1])
+            out.push(superellipse((k.to_f64() - 1.0 + within) / steps.to_f64(), shape))
+        }
+    }
+    if segs % 2 == 0 { out[half] = P2 { x: shape.sqrt(), y: shape.sqrt() } }
+    // The second half mirrors the first.
+    let i = (segs + 1) / 2
+    while i > 0 {
+        i -= 1
+        out.push(P2 { x: out[i].y, y: out[i].x })
+    }
+    out
+}
+
+const LN_2: f64 = 0.6931471805599453
+
+/// A point of the superellipse between (1, 0) for `t` = 0 and the diagonal for 1.
+fn superellipse(t: f64, shape: f64) -> P2 needs { Libm } {
+    let r = -2.0 * LN_2 / Libm.log(shape)
+    let diagonal = shape.sqrt()
+    // Follow the coordinate that changes evenly here.
+    if r >= 1.0 {
+        let y = t * diagonal
+        return P2 { x: Libm.pow(1.0 - Libm.pow(y, r), 1.0 / r), y }
+    }
+    let x = 1.0 - t * (1.0 - diagonal)
+    P2 { x, y: Libm.pow(-Libm.expm1(r * Libm.log(x)), 1.0 / r) }
+}
+
+/// An upright prism with rounded vertical edges, and the width used if that had to be less than
+/// `width`. `None` for a mesh that is no such prism or has no sharp vertical edge.
+fn Mesh.round_uprights(m: Mesh, width: f64, segs: u64, shape: f64, op: u32) -> Option<(Mesh, f64)> needs { Libm } {
+    let .Some(print) = m.footprint() else { return .None }
+    let is_circular = (shape - 0.5).abs() <= 1e-12
+    let profile = if !is_circular && segs > 1 { edge_profile(segs, shape) } else { [] }
+    let p = print.outer.view_of()
+    let n = p.len()
+    let ring = Vec.new<P2>()
+    let walls = Vec.new<(Surface, bool)>()
+    let used = INF
+    let is_rounded = false
+    for i in 0..n {
+        let c = p[i]
+        let ax = p[(i + n - 1) % n].x - c.x
+        let ay = p[(i + n - 1) % n].y - c.y
+        let bx = p[(i + 1) % n].x - c.x
+        let by = p[(i + 1) % n].y - c.y
+        let la = Libm.hypot(ax, ay)
+        let lb = Libm.hypot(bx, by)
+        if la < 1e-6 || lb < 1e-6 { return .None }
+        let ux = ax / la
+        let uy = ay / la
+        let vx = bx / lb
+        let vy = by / lb
+        if -(ux * vx + uy * vy) > Libm.cos(to_radians(20.0)) {
+            ring.push(c)
+            continue
+        }
+        is_rounded = true
+        // Two rounded corners may share a side, so each takes up to half of it.
+        let d = width.min(la * 0.5).min(lb * 0.5)
+        if d < width - 1e-9 { used = used.min(d) }
+        let from = P2 { x: c.x + ux * d, y: c.y + uy * d }
+        let to = P2 { x: c.x + vx * d, y: c.y + vy * d }
+        let bl = Libm.hypot(ux + vx, uy + vy)
+        if segs == 1 || (is_circular && bl < 1e-6) {
+            ring.push(from)
+            ring.push(to)
+            continue
+        }
+        if !is_circular {
+            let ox = c.x + (ux + vx) * d
+            let oy = c.y + (uy + vy) * d
+            for q in profile { ring.push(P2 { x: ox - vx * (d * q.x) - ux * (d * q.y), y: oy - vy * (d * q.x) - uy * (d * q.y) }) }
+            continue
+        }
+        let half = Libm.acos((ux * vx + uy * vy).max(-0.999).min(0.999)) * 0.5
+        let r = d * Libm.tan(half)
+        let far = d / Libm.cos(half)
+        let o = P2 { x: c.x + (ux + vx) / bl * far, y: c.y + (uy + vy) / bl * far }
+        if segs >= 3 && r > 1e-7 { walls.push((Surface.cylinder(v3(o.x, o.y, 0.5 * (print.z0 + print.z1)), Z_AXIS, r), vx * uy - vy * ux >= 0.0)) }
+        let a0 = Libm.atan2(from.y - o.y, from.x - o.x)
+        let turn = Libm.atan2(to.y - o.y, to.x - o.x) - a0
+        while turn > PI { turn -= 2.0 * PI }
+        while turn < -PI { turn += 2.0 * PI }
+        let a1 = a0 + turn
+        for s in 0..=segs {
+            let a = a0 + (a1 - a0) * (s.to_f64() / segs.to_f64())
+            ring.push(P2 { x: o.x + r * Libm.cos(a), y: o.y + r * Libm.sin(a) })
+        }
+    }
+    if !is_rounded { return .None }
+    ring = without_straight(ring, 1e-8)
+    if ring.len() < 3 || has_crossed_sides(ring) || print.holes.any({ h => !contains_outline(ring, h) }) { return .None }
+    let out = Mesh.new()
+    if print.holes.is_empty() {
+        out = make_extrusion(ring, print.z0, print.z1, op) catch { BadShape { .. } => return .None }
+    } else {
+        out = make_extrusion_with_holes(ring, print.holes, print.z0, print.z1, op) catch { BadShape { .. } => return .None }
+    }
+    for w in m.upright_cylinders() { walls.push(w) }
+    out.match_surfaces(walls)
+    for f in 0..out.faces.len() { out.faces[f].tags = out.plus_tag(out.faces[f].tags, "bevel") }
+    out.dress_like(m)
+    if m.materials.len() > 1 { out.take_materials(m) }
+    .Some((out, used))
+}
+
+/// Give every face the material of the closest face of `from` that looks the same way.
+fn Mesh.take_materials(mut m: Mesh, from: Mesh) {
+    let known = Vec.with_capacity<(V3, V3)>(from.faces.len())
+    for f in 0..from.faces.len() { known.push((from.centroid(f), from.normal(f))) }
+    for f in 0..m.faces.len() {
+        let c = m.centroid(f)
+        let n = m.normal(f)
+        let best = INF
+        for i in 0..known.len() {
+            let facing = n.dot(known[i].1)
+            if facing < 0.5 { continue }
+            let d = known[i].0.sub(c).len_sq() * (2.0 - facing)
+            if d < best {
+                best = d
+                m.faces[f].mat = from.faces[i].mat
+            }
+        }
+    }
+}
+
+/// An outline at one height of a prism.
+struct Level {
+    pts: Vec<P2>
+    z: f64
+    /// The faces below it, down to the level before, belong to a bevel.
+    is_bevel: bool
+}
+
+fn is_same_outline(p: [P2], q: [P2], tol: f64) -> bool needs { Libm } {
+    for i in 0..p.len() {
+        if !(Libm.hypot(p[i].x - q[i].x, p[i].y - q[i].y) < tol) { return false }
+    }
+    true
+}
+
+/// The levels of a prism from the bottom up, with those of bevels that it already has. `None` for
+/// a mesh that is not built from rings of quads.
+fn Mesh.levels(m: Mesh, bottom: u64, top: u64, tol: f64) -> Option<Vec<Level>> {
+    let base = m.corners(bottom)
+    let lid = m.corners(top)
+    let n = base.len()
+    if n < 3 || lid.len() != n { return .None }
+    let ring = Vec.with_capacity<u32>(n)
+    for i in 0..n { ring.push(base[n - 1 - i]) }
+    let seen = Vec.filled(m.faces.len(), false)
+    seen[bottom] = true
+    seen[top] = true
+    let table = m.edge_table()
+    let face_of = m.corner_faces()
+    let out = Vec.new<Level>()
+    for _ in 0..65 {
+        let z = m.at(ring[0]).z
+        let pts = Vec.with_capacity<P2>(n)
+        for v in ring {
+            let p = m.at(v)
+            if (p.z - z).abs() > tol { return .None }
+            pts.push(P2 { x: p.x, y: p.y })
+        }
+        out.push(Level { pts: move pts, z, is_bevel: false })
+        if !ring.any({ v => place_of(lid, v) == lid.len() }) { return if out.len() < 2 { .None } else { .Some(out) } }
+        let next = Vec.filled(n, NO_SURFACE)
+        let passed = Vec.new<u32>()
+        for j in 0..n {
+            let u = ring[j]
+            let k = (j + 1) % n
+            let v = ring[k]
+            let quad = NO_SURFACE
+            for i in table.range(u, v) {
+                let f = face_of[table.corner(i)]
+                passed.push(f)
+                if quad == NO_SURFACE && !seen[f.to_u64()] { quad = f }
+            }
+            if quad == NO_SURFACE { return .None }
+            let q = m.corners(quad.to_u64())
+            if q.len() != 4 { return .None }
+            let at = place_of(q, u)
+            let to = place_of(q, v)
+            let up = [NO_SURFACE, NO_SURFACE]
+            if (at + 1) % 4 == to { up = [q[(at + 3) % 4], q[(to + 1) % 4]] } else if (to + 1) % 4 == at { up = [q[(at + 1) % 4], q[(to + 3) % 4]] } else { return .None }
+            if (next[j] != NO_SURFACE && next[j] != up[0]) || (next[k] != NO_SURFACE && next[k] != up[1]) { return .None }
+            next[j] = up[0]
+            next[k] = up[1]
+        }
+        for f in passed { seen[f.to_u64()] = true }
+        ring = move next
+    }
+    .None
+}
+
+fn place_of(c: [u32], v: u32) -> u64 {
+    for i in 0..c.len() {
+        if c[i] == v { return i }
+    }
+    c.len()
+}
+
+/// The places in `items` of the half-edges between two vertices.
+fn EdgeTable.range(t: EdgeTable, u: u32, v: u32) -> Vec<u64> {
+    let lo = std.num.min(u, v).to_u64()
+    let hi = std.num.max(u, v).to_u64()
+    let out = Vec.new<u64>()
+    for i in if lo == 0 { 0 } else { t.ends[lo - 1].to_u64() }..t.ends[lo].to_u64() {
+        if t.items[i] >> 32 == hi { out.push(i) }
+    }
+    out
+}
+
+/// How far each corner of a counter-clockwise outline moves when its sides move in by 1.
+fn inward_moves(p: [P2]) -> Vec<P2> needs { Libm } {
+    let n = p.len()
+    let cx = 0.0f64
+    let cy = 0.0f64
+    for q in p {
+        cx += q.x
+        cy += q.y
+    }
+    cx /= n.to_f64()
+    cy /= n.to_f64()
+    let out = Vec.with_capacity<P2>(n)
+    for i in 0..n {
+        let a = p[(i + n - 1) % n]
+        let b = p[i]
+        let c = p[(i + 1) % n]
+        let la = Libm.hypot(b.x - a.x, b.y - a.y).max(1e-9)
+        let lb = Libm.hypot(c.x - b.x, c.y - b.y).max(1e-9)
+        let ux = -(b.y - a.y) / la
+        let uy = (b.x - a.x) / la
+        let vx = -(c.y - b.y) / lb
+        let vy = (c.x - b.x) / lb
+        let k = 1.0 + ux * vx + uy * vy
+        if k > 0.1 {
+            out.push(P2 { x: (ux + vx) / k, y: (uy + vy) / k })
+        } else {
+            let l = Libm.hypot(cx - b.x, cy - b.y).max(1e-9)
+            out.push(P2 { x: (cx - b.x) / l, y: (cy - b.y) / l })
+        }
+    }
+    out
+}
+
+fn shrunk(p: [P2], by: f64) -> Vec<P2> needs { Libm } {
+    if by <= 1e-9 { return p.to_vec() }
+    let moves = inward_moves(p)
+    let out = Vec.with_capacity<P2>(p.len())
+    for i in 0..p.len() { out.push(P2 { x: p[i].x + moves[i].x * by, y: p[i].y + moves[i].y * by }) }
+    out
+}
+
+/// How far an outline can surely shrink before a side disappears or two sides meet.
+fn most_shrink(p: [P2]) -> f64 needs { Libm } {
+    let n = p.len()
+    if n < 3 { return 0.0 }
+    let moves = inward_moves(p)
+    let most = INF
+    for i in 0..n {
+        let j = (i + 1) % n
+        let ex = p[j].x - p[i].x
+        let ey = p[j].y - p[i].y
+        let l = Libm.hypot(ex, ey)
+        if l < 1e-12 { continue }
+        let tx = ex / l
+        let ty = ey / l
+        let rate = (moves[i].x * tx + moves[i].y * ty) - (moves[j].x * tx + moves[j].y * ty)
+        if rate > 1e-9 { most = most.min(0.9 * l / rate) }
+    }
+    if n <= 128 {
+        for i in 0..n {
+            for e in 0..n {
+                if e == i || e == (i + n - 1) % n { continue }
+                let a = p[e]
+                let b = p[(e + 1) % n]
+                let l = Libm.hypot(b.x - a.x, b.y - a.y)
+                // Only walls opposite the corner can meet it.
+                if l < 1e-12 || moves[i].x * (-(b.y - a.y) / l) + moves[i].y * ((b.x - a.x) / l) >= -0.1 { continue }
+                most = most.min(0.45 * gap_to_side(p[i], a, b))
+            }
+        }
+    } else {
+        let c = P2 { x: 0.0, y: 0.0 }
+        for q in p { c = P2 { x: c.x + q.x, y: c.y + q.y } }
+        c = P2 { x: c.x / n.to_f64(), y: c.y / n.to_f64() }
+        for e in 0..n { most = most.min(0.9 * gap_to_side(c, p[e], p[(e + 1) % n])) }
+    }
+    if most.is_finite() { most.max(0.0) } else { 0.0 }
+}
+
+/// Like `distance_to_segment`, but rounded as upstream does it for bevels.
+fn gap_to_side(p: P2, a: P2, b: P2) -> f64 needs { Libm } {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let l = dx * dx + dy * dy
+    if l < 1e-18 { return Libm.hypot(p.x - a.x, p.y - a.y) }
+    let t = (((p.x - a.x) * dx + (p.y - a.y) * dy) / l).max(0.0).min(1.0)
+    Libm.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t))
+}
+
+/// Add the levels of a bevel of width `w` at height `z`, on a prism with outline `p`.
+fn add_bevel(mut out: Vec<Level>, p: [P2], z: f64, w: f64, profile: [P2], is_top: bool) needs { Libm } {
+    let segs = profile.len() - 1
+    for s in 0..=segs {
+        let q = profile[s]
+        let t = s.to_f64() / segs.to_f64()
+        let u = if segs == 1 { t } else if is_top { 1.0 - q.x } else { 1.0 - q.y }
+        let v = if segs == 1 { 1.0 - t } else if is_top { 1.0 - q.y } else { 1.0 - q.x }
+        if is_top {
+            out.push(Level { pts: shrunk(p, w * u), z: z - w * v, is_bevel: s > 0 })
+        } else if segs == 1 {
+            out.push(Level { pts: shrunk(p, w * v), z: z + w * u, is_bevel: true })
+        } else {
+            out.push(Level { pts: shrunk(p, w * u), z: z + w * v, is_bevel: true })
+        }
+    }
+}
+
+/// Add the levels, without repeated ones, and the walls between them. Answers which were added.
+/// The bottom face comes before the walls when `starts_with_bottom`.
+fn Mesh.add_levels(mut m: Mesh, levels: [Level], tol: f64, op: u32, starts_with_bottom: bool) -> Vec<u64> needs { Libm } {
+    let n = levels[0].pts.len().to_u32()
+    let kept = Vec.new<u64>()
+    for i in 0..levels.len() {
+        if !kept.is_empty() {
+            let last = kept[kept.len() - 1]
+            if (levels[last].z - levels[i].z).abs() < 1e-7 && is_same_outline(levels[last].pts, levels[i].pts, tol) { continue }
+        }
+        kept.push(i)
+        for p in levels[i].pts { m.verts.push(v3(p.x, p.y, levels[i].z)) }
+    }
+    if starts_with_bottom { m.add_end(0, n, false, op) }
+    let side = m.tag_set(["side"])
+    let bevel = m.tag_set(["bevel"])
+    for i in 1..kept.len() {
+        let a = (i.to_u32() - 1) * n
+        for j in 0..n {
+            let k = (j + 1) % n
+            m.add_face([a + j, a + k, a + n + k, a + n + j], if levels[kept[i]].is_bevel { bevel } else { side }, op, NO_SURFACE)
+        }
+    }
+    kept
+}
+
+/// The flat face on `n` vertices from `first`.
+fn Mesh.add_end(mut m: Mesh, first: u32, n: u32, is_top: bool, op: u32) {
+    for i in 0..n { m.loops.push(first + if is_top { i } else { n - 1 - i }) }
+    m.end_face(m.tag_set([if is_top { "top" } else { "bottom" }]), op, NO_SURFACE)
+}
+
+/// A prism with a bevel around its top, its bottom or both.
+struct Rimmed {
+    mesh: Mesh
+    /// The width used, if that had to be less than asked for.
+    used: f64
+    /// Holes whose rims stayed sharp.
+    skipped: u64
+}
+
+fn Mesh.bevel_rims(m: Mesh, width: f64, segs: u64, shape: f64, top: bool, bottom: bool, op: u32) -> Option<Rimmed> needs { Libm } {
+    let b = m.bounds()
+    let h = b.max.z - b.min.z
+    if h < 1e-9 { return .None }
+    let tol = (1e-4 * h).max(1e-9)
+    let lids = Vec.new<u64>()
+    let floors = Vec.new<u64>()
+    for f in 0..m.faces.len() {
+        let n = m.normal(f)
+        if n.z > 0.99 && (m.centroid(f).z - b.max.z).abs() < tol { lids.push(f) }
+        if n.z < -0.99 && (m.centroid(f).z - b.min.z).abs() < tol { floors.push(f) }
+    }
+    if lids.len() != 1 || floors.len() != 1 { return m.bevel_rims_around_holes(width, segs, shape, top, bottom, op) }
+    let .Some(old) = m.levels(floors[0], lids[0], tol) else { return m.bevel_rims_around_holes(width, segs, shape, top, bottom, op) }
+    let size = b.size()
+    let near = (1e-5 * size.x.max(size.y)).max(1e-9)
+    let k = old.len()
+    let has_low_wall = is_same_outline(old[0].pts, old[1].pts, near)
+    let has_high_wall = is_same_outline(old[k - 2].pts, old[k - 1].pts, near)
+    let low = most_shrink(old[0].pts)
+    let high = most_shrink(old[k - 1].pts)
+    let wb = width.min((old[1].z - old[0].z) * 0.9).min(low)
+    let wt = width.min((old[k - 1].z - old[k - 2].z) * 0.9).min(high)
+    if k == 2 && top && bottom {
+        wb = width.min(h * 0.45).min(low).min(high)
+        wt = wb
+    }
+    let used = INF
+    if bottom && has_low_wall && wb < width - 1e-9 { used = used.min(wb) }
+    if top && has_high_wall && wt < width - 1e-9 { used = used.min(wt) }
+    let cuts_low = bottom && has_low_wall && wb > 1e-7
+    let cuts_high = top && has_high_wall && wt > 1e-7
+    let profile = edge_profile(segs, shape)
+    let levels = Vec.new<Level>()
+    if cuts_low { add_bevel(mut levels, old[0].pts, b.min.z, wb, profile, false) } else { levels.push(Level { pts: old[0].pts.clone(), z: old[0].z, is_bevel: false }) }
+    for i in 1..k - 1 { levels.push(Level { pts: old[i].pts.clone(), z: old[i].z, is_bevel: !is_same_outline(old[i - 1].pts, old[i].pts, near) }) }
+    if cuts_high { add_bevel(mut levels, old[k - 1].pts, b.max.z, wt, profile, true) } else { levels.push(Level { pts: old[k - 1].pts.clone(), z: old[k - 1].z, is_bevel: !has_high_wall }) }
+    let out = Mesh.new()
+    out.dress_like(m)
+    let count = out.add_levels(levels, near, op, true).len()
+    let n = old[0].pts.len().to_u32()
+    out.add_end((count.to_u32() - 1) * n, n, true, op)
+    out.ensure_outward()
+    let walls = m.upright_cylinders()
+    if segs == 1 {
+        let rings = Vec.new<(V3, f64, f64)>()
+        for w in walls.clone() {
+            let o = w.0.origin
+            if !w.1 { continue }
+            for end in [(cuts_high, b.max.z, wt, Z_AXIS.neg()), (cuts_low, b.min.z, wb, Z_AXIS)] {
+                if !end.0 || !(w.0.radius > end.2 + 1e-7) { continue }
+                rings.push((o, end.1, w.0.radius - end.2))
+                walls.push((Surface.cone(v3(o.x, o.y, end.1), end.3, w.0.radius - end.2, PI / 4.0), true))
+            }
+        }
+        // Moving the sides of a many-sided wall puts its corners slightly off the circle.
+        for r in rings {
+            for p in mut out.verts {
+                if !((p.z - r.1).abs() < 1e-6) { continue }
+                let dx = p.x - r.0.x
+                let dy = p.y - r.0.y
+                let l = Libm.hypot(dx, dy)
+                if l > 1e-9 && (l - r.2).abs() < 0.05 * r.2 { p = v3(r.0.x + dx * (r.2 / l), r.0.y + dy * (r.2 / l), p.z) }
+            }
+        }
+    }
+    out.match_surfaces(walls)
+    out.find_planes(1e-6)
+    .Some(Rimmed { mesh: move out, used, skipped: 0 })
+}
+
+/// Give a plane to every flat face without a surface.
+fn Mesh.find_planes(mut m: Mesh, tol: f64) {
+    for f in 0..m.faces.len() {
+        let c = m.corners(f)
+        let n = m.normal(f)
+        if m.faces[f].surf != NO_SURFACE || c.len() < 3 || n.len_sq() < 0.5 { continue }
+        let p = m.at(c[0])
+        if c.any({ v => !(m.at(v).sub(p).dot(n).abs() <= tol) }) { continue }
+        m.faces[f].surf = m.add_surface(Surface.plane(p, n))
+        m.faces[f].same_sense = true
+    }
+}
+
+/// The same for a prism with holes or with triangulated ends. The rims of holes stay sharp.
+fn Mesh.bevel_rims_around_holes(m: Mesh, width: f64, segs: u64, shape: f64, top: bool, bottom: bool, op: u32) -> Option<Rimmed> needs { Libm } {
+    let .Some(print) = m.footprint() else { return .None }
+    let h = print.z1 - print.z0
+    let most = most_shrink(print.outer)
+    for q in print.holes { most = most.min(gap_between(print.outer, q) * 0.85) }
+    let w = width.min(if top && bottom { h * 0.45 } else { h * 0.9 }).min(most)
+    if w <= 1e-7 { return .None }
+    let is_fit = for _ in 0..6 {
+        let inner = shrunk(print.outer, w)
+        if !has_crossed_sides(inner) && !print.holes.any({ q => !contains_outline(inner, q) }) { break true }
+        w *= 0.5
+        if w <= 1e-7 { break false }
+    } else {
+        false
+    }
+    if !is_fit { return .None }
+    let size = m.bounds().size()
+    let near = (1e-5 * size.x.max(size.y)).max(1e-9)
+    let profile = edge_profile(segs, shape)
+    let levels = Vec.new<Level>()
+    if bottom { add_bevel(mut levels, print.outer, print.z0, w, profile, false) } else { levels.push(Level { pts: print.outer.clone(), z: print.z0, is_bevel: false }) }
+    if top { add_bevel(mut levels, print.outer, print.z1, w, profile, true) } else { levels.push(Level { pts: print.outer.clone(), z: print.z1, is_bevel: false }) }
+    let out = Mesh.new()
+    out.dress_like(m)
+    let kept = out.add_levels(levels, near, op, false)
+    if kept.len() < 2 { return .None }
+    let n = print.outer.len().to_u32()
+    let last = (kept.len().to_u32() - 1) * n
+    let side = out.tag_set(["side"])
+    let low: Vec<u32> = [0]
+    let high: Vec<u32> = [last]
+    for q in print.holes {
+        let k = q.len().to_u32()
+        let a = out.verts.len().to_u32()
+        low.push(a)
+        high.push(a + k)
+        for z in [print.z0, print.z1] {
+            for p in q { out.verts.push(v3(p.x, p.y, z)) }
+        }
+        for j in 0..k { out.add_face([a + j, a + (j + 1) % k, a + k + (j + 1) % k, a + k + j], side, op, NO_SURFACE) }
+    }
+    if print.holes.is_empty() {
+        out.add_end(0, n, false, op)
+        out.add_end(last, n, true, op)
+    } else {
+        let floor = stitch(levels[0].pts, print.holes, low, 1).triangles()
+        let lid = stitch(levels[kept[kept.len() - 1]].pts, print.holes, high, 1).triangles()
+        if floor.is_empty() || lid.is_empty() { return .None }
+        let bottom_set = out.tag_set(["bottom"])
+        let top_set = out.tag_set(["top"])
+        for t in floor { out.add_face([t.a, t.c, t.b], bottom_set, op, NO_SURFACE) }
+        for t in lid { out.add_face([t.a, t.b, t.c], top_set, op, NO_SURFACE) }
+    }
+    out.ensure_outward()
+    let s = out.stats()
+    if !s.watertight || !s.consistent_winding || s.non_manifold_edges != 0 || s.non_manifold_verts != 0 || s.nan_verts != 0 || s.has_no_volume() { return .None }
+    .Some(Rimmed { mesh: move out, used: if w < width - 1e-9 { w } else { INF }, skipped: print.holes.len() })
+}
+
+fn gap_between(p: [P2], q: [P2]) -> f64 needs { Libm } {
+    let least = INF
+    for a in p {
+        for j in 0..q.len() { least = least.min(gap_to_side(a, q[j], q[(j + 1) % q.len()])) }
+    }
+    for a in q {
+        for j in 0..p.len() { least = least.min(gap_to_side(a, p[j], p[(j + 1) % p.len()])) }
+    }
+    least
+}

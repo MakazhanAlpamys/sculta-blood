@@ -1,0 +1,124 @@
+namespace sculta
+
+/// Which edges an operation applies to.
+pub enum EdgeSel {
+    All
+    Vertical
+    Horizontal
+    TopRim
+    BottomRim
+    OuterRim
+    /// At least this many degrees between the faces.
+    Sharp(f64)
+    /// Between faces of the last operation and older ones.
+    Seam
+    Boundary
+    Between(FaceSel, FaceSel)
+    OnFaces(FaceSel)
+}
+
+pub fn EdgeSel.parse(s: str) -> EdgeSel fails { Fault } {
+    let text = s.trim()
+    match std.text.ascii_lower_str(text) {
+        "all" | "*" => return .All
+        "vertical" | "vert" => return .Vertical
+        "horizontal" | "horiz" => return .Horizontal
+        "top_rim" | "top" | "top_edges" => return .TopRim
+        "bottom_rim" | "bottom" | "bot_rim" => return .BottomRim
+        "outer_rim" | "rim" | "rims" | "top_and_bottom" => return .OuterRim
+        "sharp" => return .Sharp(35.0)
+        "seam" | "cut_rim" | "boolean_seam" | "last_op" => return .Seam
+        "boundary" => return .Boundary
+        _ => {}
+    }
+    for head in ["sharp:", "dihedral>"] {
+        if text.starts_with(head) { return .Sharp(std.num.parse_f64(text[head.len()..]) catch { std.Malformed { .. } => fail fault("invalid float literal") }) }
+    }
+    for form in [("between:", "between:a,b"), ("between(", "between(a,b)")] {
+        let is_call = form.0.ends_with("(")
+        if !text.starts_with(form.0) || (is_call && !text.ends_with(")")) { continue }
+        let inner = text[form.0.len()..text.len() - if is_call { 1 } else { 0 }].clone()
+        let at = inner.find(",") catch { NotFound => fail fault("between selector requires two face selectors '${form.1}', got '$text'") }
+        return .Between(FaceSel.parse(inner[..at])?, FaceSel.parse(inner[at + 1..])?)
+    }
+    if text.starts_with("on:") { return .OnFaces(FaceSel.parse(text[3..])?) }
+    if text.starts_with("on(") && text.ends_with(")") { return .OnFaces(FaceSel.parse(text[3..text.len() - 1])?) }
+    fail fault("unknown edge selector '$text' (valid: all, vertical, horizontal, top_rim, bottom_rim, outer_rim, sharp, sharp:<deg>, seam, between:<a>,<b>, on:<face>, boundary)")
+}
+
+/// Whether the angle between two unit normals is at least `deg` degrees.
+fn is_bent(a: V3, b: V3, deg: f64) -> bool needs { Libm } {
+    let dot = a.dot(b).max(-1.0).min(1.0)
+    let limit = Libm.cos(to_radians(deg))
+    if dot > limit + 1e-12 { return false }
+    if dot < limit - 1e-12 { return true }
+    to_degrees(Libm.acos(dot)) >= deg
+}
+
+/// The edges that a selector picks, as pairs of a lower and a higher vertex in rising order.
+pub fn Mesh.picked_edges(m: Mesh, s: EdgeSel) -> Vec<(u32, u32)> needs { Libm } {
+    let out = Vec.new<(u32, u32)>()
+    if m.verts.is_empty() || m.faces.is_empty() { return out }
+    let b = m.bounds()
+    let eps = end_tolerance(b.max.sub(b.min), 2)
+    let last_op: u32 = 0
+    let first_op = std.u32.MAX
+    for f in m.faces {
+        last_op = std.num.max(last_op, f.op)
+        first_op = std.num.min(first_op, f.op)
+    }
+    let table = m.edge_table()
+    let face_of = m.corner_faces()
+    let start: u64 = 0
+    for u in 0..m.verts.len() {
+        let end = table.ends[u].to_u64()
+        let i = start
+        start = end
+        while i < end {
+            let v = table.items[i] >> 32
+            let j = i + 1
+            while j < end && table.items[j] >> 32 == v { j += 1 }
+            let p = m.verts[u]
+            let q = m.verts[v]
+            let d = q.sub(p)
+            let f = face_of[table.corner(i)].to_u64()
+            let g = if j - i == 2 { face_of[table.corner(i + 1)].to_u64() } else { f }
+            let is_pair = j - i == 2
+            let is_top = (p.z - b.max.z).abs() < eps && (q.z - b.max.z).abs() < eps
+            let is_bottom = (p.z - b.min.z).abs() < eps && (q.z - b.min.z).abs() < eps
+            // How far the faces have to bend; an edge without two faces always counts.
+            let least: f64 = 2.0
+            let is_picked = d.len_sq() >= 1e-24 && match s {
+                .All => true
+                .Vertical => {
+                    least = 20.0
+                    d.z.abs() > 0.7 * d.length()
+                }
+                .Horizontal => d.z.abs() < 0.2 * d.length()
+                .TopRim => is_top
+                .BottomRim => is_bottom
+                .OuterRim => is_top || is_bottom
+                .Sharp(deg) => {
+                    least = deg
+                    is_pair
+                }
+                .Seam => is_pair && first_op < last_op && (m.faces[f].op == last_op) != (m.faces[g].op == last_op)
+                .Boundary => {
+                    least = 0.0
+                    j - i == 1
+                }
+                .OnFaces(x) => {
+                    let has_one = false
+                    for k in i..j {
+                        if m.picks(face_of[table.corner(k)].to_u64(), x, b) { has_one = true }
+                    }
+                    has_one
+                }
+                .Between(x, y) => is_pair && ((m.picks(f, x, b) && m.picks(g, y, b)) || (m.picks(g, x, b) && m.picks(f, y, b)))
+            }
+            if is_picked && (!is_pair || is_bent(m.normal(f), m.normal(g), least)) { out.push((u.to_u32(), v.to_u32())) }
+            i = j
+        }
+    }
+    out
+}
