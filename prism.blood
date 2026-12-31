@@ -1,0 +1,341 @@
+namespace sculta
+
+/// An outline without repeated points and without corners on straight runs.
+fn without_straight(p: [P2], eps: f64) -> Vec<P2> needs { Libm } {
+    let cur = Vec.with_capacity<P2>(p.len())
+    for q in p {
+        if cur.is_empty() || Libm.hypot(q.x - cur[cur.len() - 1].x, q.y - cur[cur.len() - 1].y) > 1e-12 { cur.push(q) }
+    }
+    if cur.len() > 1 && Libm.hypot(cur[0].x - cur[cur.len() - 1].x, cur[0].y - cur[cur.len() - 1].y) <= 1e-12 { cur.truncate(cur.len() - 1) }
+    let is_done = false
+    while !is_done && cur.len() >= 3 {
+        let n = cur.len()
+        let next = Vec.with_capacity<P2>(n)
+        for i in 0..n {
+            let a = cur[(i + n - 1) % n]
+            let b = cur[i]
+            let c = cur[(i + 1) % n]
+            let ux = b.x - a.x
+            let uy = b.y - a.y
+            let vx = c.x - b.x
+            let vy = c.y - b.y
+            let lu = Libm.hypot(ux, uy)
+            let lv = Libm.hypot(vx, vy)
+            if lu < 1e-12 || lv < 1e-12 { continue }
+            if (ux * vy - uy * vx).abs() <= eps * lu * lv && ux * vx + uy * vy > 0.0 { continue }
+            next.push(b)
+        }
+        is_done = next.len() == n
+        cur = move next
+    }
+    cur
+}
+
+fn has_crossed_sides(p: [P2]) -> bool {
+    let n = p.len()
+    for i in 0..n {
+        for j in i + 2..n {
+            if i == 0 && j == n - 1 { continue }
+            if segments_cross(p[i], p[(i + 1) % n], p[j], p[(j + 1) % n]) { return true }
+        }
+    }
+    false
+}
+
+/// A solid with flat ends and upright walls, seen from above.
+struct Footprint {
+    z0: f64
+    z1: f64
+    /// Counter-clockwise.
+    outer: Vec<P2>
+    /// Clockwise.
+    holes: Vec<Vec<P2>>
+}
+
+/// The footprint of an upright prism with up to 32 holes; its ends may be triangulated.
+fn Mesh.footprint(m: Mesh) -> Option<Footprint> needs { Libm } {
+    let b = m.bounds()
+    if !b.is_valid() { return .None }
+    let z0 = b.min.z
+    let z1 = b.max.z
+    if z1 - z0 < 1e-9 { return .None }
+    let tol = (1e-4 * (z1 - z0)).max(1e-9)
+    let top = Vec.new<u32>()
+    let has_bottom = false
+    for f in 0..m.faces.len() {
+        let c = m.corners(f)
+        if c.len() < 3 { return .None }
+        let n = m.normal(f)
+        let is_flat = n.len_sq() < 1e-12
+        let is_up = !c.any({ v => !((m.at(v).z - z1).abs() < tol) })
+        let is_down = !c.any({ v => !((m.at(v).z - z0).abs() < tol) })
+        if is_up && (n.z > 0.99 || is_flat) {
+            top.push(f.to_u32())
+        } else if is_down && (n.z < -0.99 || is_flat) {
+            has_bottom = true
+        } else {
+            if !(n.z.abs() < 0.02 || is_flat) { return .None }
+            if c.any({ v => !((m.at(v).z - z0).abs() < tol) && !((m.at(v).z - z1).abs() < tol) }) { return .None }
+        }
+    }
+    if top.is_empty() || !has_bottom { return .None }
+    let next = Vec.filled(m.verts.len(), NO_SURFACE)
+    let rim = m.rim_of(top, std.u64.MAX)
+    for e in rim {
+        // Two outlines meet at a vertex.
+        if next[e.0.to_u64()] != NO_SURFACE { return .None }
+        next[e.0.to_u64()] = e.1
+    }
+    let out = Footprint { z0, z1, outer: [], holes: [] }
+    let seen = Vec.filled(m.verts.len(), false)
+    for e in rim {
+        if seen[e.0.to_u64()] { continue }
+        let ring = Vec.new<P2>()
+        let at = e.0
+        while !seen[at.to_u64()] {
+            seen[at.to_u64()] = true
+            let p = m.at(at)
+            ring.push(P2 { x: p.x, y: p.y })
+            at = next[at.to_u64()]
+            if at == NO_SURFACE { return .None }
+        }
+        if at != e.0 { return .None }
+        let clean = without_straight(ring, 1e-7)
+        if clean.len() < 3 { return .None }
+        let area = area_of(clean)
+        if area > 1e-12 {
+            if !out.outer.is_empty() { return .None }
+            out.outer = move clean
+        } else if area < -1e-12 {
+            out.holes.push(move clean)
+        } else {
+            return .None
+        }
+    }
+    if out.outer.is_empty() || out.holes.len() > 32 { return .None }
+    .Some(out)
+}
+
+/// A side of an outline that is being moved: a point on it and its direction.
+@derive(Copy)
+struct Line2 {
+    p: P2
+    dx: f64
+    dy: f64
+}
+
+/// The outline with every side moved to its left by `dist`. Sides that would turn round are left
+/// out. `None` when nothing sensible remains.
+fn offset_outline(p: [P2], dist: f64) -> Option<Vec<P2>> needs { Libm } {
+    let n = p.len()
+    if n < 3 { return .None }
+    let lines = Vec.with_capacity<Line2>(n)
+    for i in 0..n {
+        let a = p[i]
+        let b = p[(i + 1) % n]
+        let dx = b.x - a.x
+        let dy = b.y - a.y
+        let l = Libm.hypot(dx, dy)
+        if l < 1e-12 { continue }
+        let ux = dx / l
+        let uy = dy / l
+        lines.push(Line2 { p: P2 { x: a.x + -uy * dist, y: a.y + ux * dist }, dx: ux, dy: uy })
+    }
+    let area = area_of(p)
+    for _ in 0..=n {
+        let k = lines.len()
+        if k < 3 { return .None }
+        // Where each side ends.
+        let ends = Vec.with_capacity<P2>(k)
+        let extra = k
+        for i in 0..k {
+            let s = lines[i]
+            let t = lines[(i + 1) % k]
+            let det = s.dx * t.dy - s.dy * t.dx
+            if det.abs() < 1e-9 {
+                if !(s.dx * t.dx + s.dy * t.dy > 0.0) { return .None }
+                extra = (i + 1) % k
+                break
+            }
+            let r = ((t.p.x - s.p.x) * t.dy - (t.p.y - s.p.y) * t.dx) / det
+            ends.push(P2 { x: s.p.x + r * s.dx, y: s.p.y + r * s.dy })
+        }
+        if extra == k {
+            for i in 0..k {
+                let from = ends[(i + k - 1) % k]
+                if (ends[i].x - from.x) * lines[i].dx + (ends[i].y - from.y) * lines[i].dy <= 1e-9 {
+                    extra = i
+                    break
+                }
+            }
+        }
+        if extra != k {
+            lines.remove(extra) catch { NotFound => return .None }
+            continue
+        }
+        let moved = Vec.with_capacity<P2>(k)
+        for i in 0..k { moved.push(ends[(i + k - 1) % k]) }
+        let clean = without_straight(moved, 1e-7)
+        if clean.len() < 3 { return .None }
+        if has_crossed_sides(clean) { return uncrossed_offset(clean, p, dist) }
+        let now = area_of(clean)
+        if (area > 0.0 && now <= 1e-12) || (area < 0.0 && now >= -1e-12) { return .None }
+        return .Some(clean)
+    }
+    .None
+}
+
+/// Repair a moved outline that crosses itself, which happens where the solid is thinner than two
+/// walls: keep the largest loop that runs like `source`. `None` if that comes closer to `source`
+/// than `dist`.
+fn uncrossed_offset(moved: [P2], source: [P2], dist: f64) -> Option<Vec<P2>> needs { Libm } {
+    let area = area_of(source)
+    let sign = if area < 0.0 { -1.0 } else { 1.0 }
+    let .Some(loops) = loops_between_crossings(moved) else { return .None }
+    let best: u64 = loops.len()
+    let most: f64 = 1e-12
+    for i in 0..loops.len() {
+        let a = area_of(loops[i]) * sign
+        if a > most {
+            most = a
+            best = i
+        }
+    }
+    if best == loops.len() { return .None }
+    let kept = without_straight(loops[best], 1e-7)
+    if kept.len() < 3 || has_crossed_sides(kept) { return .None }
+    // Moving left leads into a counter-clockwise outline and out of a clockwise one.
+    let goes_in = (area > 0.0) == (dist > 0.0)
+    let wall = dist.abs() * (1.0 - 1e-7)
+    // Two outlines that do not cross are closest at a corner of one of them.
+    for q in kept {
+        if is_inside(q, source) != goes_in || !is_clear_of(q, source, wall) { return .None }
+    }
+    for q in source {
+        if !is_clear_of(q, kept, wall) { return .None }
+    }
+    .Some(kept)
+}
+
+fn is_clear_of(p: P2, outline: [P2], gap: f64) -> bool needs { Libm } {
+    for i in 0..outline.len() {
+        if !(distance_to_segment(p, outline[i], outline[(i + 1) % outline.len()]) >= gap) { return false }
+    }
+    true
+}
+
+/// Divide an outline at its crossings into loops that do not cross themselves. `None` when it
+/// crosses itself unreasonably often.
+fn loops_between_crossings(p: [P2]) -> Option<Vec<Vec<P2>>> {
+    let n = p.len()
+    let spots = Vec.new<P2>()
+    // The crossings on every side, by their place along it.
+    let stops = Vec.new<(u64, f64, u64)>()
+    for i in 0..n {
+        let a = p[i]
+        let b = p[(i + 1) % n]
+        for j in i + 2..n {
+            let c = p[j]
+            let d = p[(j + 1) % n]
+            if (i == 0 && j == n - 1) || !segments_cross(a, b, c, d) { continue }
+            if spots.len() >= 16 * n { return .None }
+            let ux = b.x - a.x
+            let uy = b.y - a.y
+            let vx = d.x - c.x
+            let vy = d.y - c.y
+            let wx = c.x - a.x
+            let wy = c.y - a.y
+            let det = ux * vy - uy * vx
+            let t = (wx * vy - wy * vx) / det
+            stops.push((i, t, spots.len()))
+            stops.push((j, (wx * uy - wy * ux) / det, spots.len()))
+            spots.push(P2 { x: a.x + ux * t, y: a.y + uy * t })
+        }
+    }
+    stops.sort_by { a, b =>
+        if a.0 != b.0 { a.0.cmp(b.0) } else if order_key(a.1) != order_key(b.1) { order_key(a.1).cmp(order_key(b.1)) } else { a.2.cmp(b.2) }
+    }
+    // Reaching a crossing for the second time closes a loop: cut it off and go on from there.
+    let loops = Vec.new<Vec<P2>>()
+    let path = Vec.new<P2>()
+    let place = Vec.filled(spots.len(), std.u64.MAX)
+    let open = Vec.new<(u64, u64)>()
+    let s: u64 = 0
+    for i in 0..n {
+        path.push(p[i])
+        while s < stops.len() && stops[s].0 == i {
+            let x = stops[s].2
+            s += 1
+            let at = place[x]
+            if at != std.u64.MAX {
+                loops.push(path.slice(at, path.len()))
+                path.truncate(at)
+                // The crossings inside the loop belong to it and not to the rest of the path.
+                while !open.is_empty() {
+                    let last = open[open.len() - 1]
+                    open.truncate(open.len() - 1)
+                    place[last.1] = std.u64.MAX
+                    if last.0 == at { break }
+                }
+            }
+            place[x] = path.len()
+            open.push((path.len(), x))
+            path.push(spots[x])
+        }
+    }
+    loops.push(move path)
+    .Some(loops)
+}
+
+/// Every point of `hole` is inside `outer`, and their sides do not cross.
+fn contains_outline(outer: [P2], hole: [P2]) -> bool {
+    if hole.len() == 0 || outer.len() < 3 { return false }
+    if hole.any({ p => !is_inside(p, outer) }) { return false }
+    !have_crossed_sides(outer, hole)
+}
+
+fn have_crossed_sides(p: [P2], q: [P2]) -> bool {
+    for i in 0..p.len() {
+        for j in 0..q.len() {
+            if segments_cross(p[i], p[(i + 1) % p.len()], q[j], q[(j + 1) % q.len()]) { return true }
+        }
+    }
+    false
+}
+
+/// The upright cylinders that faces of a mesh lie on, and on which side the solid is.
+fn Mesh.upright_cylinders(m: Mesh) -> Vec<(Surface, bool)> {
+    let seen = Vec.new<(u32, bool)>()
+    let out = Vec.new<(Surface, bool)>()
+    for f in m.faces {
+        if f.surf == NO_SURFACE || seen.contains((f.surf, f.same_sense)) { continue }
+        let s = m.surfaces[f.surf.to_u64()]
+        if s.kind != .Cylinder || !(s.axis.z.abs() > 1.0 - 1e-7) { continue }
+        seen.push((f.surf, f.same_sense))
+        out.push((s, f.same_sense))
+    }
+    out
+}
+
+/// Give the faces that lie on one of `surfaces` that surface.
+fn Mesh.match_surfaces(mut m: Mesh, surfaces: [(Surface, bool)]) needs { Libm } {
+    if surfaces.len() == 0 || m.faces.is_empty() { return }
+    let tol = 1e-4 * m.bounds().size().length().max(1.0)
+    let ids = Vec.filled(surfaces.len(), NO_SURFACE)
+    for f in 0..m.faces.len() {
+        let n = m.normal(f)
+        if n.len_sq() < 0.5 { continue }
+        let c = m.centroid(f)
+        for i in 0..surfaces.len() {
+            let s = surfaces[i].0
+            if !s.is_valid() { continue }
+            let out = s.normal_at(c)
+            if n.dot(if surfaces[i].1 { out } else { out.neg() }) < 0.85 { continue }
+            if m.corners(f).any({ v => !(s.distance(m.at(v)).abs() <= tol) }) { continue }
+            if ids[i] == NO_SURFACE { ids[i] = m.add_surface(s) }
+            m.faces[f].surf = ids[i]
+            m.faces[f].same_sense = surfaces[i].1
+            break
+        }
+    }
+}

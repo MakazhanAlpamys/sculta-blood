@@ -136,3 +136,38 @@ pub fn Surface.scaled(s: Surface, k: V3) -> Option<Surface> needs { Libm } {
     let axis = s.axis.scaled(k).normalized()
     .Some(Surface { origin, axis, ref_dir: ortho_dir(axis, s.ref_dir.scaled(k)), radius: s.radius * across, extra, ..s })
 }
+
+/// How far `p` is from the surface, along its outward normal.
+pub fn Surface.distance(s: Surface, p: V3) -> f64 needs { Libm } {
+    let d = p.sub(s.origin)
+    if s.kind == .Plane { return d.dot(s.axis) }
+    if s.kind == .Sphere { return d.length() - s.radius }
+    let h = d.dot(s.axis)
+    let r = d.sub(s.axis.mul(h)).length()
+    match s.kind {
+        .Cone => (r - s.radius) * Libm.cos(s.extra) - h * Libm.sin(s.extra)
+        .Torus => Libm.hypot(r - s.radius, h) - s.extra
+        _ => r - s.radius
+    }
+}
+
+/// The surface moved outward by `d`. `None` when nothing is left of it.
+pub fn Surface.offset(s: Surface, d: f64) -> Option<Surface> needs { Libm } {
+    if !d.is_finite() { return .None }
+    match s.kind {
+        .Plane => .Some(Surface { origin: s.origin.add(s.axis.mul(d)), ..s })
+        .Cylinder | .Sphere => if s.radius + d > 1e-9 { .Some(Surface { radius: s.radius + d, ..s }) } else { .None }
+        .Torus => {
+            let r = s.extra + d
+            if r > 1e-9 && s.radius > r + 1e-9 { .Some(Surface { extra: r, ..s }) } else { .None }
+        }
+        .Cone => {
+            let sin = Libm.sin(s.extra)
+            let cos = Libm.cos(s.extra)
+            let r = s.radius + d / cos
+            if r >= 0.0 { return .Some(Surface { radius: r, ..s }) }
+            // Start from the new tip instead.
+            .Some(Surface { origin: s.origin.add(s.axis.mul(-r / (sin / cos))), radius: 0.0, ..s })
+        }
+    }
+}

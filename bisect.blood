@@ -151,12 +151,20 @@ fn Mesh.add_cap(mut m: Mesh, dir: V3, d: f64, eps: f64, id: u32) -> bool needs {
     let origin = dir.mul(d)
     let flat = Vec.with_capacity<P2>(m.verts.len())
     for p in m.verts { flat.push(P2 { x: p.sub(origin).dot(u), y: p.sub(origin).dot(v) }) }
+    m.fill_rings(ways, flat, false, m.tag_set(["bisect_cap"]), id)
+}
+
+/// Close the rings that the sorted edges `ways` form in one plane. False when they do not form
+/// outlines, or with `strict` when an outline crosses itself.
+fn Mesh.fill_rings(mut m: Mesh, move ways: Vec<(u32, u32)>, flat: [P2], strict: bool, set: u32, id: u32) -> bool needs { Libm } {
     let outers: Vec<(Vec<u32>, f64)> = []
     let holes: Vec<Vec<u32>> = []
     while !ways.is_empty() {
         let ring = next_ring(mut ways, flat)
         if ring.len() < 3 { return false }
-        let area = area_of(flat_ring(flat, ring))
+        let outline = flat_ring(flat, ring)
+        if strict && crosses_itself(outline) { return false }
+        let area = area_of(outline)
         if area > 1e-12 { outers.push((move ring, area)) } else if area < -1e-12 { holes.push(move ring) }
     }
     if outers.is_empty() { return false }
@@ -169,7 +177,6 @@ fn Mesh.add_cap(mut m: Mesh, dir: V3, d: f64, eps: f64, id: u32) -> bool needs {
         if best == outers.len() { return false }
         owner.push(best)
     }
-    let cap = m.tag_set(["bisect_cap"])
     for o in 0..outers.len() {
         let ids = outers[o].0.clone()
         let first: Vec<u32> = [0]
@@ -182,7 +189,7 @@ fn Mesh.add_cap(mut m: Mesh, dir: V3, d: f64, eps: f64, id: u32) -> bool needs {
         }
         let tris = stitch(flat_ring(flat, outers[o].0), inner, first, 1).triangles()
         if tris.is_empty() { return false }
-        for t in tris { m.add_face([ids[t.a.to_u64()], ids[t.b.to_u64()], ids[t.c.to_u64()]], cap, id, NO_SURFACE) }
+        for t in tris { m.add_face([ids[t.a.to_u64()], ids[t.b.to_u64()], ids[t.c.to_u64()]], set, id, NO_SURFACE) }
     }
     true
 }
@@ -193,14 +200,7 @@ fn flat_ring(flat: [P2], ring: [u32]) -> Vec<P2> {
     out
 }
 
-fn area_of(p: [P2]) -> f64 {
-    let sum: f64 = 0.0
-    for i in 0..p.len() {
-        let q = p[(i + 1) % p.len()]
-        sum += p[i].x * q.y - q.x * p[i].y
-    }
-    0.5 * sum
-}
+fn area_of(p: [P2]) -> f64 { 0.5 * outline_area2(p) }
 
 /// Take the ways that form one closed ring from the sorted list `ways`, starting with the first.
 /// Where several lead on, the sharpest turn wins, so that rings do not cross. Empty when a way

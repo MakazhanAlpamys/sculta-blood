@@ -1,0 +1,444 @@
+namespace sculta
+
+/// Hollow a solid. `open_top` takes the flat top away.
+pub fn Mesh.hollowed(m: Mesh, t: f64, open_top: bool, op: u32) -> Mesh needs { Libm } fails { Fault } {
+    if !t.is_finite() || t <= 1e-9 { fail fault("shell thickness must be positive") }
+    let size = m.bounds().size()
+    if (size.x - 2.0 * t) / size.x.max(1e-9) <= 0.01 || (size.y - 2.0 * t) / size.y.max(1e-9) <= 0.01 { fail fault("shell thickness exceeds part dimensions") }
+    if if open_top { t >= size.z * 0.99 } else { (size.z - 2.0 * t) / size.z.max(1e-9) <= 0.01 } { fail fault("shell thickness exceeds part height") }
+    let .Some(print) = m.footprint() else { return m.thickened(t, -1.0, open_top, op) catch { BadShape { why } => fail fault(why) } }
+    let cavity = print.cavity(t, open_top, 0.05 * size.z.max(1e-6), op) catch { BadShape { why } => fail fault(why) }
+    let walls = Vec.new<(Surface, bool, f64)>()
+    for s in m.upright_cylinders() {
+        if s.0.offset(if s.1 { -t } else { t }) is .Some(x) { walls.push((x, s.1, s.0.radius)) }
+    }
+    if !walls.is_empty() {
+        cavity.snap_to_walls(walls, t)
+        cavity.match_surfaces(walls.map({ w => (w.0, w.1) }))
+    }
+    m.join(cavity, .Difference, "cavity", op, false)?
+}
+
+/// The inside of a prism with walls of thickness `t`. Without a top it reaches `above` higher.
+fn Footprint.cavity(p: Footprint, t: f64, open_top: bool, above: f64, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    let .Some(outer) = offset_outline(p.outer, t) else { fail BadShape { why: "shell thickness exceeds wall or notch width" } }
+    let holes = Vec.new<Vec<P2>>()
+    for h in p.holes {
+        let .Some(hole) = offset_outline(h, t) else { fail BadShape { why: "shell thickness exceeds hole offset clearance" } }
+        if !contains_outline(outer, hole) { fail BadShape { why: "shell thickness exceeds wall clearance around hole" } }
+        for q in holes {
+            if q.any({ x => is_inside(x, hole) }) || hole.any({ x => is_inside(x, q) }) || have_crossed_sides(q, hole) {
+                fail BadShape { why: "shell thickness exceeds clearance between adjacent holes" }
+            }
+        }
+        holes.push(move hole)
+    }
+    let floor = p.z0 + t
+    let top = if open_top { p.z1 + t.max(above) } else { p.z1 - t }
+    if holes.is_empty() { make_extrusion(outer, floor, top, op)? } else { make_extrusion_with_holes(outer, holes, floor, top, op)? }
+}
+
+/// Moving the sides of a many-sided wall puts its corners slightly off the moved cylinder. Bring
+/// them back. Each wall is the moved cylinder, whether the solid is inside it, and its old radius.
+fn Mesh.snap_to_walls(mut m: Mesh, walls: [(Surface, bool, f64)], t: f64) needs { Libm } {
+    let sides = Vec.with_capacity<Vec<V3>>(m.verts.len())
+    for _ in m.verts { sides.push([]) }
+    for f in 0..m.faces.len() {
+        let n = m.normal(f)
+        if n.len_sq() > 0.5 && n.z.abs() < 0.25 {
+            for v in m.corners(f) { sides[v.to_u64()].push(n) }
+        }
+    }
+    for v in 0..m.verts.len() {
+        if sides[v].is_empty() { continue }
+        let p = m.verts[v]
+        for w in walls {
+            let c = w.0.origin
+            let goal = w.0.radius
+            let dx = p.x - c.x
+            let dy = p.y - c.y
+            let r = Libm.hypot(dx, dy)
+            if r < 1e-9 || (r - goal).abs() > (0.12 * t).min(0.25 * w.2).max(1e-4) || (r - goal).abs() < 1e-12 { continue }
+            let radial = v3(dx / r, dy / r, 0.0)
+            let out = if w.1 { radial } else { radial.neg() }
+            if if w.1 { r < goal } else { r > goal } {
+                if sides[v].any({ n => !(n.dot(out) > 0.85) }) { continue }
+                m.verts[v] = v3(c.x + radial.x * goal, c.y + radial.y * goal, p.z)
+                break
+            }
+            if sides[v].len() != 2 { continue }
+            // Here a flat wall runs into the round one. Slide along the flat wall, so that it stays
+            // flat.
+            let slid = for n in sides[v] {
+                let d = p.sub(c).dot(n)
+                if (d.abs() - goal).abs() < 1e-6 {
+                    let k = if d >= 0.0 { goal } else { -1.0 * goal }
+                    m.verts[v] = v3(c.x + n.x * k, c.y + n.y * k, p.z)
+                    break true
+                }
+            } else {
+                false
+            }
+            if slid { break }
+        }
+    }
+}
+
+/// How far every vertex moves so that the given faces move by `t` along their normals.
+fn Mesh.wall_moves(m: Mesh, faces: [u32], t: f64) -> Vec<V3> needs { Libm } {
+    let sum = Vec.filled(m.verts.len(), ZERO)
+    let least = Vec.filled(m.verts.len(), 1.0f64)
+    for f in faces {
+        let n = m.normal(f.to_u64())
+        if n.len_sq() < 1e-12 { continue }
+        let c = m.corners(f.to_u64())
+        let k = c.len()
+        for i in 0..k {
+            let p = m.at(c[i])
+            let back = m.at(c[(i + k - 1) % k]).sub(p).normalized()
+            let on = m.at(c[(i + 1) % k]).sub(p).normalized()
+            let v = c[i].to_u64()
+            sum[v] = sum[v].add(n.mul(Libm.acos(back.dot(on).max(-1.0).min(1.0)).max(1e-4)))
+        }
+    }
+    for v in 0..sum.len() { sum[v] = sum[v].normalized() }
+    for f in faces {
+        let n = m.normal(f.to_u64())
+        if n.len_sq() < 1e-12 { continue }
+        for c in m.corners(f.to_u64()) {
+            let d = sum[c.to_u64()].dot(n)
+            if d > 0.1 { least[c.to_u64()] = least[c.to_u64()].min(d) }
+        }
+    }
+    for v in 0..sum.len() {
+        if sum[v].len_sq() < 1e-12 { sum[v] = ZERO } else { sum[v] = sum[v].mul(t * (1.0 / least[v].max(0.45)).max(1.0).min(2.2)) }
+    }
+    sum
+}
+
+/// Give a surface a thickness. `side` is -1 to grow inward, 0 for both ways and 1 for outward.
+/// `open_top` first takes the flat top away.
+pub fn Mesh.thickened(m: Mesh, t: f64, side: f64, open_top: bool, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    if t.abs() < 1e-9 { fail BadShape { why: "solidify thickness must be non-zero" } }
+    if m.faces.is_empty() || m.verts.is_empty() { fail BadShape { why: "solidify: empty mesh" } }
+    let b = m.bounds()
+    let kept = Vec.with_capacity<u32>(m.faces.len())
+    for f in 0..m.faces.len() {
+        if !(open_top && m.is_end_face(f, b, true)) { kept.push(f.to_u32()) }
+    }
+    if open_top && kept.len() == m.faces.len() { fail BadShape { why: "open_top=true found no flat top face to open (cut a flat top first or pass open_top=false)" } }
+    if kept.is_empty() { fail BadShape { why: "solidify: no faces left after removing top" } }
+    let moves = m.wall_moves(kept, t)
+    let offset = side.max(-1.0).min(1.0)
+    let out_by = (offset + 1.0) * 0.5
+    let in_by = (offset - 1.0) * 0.5
+    let out = Mesh.new()
+    out.materials = m.materials.clone()
+    out.smooth_angle = m.smooth_angle
+    out.weighted_normals = m.weighted_normals
+    out.pivot = m.pivot
+    // The moved surfaces: outside, inside, and both for faces that turn the other way.
+    let moved = Vec.with_capacity<[u32; 4]>(m.surfaces.len())
+    for s in m.surfaces {
+        let ids: [u32; 4] = [NO_SURFACE, NO_SURFACE, NO_SURFACE, NO_SURFACE]
+        let ways = [t * out_by, t * in_by, -t * out_by, -t * in_by]
+        for i in 0..4 {
+            if s.offset(ways[i]) is .Some(x) { ids[i] = out.add_surface(x) }
+        }
+        moved.push(ids)
+    }
+    // The outer copy of each vertex; the inner one follows it.
+    let copy_of = Vec.filled(m.verts.len(), NO_SURFACE)
+    for f in kept {
+        for v in m.corners(f.to_u64()) {
+            let i = v.to_u64()
+            if copy_of[i] != NO_SURFACE { continue }
+            copy_of[i] = out.add_vert(m.verts[i].add(moves[i].mul(out_by)))
+            let _ = out.add_vert(m.verts[i].add(moves[i].mul(in_by)))
+        }
+    }
+    let inside = out.tag_set(["cavity"])
+    let has_flat_face = false
+    let is_inside_out = false
+    for f in kept {
+        let i = f.to_u64()
+        let c = m.corners(i)
+        let k = c.len()
+        let face = m.faces[i]
+        let turned: u64 = if face.same_sense { 0 } else { 2 }
+        let place = out.faces.len()
+        for v in c { out.loops.push(copy_of[v.to_u64()]) }
+        out.end_face(out.outer_tags(m, face.tags), op, NO_SURFACE)
+        for j in 0..k { out.loops.push(copy_of[c[k - 1 - j].to_u64()] + 1) }
+        out.end_face(inside, op, NO_SURFACE)
+        for j in 0..2 {
+            out.faces[place + j].mat = face.mat
+            if face.surf != NO_SURFACE && moved[face.surf.to_u64()][turned + j] != NO_SURFACE {
+                out.faces[place + j].surf = moved[face.surf.to_u64()][turned + j]
+                out.faces[place + j].same_sense = face.same_sense == (j == 0)
+            }
+        }
+        let n = m.normal(i)
+        if n.len_sq() > 1e-12 {
+            if out.normal(place).dot(n) <= 1e-4 { fail BadShape { why: "solidify thickness (${num(t)}) inverts outer offset faces / self-intersects; reduce thickness" } }
+            let back = out.normal(place + 1)
+            if back.len_sq() < 1e-12 {
+                has_flat_face = true
+            } else if back.neg().dot(n) <= 1e-4 {
+                // Where rings of vertices lie closer than the wall is thick, the end of the cavity
+                // passes the next ring. Cut the cavity off in its end planes instead.
+                if t > 0.0 && in_by < -1e-9 && m.thickened_between_ends(kept, moves, t, out_by, in_by, open_top, op) is .Some(x) { return x }
+                fail BadShape { why: "solidify thickness (${num(t)}) inverts offset faces / self-intersects; reduce thickness" }
+            }
+        }
+        if in_by == 0.0 { continue }
+        for j in 0..k {
+            let p = c[j]
+            let q = c[(j + 1) % k]
+            let e = m.at(q).sub(m.at(p))
+            let l = e.len_sq()
+            if l >= 1e-18 && out.at(copy_of[q.to_u64()] + 1).sub(out.at(copy_of[p.to_u64()] + 1)).dot(e) < -1e-9 * l { is_inside_out = true }
+        }
+    }
+    let rim = out.tag_set(["rim"])
+    for e in m.rim_of(kept, 1) {
+        let p = copy_of[e.0.to_u64()]
+        let q = copy_of[e.1.to_u64()]
+        out.add_face([q, p, p + 1, q + 1], rim, op, NO_SURFACE)
+    }
+    if has_flat_face { out.weld((b.size().length() * 1e-7).max(1e-9).min(1e-6)) }
+    out.ensure_outward()
+    if out.faces.len() <= 8000 {
+        if out.find_crossing(std.u64.MAX).0 == .Overlap { fail BadShape { why: "solidify thickness (${num(t)}) produces a self-intersecting shell; reduce thickness" } }
+        out.is_clear = true
+    }
+    if is_inside_out { fail BadShape { why: "solidify thickness (${num(t)}) turns the inner wall inside out. Reduce the thickness" } }
+    out
+}
+
+/// `outer` and the tags of a face of `m`.
+fn Mesh.outer_tags(mut out: Mesh, m: Mesh, set: u32) -> u32 {
+    let tags: Vec<str> = ["outer"]
+    for t in m.tag_sets[set.to_u64()] {
+        if !tags.contains(t) { tags.push(t.clone()) }
+    }
+    out.tag_set(tags)
+}
+
+/// Whether face `f` lies in the flat top or bottom of the box `b`.
+fn Mesh.is_end_face(m: Mesh, f: u64, b: Bounds, top: bool) -> bool {
+    let z = if top { b.max.z } else { b.min.z }
+    let tol = (1e-4 * b.size().z).max(1e-9)
+    let n = m.normal(f)
+    let c = m.corners(f)
+    if if top { n.z > 0.85 } else { n.z < -0.85 } {
+        let sum = 0.0f64
+        for v in c { sum += m.at(v).z }
+        if (sum / std.num.max(c.len(), 1).to_f64() - z).abs() < tol { return true }
+    }
+    n.len_sq() < 1e-12 && !c.any({ v => !((m.at(v).z - z).abs() < tol) })
+}
+
+/// Thicken a solid with flat ends: move its walls sideways only, and close the cavity with flat
+/// ends at the right height. `None` when that does not give a sound solid.
+fn Mesh.thickened_between_ends(m: Mesh, kept: [u32], moves: [V3], t: f64, out_by: f64, in_by: f64, open_top: bool, op: u32) -> Option<Mesh> needs { Libm } {
+    let b = m.bounds()
+    let tol = (1e-4 * b.size().z).max(1e-9)
+    let wall = t * -in_by
+    if wall <= 1e-12 || wall >= b.size().z - 2.0 * tol { return .None }
+    let sides = Vec.new<u32>()
+    let floor: Option<u32> = .None
+    let roof: Option<u32> = .None
+    for f in kept {
+        if m.is_end_face(f.to_u64(), b, false) {
+            if floor is .None { floor = .Some(f) }
+        } else if !open_top && m.is_end_face(f.to_u64(), b, true) {
+            if roof is .None { roof = .Some(f) }
+        } else {
+            sides.push(f)
+        }
+    }
+    if sides.is_empty() || (floor is .None && roof is .None) { return .None }
+    if floor is .Some(_) && roof is .Some(_) && b.min.z + wall >= b.max.z - wall - 2.0 * tol { return .None }
+    let slide = m.wall_moves(sides, t)
+    let inner = Inner { mesh: Mesh.new(), normals: [], place: Vec.filled(m.verts.len(), NO_SURFACE) }
+    let none = inner.mesh.tag_set([])
+    let tris = Vec.new<Tri>()
+    for f in sides {
+        tris.clear()
+        m.triangulate(f.to_u64(), mut tris)
+        for x in tris {
+            for v in [x.a, x.b, x.c] {
+                let i = v.to_u64()
+                if inner.place[i] == NO_SURFACE { inner.place[i] = inner.mesh.add_vert(m.verts[i].add(slide[i].mul(in_by))) }
+            }
+            inner.normals.push(m.at(x.b).sub(m.at(x.a)).cross(m.at(x.c).sub(m.at(x.a))).normalized())
+            inner.mesh.add_face([inner.place[x.a.to_u64()], inner.place[x.b.to_u64()], inner.place[x.c.to_u64()]], none, op, NO_SURFACE)
+            inner.mesh.faces[inner.mesh.faces.len() - 1].mat = m.faces[f.to_u64()].mat
+        }
+    }
+    if floor is .Some(f) && !inner.cut_level(b.min.z + wall, true, m.faces[f.to_u64()].mat, op) { return .None }
+    if roof is .Some(f) && !inner.cut_level(b.max.z - wall, false, m.faces[f.to_u64()].mat, op) { return .None }
+    let out = Mesh.new()
+    out.materials = m.materials.clone()
+    out.smooth_angle = m.smooth_angle
+    out.weighted_normals = m.weighted_normals
+    let copy_of = Vec.filled(m.verts.len(), NO_SURFACE)
+    for f in kept {
+        let i = f.to_u64()
+        for v in m.corners(i) {
+            let k = v.to_u64()
+            if copy_of[k] == NO_SURFACE { copy_of[k] = out.add_vert(m.verts[k].add(moves[k].mul(out_by))) }
+            out.loops.push(copy_of[k])
+        }
+        out.end_face(out.outer_tags(m, m.faces[i].tags), op, NO_SURFACE)
+        let last = out.faces.len() - 1
+        out.faces[last].mat = m.faces[i].mat
+        let n = m.normal(i)
+        if n.len_sq() > 1e-12 && out.normal(last).dot(n) <= 1e-4 { return .None }
+    }
+    let base = out.verts.len().to_u32()
+    out.verts.append_copy(inner.mesh.verts)
+    let inside = out.tag_set(["cavity"])
+    for f in 0..inner.mesh.faces.len() {
+        let c = inner.mesh.corners(f)
+        out.add_face([base + c[2], base + c[1], base + c[0]], inside, op, NO_SURFACE)
+        out.faces[out.faces.len() - 1].mat = inner.mesh.faces[f].mat
+    }
+    let rim = out.tag_set(["rim"])
+    for e in m.rim_of(kept, 1) {
+        let p = inner.place[e.0.to_u64()]
+        let q = inner.place[e.1.to_u64()]
+        if p == NO_SURFACE || q == NO_SURFACE { return .None }
+        out.add_face([copy_of[e.1.to_u64()], copy_of[e.0.to_u64()], base + p, base + q], rim, op, NO_SURFACE)
+    }
+    out.ensure_outward()
+    let s = out.stats()
+    if !s.watertight || !s.consistent_winding || s.non_manifold_edges != 0 || s.boundary_edges != 0 || s.signed_volume <= 0.0 { return .None }
+    if out.find_crossing(4000000).0 == .Overlap { return .None }
+    .Some(out)
+}
+
+/// The wall of a cavity, as triangles.
+struct Inner {
+    mesh: Mesh
+    /// The direction that every triangle had before the wall was moved.
+    normals: Vec<V3>
+    /// The vertex that each vertex of the solid became.
+    place: Vec<u32>
+}
+
+/// Cut the wall off at height `z` and close it there. False when it folds over.
+fn Inner.cut_level(mut w: Inner, z: f64, above: bool, mat: u16, op: u32) -> bool needs { Libm } {
+    let b = w.mesh.bounds()
+    if !b.is_valid() { return false }
+    let eps = (1e-6 * b.size().length()).max(1e-10)
+    // How far each vertex is on the wrong side.
+    let over = w.mesh.verts.map({ p => if above { z - p.z } else { p.z - z } })
+    let out = Mesh.new()
+    let none = out.tag_set([])
+    let normals = Vec.new<V3>()
+    let kept_as = Vec.filled(over.len(), NO_SURFACE)
+    let cuts = Map.new<(u32, u32), u32>()
+    for f in 0..w.mesh.faces.len() {
+        let c = w.mesh.corners(f)
+        let poly = Vec.new<u32>()
+        let is_kept = c.any({ v => over[v.to_u64()] < -eps })
+        let count: u64 = 0
+        for v in c {
+            if over[v.to_u64()] <= eps { count += 1 }
+        }
+        if count == 0 || !is_kept { continue }
+        // Start so that the order of the triangles is fixed: with the only corner that stays, or
+        // after the only one that goes.
+        let first: u64 = 0
+        for i in 0..3 {
+            let stays = over[c[i].to_u64()] <= eps
+            if count == 1 && stays { first = i }
+            if count == 2 && !stays { first = (i + 1) % 3 }
+        }
+        let a = c[first]
+        let p = c[(first + 1) % 3]
+        let q = c[(first + 2) % 3]
+        if count == 2 && over[a.to_u64()].abs() <= eps && over[p.to_u64()].abs() <= eps { continue }
+        poly.push(w.keep(a, z, over, eps, mut kept_as, mut out))
+        if count == 1 {
+            poly.push(w.cut(a, p, z, over, eps, mut kept_as, mut cuts, mut out))
+            poly.push(w.cut(a, q, z, over, eps, mut kept_as, mut cuts, mut out))
+        } else {
+            poly.push(w.keep(p, z, over, eps, mut kept_as, mut out))
+            if count == 3 {
+                poly.push(w.keep(q, z, over, eps, mut kept_as, mut out))
+            } else {
+                poly.push(w.cut(p, q, z, over, eps, mut kept_as, mut cuts, mut out))
+                poly.push(w.cut(a, q, z, over, eps, mut kept_as, mut cuts, mut out))
+            }
+        }
+        for i in 1..poly.len() - 1 {
+            let x = poly[0]
+            let y = poly[i]
+            let v = poly[i + 1]
+            if x == y || y == v || v == x { continue }
+            let n = out.at(y).sub(out.at(x)).cross(out.at(v).sub(out.at(x)))
+            let l = n.length()
+            if l > 1e-14 && w.normals[f].len_sq() > 1e-12 && n.div(l).dot(w.normals[f]) <= 1e-4 { return false }
+            out.add_face([x, y, v], none, op, NO_SURFACE)
+            out.faces[out.faces.len() - 1].mat = w.mesh.faces[f].mat
+            normals.push(w.normals[f])
+        }
+    }
+    if out.faces.is_empty() { return false }
+    for v in mut w.place {
+        if v != NO_SURFACE { v = kept_as[v.to_u64()] }
+    }
+    let ways = Vec.new<(u32, u32)>()
+    let sides = Vec.with_capacity<(u32, u32)>(out.loops.len())
+    for f in 0..out.faces.len() {
+        let c = out.corners(f)
+        for i in 0..c.len() { sides.push((c[i], c[(i + 1) % c.len()])) }
+    }
+    let near = (2.0 * eps).max(1e-9)
+    for s in uncovered(sides) {
+        if (out.at(s.0).z - z).abs() <= near && (out.at(s.1).z - z).abs() <= near { ways.push((s.1, s.0)) }
+    }
+    if ways.len() < 3 { return false }
+    ways.sort()
+    for i in 1..ways.len() {
+        if ways[i] == ways[i - 1] { return false }
+    }
+    let flat = out.verts.map({ p => P2 { x: p.x, y: if above { -p.y } else { p.y } } })
+    let count = out.faces.len()
+    if !out.fill_rings(move ways, flat, true, none, op) { return false }
+    for f in count..out.faces.len() {
+        out.faces[f].mat = mat
+        normals.push(if above { Z_AXIS.neg() } else { Z_AXIS })
+    }
+    w.mesh = move out
+    w.normals = move normals
+    true
+}
+
+/// The vertex that `v` becomes; one near the cut is moved into it.
+fn Inner.keep(w: Inner, v: u32, z: f64, over: [f64], eps: f64, mut kept_as: Vec<u32>, mut out: Mesh) -> u32 {
+    let i = v.to_u64()
+    if kept_as[i] == NO_SURFACE {
+        let p = w.mesh.verts[i]
+        kept_as[i] = out.add_vert(if over[i].abs() <= eps { v3(p.x, p.y, z) } else { p })
+    }
+    kept_as[i]
+}
+
+/// The vertex where the side between `u` and `v` is cut.
+fn Inner.cut(w: Inner, u: u32, v: u32, z: f64, over: [f64], eps: f64, mut kept_as: Vec<u32>, mut cuts: Map<(u32, u32), u32>, mut out: Mesh) -> u32 {
+    if over[u.to_u64()].abs() <= eps { return w.keep(u, z, over, eps, mut kept_as, mut out) }
+    if over[v.to_u64()].abs() <= eps { return w.keep(v, z, over, eps, mut kept_as, mut out) }
+    let key = (std.num.min(u, v), std.num.max(u, v))
+    if cuts.lookup(key) is .Some(id) { return id }
+    let a = key.0.to_u64()
+    let b = key.1.to_u64()
+    let t = (over[a] / (over[a] - over[b])).max(0.0).min(1.0)
+    let p = w.mesh.verts[a].lerp(w.mesh.verts[b], t)
+    let id = out.add_vert(v3(p.x, p.y, z))
+    cuts.insert(key, id)
+    id
+}

@@ -6,7 +6,7 @@
 With --text the messages have to match too.
 Scripts that differ are kept in the folder that is printed at the end.
 """
-import os, pathlib, random, sys, tempfile
+import math, os, pathlib, random, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from parity import ORACLE, OURS, diff, run
 
@@ -67,12 +67,42 @@ def reshape(r):
             f"subsurf({r.randint(0, 2)})", f"subsurf({r.randint(1, 2)}, crease={r.choice(['true', 'false', '30', '80'])})"])
     return text + "\n"
 
+def outline(r, size):
+    """A star-shaped outline with corners in random places."""
+    n = r.randint(3, 9)
+    turns = sorted(r.uniform(0, 2 * math.pi) for _ in range(n)) if r.random() < 0.5 else [2 * math.pi * i / n for i in range(n)]
+    pts = [(round(k * math.cos(a), 3), round(k * math.sin(a), 3)) for a in turns for k in [size * r.uniform(0.5, 1.2)]]
+    return "[" + ", ".join(f"({x}, {y})" for x, y in pts) + "]"
+
+def hollow(r):
+    """Shells of prisms, of prisms with holes, and of other solids."""
+    size = r.choice([1.0, 1.0, 2.0, 0.05, 40.0])
+    height = abs(num(r, 0.3 * size, 2 * size)) or size
+    text = "a = " + r.choice([
+        f"extrude2d({outline(r, size)}, 0, {height})", f"extrude2d({outline(r, size)}, 0, {height})",
+        f"box({num(r, size, 2 * size)}, {num(r, size, 2 * size)}, {height})", f"cyl({size}, {height}, segs={r.choice([8, 16, 24, 48])})",
+        f"cone({size}, {size * r.uniform(0.3, 1.5):.3f}, {height}, segs={r.choice([8, 16, 32])})", solid(r, size), solid(r, size),
+        f"revolve([(0, 0), ({size * r.uniform(0.3, 1):.3f}, 0), ({size * r.uniform(0.3, 1):.3f}, {height}), (0, {height})], segs={r.choice([8, 16, 32])})"])
+    if r.random() < 0.2:
+        rings = r.randint(6, 40)
+        text = (f"a = revolve([(0, 0)] + [({size} * (1 + {r.uniform(0.05, 0.3):.3f} * sin(i * {r.randint(5, 40)})), {height} * i / {rings}) "
+                f"for i in range({rings + 1})] + [(0, {height})], segs={r.choice([16, 32])})")
+    for _ in range(r.choice([0, 0, 1, 2])):
+        text += "\n  | " + r.choice([
+            f"cut(cyl({abs(num(r, 0.05 * size, 0.4 * size))}, {5 * size}) | move({num(r, -size, size)}, {num(r, -size, size)}, 0))",
+            f"cut({solid(r, size * 0.5)})", f"add({solid(r, size * 0.7)})", f"cut(box({size}, {size}, {5 * size}) | move({size}, {size}, 0))"])
+    step = abs(num(r, 0.02 * size, 0.3 * size)) * r.choice([1, 0.3, 0.3])
+    text += "\n  | " + r.choice([
+        f"shell({step})", f"shell({step})", f"shell(t={step}, open_top=false)", f"shell({step}, false)",
+        f"solidify({r.choice([step, -step])}, offset={r.choice([-1, 0, 1, 0.5])}, open_top={r.choice(['true', 'false'])})"])
+    return text + "\n"
+
 def check(script):
     """The exit code of the reference, and what our result has different."""
     want = run(ORACLE, script, TEXT)
     return want["exit"], diff(want, run(OURS, script, TEXT))
 
-KINDS = {"booleans": booleans, "reshape": reshape}
+KINDS = {"booleans": booleans, "reshape": reshape, "hollow": hollow}
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]

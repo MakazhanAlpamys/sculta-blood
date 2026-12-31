@@ -290,7 +290,7 @@ fn Eval.change(mut e: Eval, op: str, id: u32, a: Args, op_id: u32) -> Mesh needs
             }
             out.finish(m.placements)
         }
-        "subsurf" | "subdiv" | "shell" | "extrude" | "inset" => e.reshape(op, id, a, op_id)?
+        "subsurf" | "subdiv" | "shell" | "solidify" | "extrude" | "inset" => e.reshape(op, id, a, op_id)?
         _ => {
             if word_in(PIPE_NAMES, op) || op is "hull" | "merge" | "box_uv" { fail not_ported(ctx) }
             fail fault("$ctx: unknown pipeline op '$op'${unknown_name_hint(op, PIPE_NAMES.split(" "))}")

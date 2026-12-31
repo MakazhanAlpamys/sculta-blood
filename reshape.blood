@@ -8,7 +8,14 @@ fn Eval.reshape(mut e: Eval, op: str, id: u32, a: Args, op_id: u32) -> Mesh need
             let .Some(v) = a.arg(0, ["t", "thickness", "wall"]) else { fail fault("${a.ctx}: missing thickness") }
             let t = v.as_num(a.ctx)?
             let open_top = a.flag_or(1, ["open_top"], true)?
-            fail not_ported(a.ctx)
+            e.scene.meshes.at(id).hollowed(t, open_top, op_id) catch { Fault { msg, strict } => fail Fault { msg: "${a.ctx}: $msg", strict } }
+        }
+        "solidify" => {
+            let .Some(v) = a.arg(0, ["t", "thickness"]) else { fail fault("${a.ctx}: missing thickness") }
+            let t = v.as_num(a.ctx)?
+            let side = a.num_or(1, ["offset"], -1.0)?
+            let open_top = a.flag_or(2, ["open_top"], false)?
+            e.scene.meshes.at(id).thickened(t, side, open_top, op_id) catch { BadShape { why } => fail fault("${a.ctx}: $why") }
         }
         _ => {
             let .Some(v) = a.arg(0, ["faces"]) else { fail fault("${a.ctx}: missing faces selector") }
