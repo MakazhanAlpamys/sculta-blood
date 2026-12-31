@@ -214,8 +214,8 @@ fn Eval.placed(mut e: Eval, move m: Mesh, at: [V3], a: Args, op: u32) -> Mesh ne
         } else {
             out.append(copy)
         }
-        if out.faces.len() > MAX_FACES {
-            fail fault("$ctx: at=[...] exceeded face limit (${out.faces.len()} > $MAX_FACES). Lower segs=, split into separate parts, or use inst(proto, at=[...])")
+        if out.faces.len() > e.scene.max_faces {
+            fail fault("$ctx: at=[...] exceeded face limit (${out.faces.len()} > ${e.scene.max_faces}). Lower segs=, split into separate parts, or use inst(proto, at=[...])")
         }
         boxes.push(b)
     }

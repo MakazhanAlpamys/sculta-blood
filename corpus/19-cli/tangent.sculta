@@ -1,0 +1,2 @@
+a = cyl(1, 2)
+b = cut(sphere(1), at=(1, 0, 0))

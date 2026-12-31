@@ -1,0 +1,275 @@
+{
+ "exit": 3,
+ "runs": [
+  [
+   "render --no-strict as_after_err.sculta --out a.png --size 64",
+   1,
+   "",
+   "WARN: --size 64 is outside 128 to 2048; previews are rendered at 128 px\nERR: line 2: invariant violation on 'assert': first (expected 1.000000 == 2.000000 (delta=-1.000000)) (auto-rolled back)\n",
+   []
+  ],
+  [
+   "render --no-strict as_ne.sculta --out a.png --size 64",
+   1,
+   "",
+   "WARN: --size 64 is outside 128 to 2048; previews are rendered at 128 px\nERR: line 2: invariant violation on 'assert': ne (expected 1.000000 != 1.000000 (delta=+0.000000)) (auto-rolled back)\n",
+   []
+  ],
+  [
+   "render --no-strict as_str.sculta --out a.png --size 64",
+   1,
+   "",
+   "WARN: --size 64 is outside 128 to 2048; previews are rendered at 128 px\nERR: line 2: invariant violation on 'assert': strs (expected \"a\" == \"b\") (auto-rolled back)\n",
+   []
+  ],
+  [
+   "render --no-strict sheet0.sculta --out a.png --size 64",
+   1,
+   "",
+   "WARN: --size 64 is outside 128 to 2048; previews are rendered at 128 px\nERR: line 1: sheet(): sheet thickness must be > 0 (or pass open=true for a single-sided open sheet outside --strict)\n",
+   []
+  ],
+  [
+   "render --out -x box.sculta",
+   2,
+   "",
+   "ERR: --out requires path\n",
+   []
+  ],
+  [
+   "render --out a.png -- box.sculta --size 64",
+   2,
+   "",
+   "ERR: unexpected extra input file '--size' (only one script file is accepted)\n",
+   []
+  ],
+  [
+   "render --out a.png --size -x box.sculta",
+   2,
+   "",
+   "ERR: --size requires pixel integer\n",
+   []
+  ],
+  [
+   "render --out a.png box.sculta extra",
+   2,
+   "",
+   "ERR: unexpected extra input file 'extra' (only one script file is accepted)\n",
+   []
+  ],
+  [
+   "render --render a.png box.sculta --size 64",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "WARN: --size 64 is outside 128 to 2048; previews are rendered at 128 px\n",
+   [
+    "a.png"
+   ]
+  ],
+  [
+   "render --strict as_comma.sculta --out a.png --size 64",
+   3,
+   "",
+   "WARN: --size 64 is outside 128 to 2048; previews are rendered at 128 px\nERR: line 2: invariant violation on 'assert': msg, with comma (expected 1.000000 == 2.000000 (delta=-1.000000)) (auto-rolled back)\n",
+   []
+  ],
+  [
+   "render --strict as_ne.sculta --out a.png --size 64",
+   3,
+   "",
+   "WARN: --size 64 is outside 128 to 2048; previews are rendered at 128 px\nERR: line 2: invariant violation on 'assert': ne (expected 1.000000 != 1.000000 (delta=+0.000000)) (auto-rolled back)\n",
+   []
+  ],
+  [
+   "render --strict sheet0.sculta --out a.png --size 64",
+   1,
+   "",
+   "WARN: --size 64 is outside 128 to 2048; previews are rendered at 128 px\nERR: line 1: sheet(): sheet thickness must be > 0 (or pass open=true for a single-sided open sheet outside --strict)\n",
+   []
+  ],
+  [
+   "render --strict tangent.sculta --out a.png --size 64",
+   1,
+   "",
+   "WARN: --size 64 is outside 128 to 2048; previews are rendered at 128 px\nERR: line 2: | cut(): missing operand mesh\n",
+   []
+  ],
+  [
+   "render as_ne.sculta --out a.png --size 64",
+   3,
+   "",
+   "WARN: --size 64 is outside 128 to 2048; previews are rendered at 128 px\nERR: line 2: invariant violation on 'assert': ne (expected 1.000000 != 1.000000 (delta=+0.000000)) (auto-rolled back)\n",
+   []
+  ],
+  [
+   "render as_ok.sculta --out a.png --size 64",
+   0,
+   "OK [ms] parts=1\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=1.000 bbox=[-0.50,-0.50,-0.50]..[0.50,0.50,0.50] size=[1.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +a (vol=1.000)\n",
+   "WARN: --size 64 is outside 128 to 2048; previews are rendered at 128 px\n",
+   [
+    "a.png"
+   ]
+  ],
+  [
+   "render box.sculta --mode scale --aa --out a.png --size 64",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "WARN: --size 64 is outside 128 to 2048; previews are rendered at 128 px\n",
+   [
+    "a.png"
+   ]
+  ],
+  [
+   "render box.sculta --out",
+   2,
+   "",
+   "ERR: --out requires path\n",
+   []
+  ],
+  [
+   "render box.sculta --out \"a.png,\"",
+   2,
+   "",
+   "ERR: --out expects a .png path (got 'a.png,')\n",
+   []
+  ],
+  [
+   "render box.sculta --out a.png --size \"+ 5\"",
+   2,
+   "",
+   "ERR: invalid --size '+ 5': expected positive integer up to 4294967295\n",
+   []
+  ],
+  [
+   "render box.sculta --out a.png --size \"+inf\"",
+   2,
+   "",
+   "ERR: invalid --size '+inf': expected positive integer up to 4294967295\n",
+   []
+  ],
+  [
+   "render box.sculta --out a.png --size \"NaN\"",
+   2,
+   "",
+   "ERR: invalid --size 'NaN': expected positive integer up to 4294967295\n",
+   []
+  ],
+  [
+   "render box.sculta --out a.png --size +0",
+   2,
+   "",
+   "ERR: invalid --size '0': expected positive integer\n",
+   []
+  ],
+  [
+   "render box.sculta --out a.png --size +5",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "WARN: --size 5 is outside 128 to 2048; previews are rendered at 128 px\n",
+   [
+    "a.png"
+   ]
+  ],
+  [
+   "render box.sculta --out a.png --size 00",
+   2,
+   "",
+   "ERR: invalid --size '0': expected positive integer\n",
+   []
+  ],
+  [
+   "render box.sculta --out a.png --size 1e3",
+   2,
+   "",
+   "ERR: invalid --size '1e3': expected positive integer up to 4294967295\n",
+   []
+  ],
+  [
+   "render box.sculta --out a.png --size 4294967295",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "WARN: --size 4294967295 is outside 128 to 2048; previews are rendered at 2048 px\n",
+   [
+    "a.png"
+   ]
+  ],
+  [
+   "render box.sculta --out a.png --size 4294967296",
+   2,
+   "",
+   "ERR: invalid --size '4294967296': expected positive integer up to 4294967295\n",
+   []
+  ],
+  [
+   "render box.sculta --out a.png --size inf",
+   2,
+   "",
+   "ERR: invalid --size 'inf': expected positive integer up to 4294967295\n",
+   []
+  ],
+  [
+   "render box.sculta --view Iso --out a.png",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   [
+    "a.png"
+   ]
+  ],
+  [
+   "render box.sculta --view bogus --out a.png",
+   1,
+   "",
+   "ERR: render failed: unknown render view 'bogus' (expected quad|front|back|right|left|top|iso)\n",
+   []
+  ],
+  [
+   "render sheet0.sculta --out a.png --size 64",
+   1,
+   "",
+   "WARN: --size 64 is outside 128 to 2048; previews are rendered at 128 px\nERR: line 1: sheet(): sheet thickness must be > 0 (or pass open=true for a single-sided open sheet outside --strict)\n",
+   []
+  ],
+  [
+   "render sphere.sculta --out a.png --size 64 --aa --mode shaded",
+   0,
+   "OK [ms] parts=1\n- b: V=10 F=12 WT=ok NM=0 B=0 g=0 vol=250.000 bbox=[-4.33,-4.33,-5.00]..[4.33,4.33,5.00] size=[8.66,8.66,10.00]\n  tags: surface(12)\ndiff: +b (vol=250.000)\nWARN: sphere: segs=3 clamped to 4 (supported range 4..=96)\n",
+   "WARN: --size 64 is outside 128 to 2048; previews are rendered at 128 px\n",
+   [
+    "a.png"
+   ]
+  ],
+  [
+   "render tangent.sculta --out a.png --size 64",
+   1,
+   "",
+   "WARN: --size 64 is outside 128 to 2048; previews are rendered at 128 px\nERR: line 2: | cut(): missing operand mesh\n",
+   []
+  ],
+  [
+   "render two.sculta --out a.png --size 64",
+   0,
+   "OK [ms] parts=2\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=1.000 bbox=[-0.50,-0.50,-0.50]..[0.50,0.50,0.50] size=[1.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=8.000 bbox=[4.00,-1.00,-1.00]..[6.00,1.00,1.00] size=[2.00,2.00,2.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +a (vol=1.000); +b (vol=8.000)\n",
+   "WARN: --size 64 is outside 128 to 2048; previews are rendered at 128 px\nNOTE: scene has 2 objects, but exported/rendered only the last part ('b') because --scene was not set (omitted: a). Pass --scene to export/render all 2 objects together.\n",
+   [
+    "a.png"
+   ]
+  ],
+  [
+   "render two.sculta --out a.png --size 64 --view front",
+   0,
+   "OK [ms] parts=2\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=1.000 bbox=[-0.50,-0.50,-0.50]..[0.50,0.50,0.50] size=[1.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=8.000 bbox=[4.00,-1.00,-1.00]..[6.00,1.00,1.00] size=[2.00,2.00,2.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +a (vol=1.000); +b (vol=8.000)\n",
+   "WARN: --size 64 is outside 128 to 2048; previews are rendered at 128 px\nNOTE: scene has 2 objects, but exported/rendered only the last part ('b') because --scene was not set (omitted: a). Pass --scene to export/render all 2 objects together.\n",
+   [
+    "a.png"
+   ]
+  ],
+  [
+   "render two_fail.sculta --out a.png --size 64",
+   3,
+   "",
+   "WARN: --size 64 is outside 128 to 2048; previews are rendered at 128 px\nERR: line 3: invariant violation on 'assert': b (expected 1.000000 == 2.000000 (delta=-1.000000)) (auto-rolled back)\n",
+   []
+  ]
+ ]
+}

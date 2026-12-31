@@ -50,9 +50,17 @@ pub fn Unit.meters(u: Unit) -> f64 {
 pub struct Meshes {
     items: Vec<Mesh>
     named: Vec<bool>
+    /// Places that nothing refers to any more.
+    free: Vec<u32>
 }
 
 pub fn Meshes.put(mut s: Meshes, move m: Mesh) -> u32 {
+    if s.free.len() > 0 {
+        let id = s.free[s.free.len() - 1]
+        s.free.truncate(s.free.len() - 1)
+        s.items[id.to_u64()] = move m
+        return id
+    }
     s.items.push(move m)
     s.named.push(false)
     (s.items.len() - 1).to_u32()
@@ -69,7 +77,6 @@ pub fn Meshes.take(mut s: Meshes, id: u32) -> Mesh {
     std.mem.replace(mut s.items[i], Mesh.new())
 }
 
-/// What is known about nudged booleans in a mesh, which forgets it.
 /// The same mesh, to be checked again for faces that pass through each other.
 fn Meshes.unproven(mut s: Meshes, id: u32) -> u32 {
     if !s.at(id).is_clear { return id }
@@ -78,6 +85,7 @@ fn Meshes.unproven(mut s: Meshes, id: u32) -> u32 {
     s.put(move m)
 }
 
+/// What is known about nudged booleans in a mesh, which forgets it.
 fn Meshes.take_shift(mut s: Meshes, id: u32) -> Option<Shift> { s.items[id.to_u64()].shift.take() }
 
 /// Mark every mesh inside `v` as named.
@@ -141,9 +149,11 @@ pub struct Scene {
     /// The revisions that were drawn and exported last.
     pub drawn: Option<u64>
     pub exported: Option<u64>
+    /// How many faces one part may have.
+    pub max_faces: u64
 }
 
-pub const MAX_FACES: u64 = 200_000
+const MAX_FACES: u64 = 200_000
 pub const MAX_STATEMENTS: u64 = 4096
 
 pub fn Scene.new() -> Scene {
@@ -163,7 +173,7 @@ pub fn Scene.new() -> Scene {
     }
     Scene {
         state
-        meshes: Meshes { items: [], named: [] }
+        meshes: Meshes { items: [], named: [], free: [] }
         checkpoints: Map.new()
         undo: []
         strict: true
@@ -176,6 +186,7 @@ pub fn Scene.new() -> Scene {
         revision: 0
         drawn: .None
         exported: .None
+        max_faces: MAX_FACES
     }
 }
 
@@ -225,8 +236,8 @@ pub fn Scene.set_part(mut s: Scene, name: str, id: u32) needs { Libm } fails { F
         fail fault("operation failed: part '$name' has the name of a node of instance set '$set'. Pick another part name or another inst(..., name=)")
     }
     let faces = s.meshes.at(id).faces.len()
-    if faces > MAX_FACES {
-        fail fault("operation failed: part '$name' has $faces faces, exceeding safety budget ($MAX_FACES). Lower segs/subsurf levels, decimate(), or split into separate parts / inst()")
+    if faces > s.max_faces {
+        fail fault("operation failed: part '$name' has $faces faces, exceeding safety budget (${s.max_faces}). Lower segs/subsurf levels, decimate(), or split into separate parts / inst()")
     }
     let (place, stats) = s.admit(name, id, "result")?
     let _ = s.state.scalars.shift_remove(name)
@@ -278,20 +289,18 @@ fn flaw_of(m: Mesh, s: Stats, what: str) -> Option<str> needs { Libm } {
     if s.has_no_volume() {
         return .Some("zero or negligible volume $what (vol=${sci(s.signed_volume, 3)}, vol/area^1.5=${sci(s.compactness(), 1)}, minimum ${sci(MIN_COMPACTNESS, 0)})")
     }
-    if s.components > 1 {
-        if m.has_loose_hollow() {
-            return .Some("inverted (inside-out) outer shell in multi-shell $what (${s.components} components); split shells or ensure outward winding")
-        }
-        let check = m.find_overlap()
-        if check == .Overlap {
-            return .Some("overlapping/self-intersecting multi-shell $what (${s.components} components overlap). $OVERLAP_HINT")
-        }
-        if check == .Unknown {
-            return .Some("shell overlap check on $what ran out of its work budget (${s.components} shells). Union them, split the part, or use non-strict mode")
-        }
+    if s.components > 1 && m.has_loose_hollow() {
+        return .Some("inverted (inside-out) outer shell in multi-shell $what (${s.components} components); split shells or ensure outward winding")
     }
-    let (check, p) = m.find_crossing(FULL_BUDGET)
-    match check {
+    let faults = m.find_faults(s.components)
+    if faults.shells == .Overlap {
+        return .Some("overlapping/self-intersecting multi-shell $what (${s.components} components overlap). $OVERLAP_HINT")
+    }
+    if faults.shells == .Unknown {
+        return .Some("shell overlap check on $what ran out of its work budget (${s.components} shells). Union them, split the part, or use non-strict mode")
+    }
+    let p = faults.at
+    match faults.crossing {
         .Clear => .None
         .Unknown => .Some("self-intersection check on $what exceeded its work budget")
         .Overlap => {
@@ -495,14 +504,14 @@ struct Doubt {
 }
 
 fn Mesh.doubt(m: Mesh, s: Stats) -> Option<Doubt> needs { Libm } {
-    let shells: Check = if s.components > 1 { m.find_overlap() } else { .Clear }
-    if shells == .Overlap {
+    let faults = m.find_faults(s.components)
+    if faults.shells == .Overlap {
         return .Some(Doubt { is_broken: true, text: " has overlapping/self-intersecting shells (${s.components} components). $OVERLAP_HINT" })
     }
-    if shells == .Unknown {
+    if faults.shells == .Unknown {
         return .Some(Doubt { is_broken: false, text: ": shell overlap check unverified (work budget exceeded; ${s.components} shells too densely interleaved to verify)" })
     }
-    match m.find_crossing(FULL_BUDGET).0 {
+    match faults.crossing {
         .Clear => .None
         .Overlap => .Some(Doubt { is_broken: true, text: " has a self-intersecting surface (faces of one shell pass through each other)" })
         .Unknown => .Some(Doubt { is_broken: false, text: ": self-intersection check unverified (work budget exceeded)" })

@@ -1,0 +1,36 @@
+eval --json --scene as_and.sculta --out a.stl
+eval --json --scene as_fail_nomsg.sculta --out a.stl
+eval --json --scene tangent.sculta --out a.stl
+eval --json --scene touch.sculta --out a.stl
+eval --no-strict --json --scene as_and.sculta --out a.stl
+eval --no-strict --json --scene as_float.sculta --out a.stl
+eval --no-strict --json --scene coplanar.sculta --out a.stl
+eval --no-strict --scene as_ne.sculta --out a.stl
+eval --no-strict --scene coplanar.sculta --out a.stl
+eval --no-strict --scene err_then_assert.sculta --out a.stl
+eval --no-strict as_after_err.sculta --out a.stl
+eval --no-strict as_ne.sculta --out a.stl
+eval --no-strict err_then_assert.sculta --out a.stl
+eval --out "a.stl, b.obj" box.sculta
+eval --out "a.stl," box.sculta
+eval --out a.STL box.sculta
+eval --out a.stl --json box.sculta
+eval --out a.stl --render a.png two.sculta --size 64
+eval --out a.stl --scene --out a.png two.sculta --size 64
+eval --out a.stl --scene box.sculta
+eval --out a.stl two.sculta
+eval --scene as_ne.sculta --out a.stl
+eval --strict --json --scene as_ok.sculta --out a.stl
+eval --strict --json --scene coplanar.sculta --out a.stl
+eval --strict --scene as_and.sculta --out a.stl
+eval --strict --scene as_fail_nomsg.sculta --out a.stl
+eval --strict --scene as_ok.sculta --out a.stl
+eval --strict --scene as_str.sculta --out a.stl
+eval --strict --scene bool_approx.sculta --out a.stl
+eval as_after_err.sculta --out a.stl
+eval as_fail_nomsg.sculta --out a.stl
+eval as_float.sculta --out a.stl
+eval as_ok.sculta --out a.stl
+eval err_name.sculta --out a.foo
+eval err_then_assert.sculta --out a.stl
+eval sheet0.sculta --out a.stl

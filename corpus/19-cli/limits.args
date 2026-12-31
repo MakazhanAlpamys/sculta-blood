@@ -1,0 +1,36 @@
+eval --max-faces -1 box.sculta
+eval --max-faces 0 box.sculta
+eval --max-faces 1 --json sphere.sculta
+eval --max-faces 100 --max-faces 5 box.sculta
+eval --max-faces 1000 two.sculta
+eval --max-faces 5 --out a.stl box.sculta
+eval --max-faces 5 --scene two.sculta --out a.stl
+eval --max-faces 6 box.sculta
+eval --max-import-bytes -1 box.sculta
+eval --max-import-bytes 0 box.sculta
+eval --max-import-bytes 10 box.sculta
+eval --max-import-bytes 5 box.sculta
+eval box.sculta --max-faces "+inf"
+eval box.sculta --max-faces "1e-3 "
+eval box.sculta --max-faces "NaN"
+eval box.sculta --max-faces 0b1
+eval box.sculta --max-faces 1E2
+eval box.sculta --max-faces 1_000
+eval box.sculta --max-faces 64.0
+eval box.sculta --max-faces 9999999999999999999999
+eval box.sculta --max-faces infinity
+eval box.sculta --max-import-bytes " 64"
+eval box.sculta --max-import-bytes "+ 5"
+eval box.sculta --max-import-bytes "+inf"
+eval box.sculta --max-import-bytes "-inf"
+eval box.sculta --max-import-bytes "64 "
+eval box.sculta --max-import-bytes "NaN"
+eval box.sculta --max-import-bytes +0
+eval box.sculta --max-import-bytes 0064
+eval box.sculta --max-import-bytes 0b1
+eval box.sculta --max-import-bytes 1_000
+eval box.sculta --max-import-bytes 1e+2
+eval box.sculta --max-import-bytes 1e-3
+eval box.sculta --max-import-bytes 64.0
+eval box.sculta --max-import-bytes 9999999999999999999999
+eval box.sculta --max-import-bytes infinity

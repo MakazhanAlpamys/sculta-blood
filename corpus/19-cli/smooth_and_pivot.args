@@ -1,0 +1,36 @@
+eval --pivot CENTER box.sculta
+eval --pivot base --smooth 35 smooth_stmt.sculta
+eval --pivot origin box.sculta
+eval --smooth -- box.sculta
+eval --smooth --json box.sculta
+eval --smooth 35 box.sculta
+eval --smooth inf box.sculta
+eval --smooth nan box.sculta
+eval box.sculta --pivot " 64"
+eval box.sculta --pivot "+ 5"
+eval box.sculta --pivot "+inf"
+eval box.sculta --pivot "64 "
+eval box.sculta --pivot 0b1
+eval box.sculta --pivot 18446744073709551615
+eval box.sculta --pivot 1_000
+eval box.sculta --pivot 1e+2
+eval box.sculta --pivot 1e-3
+eval box.sculta --pivot 9999999999999999999999
+eval box.sculta --pivot infinity
+eval box.sculta --smooth "	64"
+eval box.sculta --smooth " 1"
+eval box.sculta --smooth " 64"
+eval box.sculta --smooth "+ 5"
+eval box.sculta --smooth "+inf"
+eval box.sculta --smooth "-inf"
+eval box.sculta --smooth "1,5"
+eval box.sculta --smooth "1e-3 "
+eval box.sculta --smooth "64 "
+eval box.sculta --smooth 00
+eval box.sculta --smooth 0064
+eval box.sculta --smooth 1_000
+eval box.sculta --smooth 1e+2
+eval box.sculta --smooth 4294967296
+eval box.sculta --smooth 64.0
+eval box.sculta --smooth 9999999999999999999999
+eval box.sculta --smooth infinity

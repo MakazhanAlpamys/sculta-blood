@@ -1,0 +1,4 @@
+# inset() starts from a new mesh, which has no intent
+plate = box(100, 1, 0.2) | intent("display") | inset(top, 0.1, depth=0.01)
+again = box(100, 1, 0.2, at=(0, 5, 0)) | inset(top, 0.1) | intent("display")
+moved = box(100, 1, 0.2) | intent("display") | move(0, 10, 0) | bevel(top, 0.01)

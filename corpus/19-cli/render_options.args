@@ -1,0 +1,36 @@
+render --no-strict as_after_err.sculta --out a.png --size 64
+render --no-strict as_ne.sculta --out a.png --size 64
+render --no-strict as_str.sculta --out a.png --size 64
+render --no-strict sheet0.sculta --out a.png --size 64
+render --out -x box.sculta
+render --out a.png -- box.sculta --size 64
+render --out a.png --size -x box.sculta
+render --out a.png box.sculta extra
+render --render a.png box.sculta --size 64
+render --strict as_comma.sculta --out a.png --size 64
+render --strict as_ne.sculta --out a.png --size 64
+render --strict sheet0.sculta --out a.png --size 64
+render --strict tangent.sculta --out a.png --size 64
+render as_ne.sculta --out a.png --size 64
+render as_ok.sculta --out a.png --size 64
+render box.sculta --mode scale --aa --out a.png --size 64
+render box.sculta --out
+render box.sculta --out "a.png,"
+render box.sculta --out a.png --size "+ 5"
+render box.sculta --out a.png --size "+inf"
+render box.sculta --out a.png --size "NaN"
+render box.sculta --out a.png --size +0
+render box.sculta --out a.png --size +5
+render box.sculta --out a.png --size 00
+render box.sculta --out a.png --size 1e3
+render box.sculta --out a.png --size 4294967295
+render box.sculta --out a.png --size 4294967296
+render box.sculta --out a.png --size inf
+render box.sculta --view Iso --out a.png
+render box.sculta --view bogus --out a.png
+render sheet0.sculta --out a.png --size 64
+render sphere.sculta --out a.png --size 64 --aa --mode shaded
+render tangent.sculta --out a.png --size 64
+render two.sculta --out a.png --size 64
+render two.sculta --out a.png --size 64 --view front
+render two_fail.sculta --out a.png --size 64

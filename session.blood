@@ -111,8 +111,12 @@ fn Scene.sweep(mut s: Scene) {
     for tag in s.checkpoints.keys_view() {
         if s.checkpoints.get_view(tag) is .Some(x) { x.mark_meshes(mut is_used) }
     }
+    s.meshes.free.clear()
     for i in 0..is_used.len() {
-        if !is_used[i] && !s.meshes.items[i].verts.is_empty() { s.meshes.items[i] = Mesh.new() }
+        if is_used[i] { continue }
+        s.meshes.items[i] = Mesh.new()
+        s.meshes.named[i] = false
+        s.meshes.free.push(i.to_u32())
     }
 }
 

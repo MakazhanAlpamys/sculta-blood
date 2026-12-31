@@ -237,7 +237,7 @@ fn Eval.scene_call(mut e: Eval, name: str, a: Args) -> Option<Val> needs { Libm 
             let m = e.scene.meshes.at(v.as_mesh(ctx)?)
             let size = m.bounds().size()
             let x = match name {
-                "volume" => m.signed_volume().abs()
+                "volume" => m.stats().signed_volume.abs()
                 "size_x" => size.x
                 "size_y" => size.y
                 _ => size.z

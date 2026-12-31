@@ -111,17 +111,17 @@ fn Mesh.paint(mut m: Mesh, mat: Material, a: Args) needs { Libm } fails { Fault 
 
 /// `target | op(args)`. `pair` names the two operands in a message.
 fn Eval.pipe_op(mut e: Eval, op: str, move target: Val, a: Args, line: u64, pair: str) -> Val needs { Libm } fails { Fault } {
-    let v = e.pipe_step(op, target, a, line) catch { Fault { msg, strict } => fail Fault { msg: with_usage(op, msg), strict } }
-    if v is .Mesh(id) && e.scene.meshes.take_shift(id) is .Some(s) { e.accept_shift(s, "line $line: | $op()", e.target, pair)? }
-    v
-}
-
-fn Eval.pipe_step(mut e: Eval, op: str, target: Val, a: Args, line: u64) -> Val needs { Libm } fails { Fault } {
     if word_in("fillet2d chamfer2d offset2d union2d cut2d intersect2d extrude2d", op) { fail not_ported(a.ctx) }
     let bare = a.pos.is_empty() && a.kw.is_empty()
     if target is .List(_) && bare && op is "hull" | "merge" { fail not_ported(a.ctx) }
     let id = e.one_mesh(target, "line $line: pipe into '$op'")?
     if target is .List(_) && bare && op is "add" | "union" { return .Mesh(id) }
+    let v = e.pipe_step(op, id, a) catch { Fault { msg, strict } => fail Fault { msg: with_usage(op, msg), strict } }
+    if v is .Mesh(id) && e.scene.meshes.take_shift(id) is .Some(s) { e.accept_shift(s, "line $line: | $op()", e.target, pair)? }
+    v
+}
+
+fn Eval.pipe_step(mut e: Eval, op: str, id: u32, a: Args) -> Val needs { Libm } fails { Fault } {
     a.check(pipe_rule(op))?
     let op_id = if op is "move" | "translate" | "align_z0" | "mat" | "material" { 0 } else { e.scene.next_op() }
     let made = if op is "add" | "union" | "cut" | "sub" | "diff" | "intersect" { e.apply_boolean(op, id, a, op_id)? } else { e.change(op, id, a, op_id)? }
@@ -277,7 +277,7 @@ fn Eval.change(mut e: Eval, op: str, id: u32, a: Args, op_id: u32) -> Mesh needs
             let joins = a.flag_or(2, ["union"], true)?
             if count == 0 || count > MAX_COPIES { fail bad_count("array", count, "inst(proto, at=[...])", ctx) }
             let m = e.scene.meshes.take(id)
-            let out = Copies.of(m, joins, "array", ctx, op_id)
+            let out = Copies.of(m, joins, "array", ctx, op_id, e.scene.max_faces)
             for i in 1..count {
                 let copy = m.clone()
                 copy.translate(step.mul(i.to_f64()))
@@ -298,7 +298,7 @@ fn Eval.change(mut e: Eval, op: str, id: u32, a: Args, op_id: u32) -> Mesh needs
             if count > MAX_COPIES { fail bad_count("radial array", count, "inst(proto, at=[...], rot=[...])", ctx) }
             let m = e.scene.meshes.take(id)
             if r.abs() > 1e-12 { m.translate(if axis == "x" { v3(0.0, r, 0.0) } else { v3(r, 0.0, 0.0) }) }
-            let out = Copies.of(m, joins, "radial array", ctx, op_id)
+            let out = Copies.of(m, joins, "radial array", ctx, op_id, e.scene.max_faces)
             for i in 1..count {
                 let copy = m.clone()
                 let angle = 360.0 * i.to_f64() / count.to_f64()
@@ -371,12 +371,13 @@ struct Copies {
     what: str
     ctx: str
     op_id: u32
+    max_faces: u64
 }
 
 const MAX_JOINED: u64 = 64
 
-fn Copies.of(first: Mesh, joins: bool, what: str, ctx: str, op_id: u32) -> Copies {
-    Copies { mesh: first.clone(), boxes: [first.bounds()], joins, joined: 0, what: what.clone(), ctx: ctx.clone(), op_id }
+fn Copies.of(first: Mesh, joins: bool, what: str, ctx: str, op_id: u32, max_faces: u64) -> Copies {
+    Copies { mesh: first.clone(), boxes: [first.bounds()], joins, joined: 0, what: what.clone(), ctx: ctx.clone(), op_id, max_faces }
 }
 
 fn Copies.add(mut c: Copies, copy: Mesh) needs { Libm } fails { Fault } {
@@ -392,8 +393,8 @@ fn Copies.add(mut c: Copies, copy: Mesh) needs { Libm } fails { Fault } {
     } else {
         c.mesh.append(copy)
     }
-    if c.mesh.faces.len() > MAX_FACES {
-        fail fault("${c.ctx}: ${c.what}$verb exceeded face limit (${c.mesh.faces.len()} > $MAX_FACES); reduce count or simplify input")
+    if c.mesh.faces.len() > c.max_faces {
+        fail fault("${c.ctx}: ${c.what}$verb exceeded face limit (${c.mesh.faces.len()} > ${c.max_faces}); reduce count or simplify input")
     }
     c.boxes.push(b)
 }

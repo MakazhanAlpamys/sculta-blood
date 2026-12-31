@@ -326,9 +326,10 @@ fn Scene.lint(s: Scene, o: LintOptions) -> LintReport needs { Libm } {
         let m = s.meshes.at(p.mesh)
         lint_shape(p.name, m, p.stats, objects, o, mut out)
         if p.is_proven || !p.stats.is_solid() { continue }
-        if p.stats.components > 1 && m.find_overlap() == .Overlap {
+        let faults = m.find_faults(p.stats.components)
+        if faults.shells == .Overlap {
             out.push(warning("OVERLAPPING_SHELLS", p.name, "overlapping multi-shell mesh (${p.stats.components} components overlap; boolean-union or split)"))
-        } else if m.find_crossing(FULL_BUDGET).0 == .Overlap {
+        } else if faults.crossing == .Overlap {
             out.push(warning("SELF_INTERSECTION", p.name, "self-intersecting surface (faces of one shell pass through each other)"))
         }
     }
@@ -337,9 +338,10 @@ fn Scene.lint(s: Scene, o: LintOptions) -> LintReport needs { Libm } {
         let stats = m.stats()
         lint_shape(x.name, m, stats, objects, o, mut out)
         if !stats.is_solid() { continue }
-        if stats.components > 1 && m.find_overlap() == .Overlap {
+        let faults = m.find_faults(stats.components)
+        if faults.shells == .Overlap {
             out.push(warning("OVERLAPPING_SHELLS", x.name, "instance prototype has overlapping shells (${stats.components} components)"))
-        } else if m.find_crossing(FULL_BUDGET).0 == .Overlap {
+        } else if faults.crossing == .Overlap {
             out.push(warning("SELF_INTERSECTION", x.name, "self-intersecting instance prototype"))
         }
     }

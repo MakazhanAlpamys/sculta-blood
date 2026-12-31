@@ -90,8 +90,8 @@ fn Scene.sets_text(s: Scene) -> str {
 /// Store a set of copies of mesh `id`, in place of an older set with that name.
 fn Scene.put_instances(mut s: Scene, name: str, id: u32, move places: Vec<Placement>, group: str) needs { Libm } fails { Fault } {
     let faces = s.meshes.at(id).faces.len()
-    if faces > MAX_FACES {
-        fail fault("operation failed: instance prototype '$name' has $faces faces, exceeding safety budget ($MAX_FACES). Lower prototype segs/subsurf levels or decimate() before inst()")
+    if faces > s.max_faces {
+        fail fault("operation failed: instance prototype '$name' has $faces faces, exceeding safety budget (${s.max_faces}). Lower prototype segs/subsurf levels or decimate() before inst()")
     }
     let (mesh, _) = s.admit(name, id, "instance prototype")?
     let set = InstanceSet { name: name.clone(), mesh, places: move places, group: clean_path(group) }

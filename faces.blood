@@ -223,6 +223,7 @@ pub fn Mesh.inset_faces(m: Mesh, chosen: [u32], amount: f64, depth: f64, op: u32
     out.next_lineage = 1
     out.pivot = .None
     out.placements = 1
+    out.intents = 0
     out.smooth_spans.clear()
     out.is_clear = false
     for group in m.flat_groups(chosen) {

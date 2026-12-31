@@ -1,0 +1,9 @@
+eval - < box.sculta
+eval --json - < box.sculta
+eval --json < empty.sculta
+eval --strict --no-strict - < box.sculta
+eval < badutf8.txt
+eval < box.sculta
+lint --json < badutf8.txt
+render --out a.png - < box.sculta
+render --out a.png --size 64 < box.sculta

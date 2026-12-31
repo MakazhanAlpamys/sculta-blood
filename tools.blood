@@ -262,7 +262,9 @@ fn Server.travel(mut v: Server, args: Json) -> Answer needs { Libm } fails { Ref
             answer_of("OK undo\n${v.scene.look().text}")
         }
         "reset" => {
+            let max_faces = v.scene.max_faces
             v.scene = Scene.new()
+            v.scene.max_faces = max_faces
             answer_of("OK scene reset")
         }
         _ => fail refuse("unknown tx action '$action' (valid: checkpoint, rollback, undo, reset)")

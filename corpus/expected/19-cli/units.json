@@ -1,0 +1,257 @@
+{
+ "exit": 2,
+ "runs": [
+  [
+   "eval --chord-tol .5 box.sculta",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval --chord-tol 1_000 box.sculta",
+   2,
+   "",
+   "ERR: --chord-tol must be positive and finite (got '1_000')\n",
+   []
+  ],
+  [
+   "eval --chord-tol 1e-3 box.sculta",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval --chord-tol 5. box.sculta",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval --chord-tol abc box.sculta",
+   2,
+   "",
+   "ERR: --chord-tol must be positive and finite (got 'abc')\n",
+   []
+  ],
+  [
+   "eval --chord-tol inf box.sculta",
+   2,
+   "",
+   "ERR: --chord-tol must be positive and finite (got 'inf')\n",
+   []
+  ],
+  [
+   "eval --chord-tol nan box.sculta",
+   2,
+   "",
+   "ERR: --chord-tol must be positive and finite (got 'nan')\n",
+   []
+  ],
+  [
+   "eval --unit ft --unit mm box.sculta",
+   0,
+   "OK [ms] parts=1 unit=mm\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval --unit in box.sculta",
+   0,
+   "OK [ms] parts=1 unit=in\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval --unit mm --unit in box.sculta",
+   0,
+   "OK [ms] parts=1 unit=in\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval -u box.sculta",
+   2,
+   "",
+   "ERR: unknown unit 'box.sculta' (valid: m, cm, mm, um, in, ft)\n",
+   []
+  ],
+  [
+   "eval -u micron box.sculta",
+   0,
+   "OK [ms] parts=1 unit=um\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval box.sculta --chord-tol \" 1\"",
+   2,
+   "",
+   "ERR: --chord-tol must be positive and finite (got ' 1')\n",
+   []
+  ],
+  [
+   "eval box.sculta --chord-tol \" 64\"",
+   2,
+   "",
+   "ERR: --chord-tol must be positive and finite (got ' 64')\n",
+   []
+  ],
+  [
+   "eval box.sculta --chord-tol \"+ 5\"",
+   2,
+   "",
+   "ERR: --chord-tol must be positive and finite (got '+ 5')\n",
+   []
+  ],
+  [
+   "eval box.sculta --chord-tol \"1e-3 \"",
+   2,
+   "",
+   "ERR: --chord-tol must be positive and finite (got '1e-3 ')\n",
+   []
+  ],
+  [
+   "eval box.sculta --chord-tol \"64 \"",
+   2,
+   "",
+   "ERR: --chord-tol must be positive and finite (got '64 ')\n",
+   []
+  ],
+  [
+   "eval box.sculta --chord-tol \"NaN\"",
+   2,
+   "",
+   "ERR: --chord-tol must be positive and finite (got 'NaN')\n",
+   []
+  ],
+  [
+   "eval box.sculta --chord-tol +0",
+   2,
+   "",
+   "ERR: --chord-tol must be positive and finite (got '+0')\n",
+   []
+  ],
+  [
+   "eval box.sculta --chord-tol 0b1",
+   2,
+   "",
+   "ERR: --chord-tol must be positive and finite (got '0b1')\n",
+   []
+  ],
+  [
+   "eval box.sculta --chord-tol 18446744073709551615",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval box.sculta --chord-tol 9999999999999999999999",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval box.sculta --unit \"\t64\"",
+   2,
+   "",
+   "ERR: unknown unit '64' (valid: m, cm, mm, um, in, ft)\n",
+   []
+  ],
+  [
+   "eval box.sculta --unit \" 1\"",
+   2,
+   "",
+   "ERR: unknown unit '1' (valid: m, cm, mm, um, in, ft)\n",
+   []
+  ],
+  [
+   "eval box.sculta --unit \" 64\"",
+   2,
+   "",
+   "ERR: unknown unit '64' (valid: m, cm, mm, um, in, ft)\n",
+   []
+  ],
+  [
+   "eval box.sculta --unit \"+inf\"",
+   2,
+   "",
+   "ERR: unknown unit '+inf' (valid: m, cm, mm, um, in, ft)\n",
+   []
+  ],
+  [
+   "eval box.sculta --unit 00",
+   2,
+   "",
+   "ERR: unknown unit '00' (valid: m, cm, mm, um, in, ft)\n",
+   []
+  ],
+  [
+   "eval box.sculta --unit 0064",
+   2,
+   "",
+   "ERR: unknown unit '0064' (valid: m, cm, mm, um, in, ft)\n",
+   []
+  ],
+  [
+   "eval box.sculta --unit 1E2",
+   2,
+   "",
+   "ERR: unknown unit '1e2' (valid: m, cm, mm, um, in, ft)\n",
+   []
+  ],
+  [
+   "eval box.sculta --unit 1_000",
+   2,
+   "",
+   "ERR: unknown unit '1_000' (valid: m, cm, mm, um, in, ft)\n",
+   []
+  ],
+  [
+   "eval box.sculta --unit 1e+2",
+   2,
+   "",
+   "ERR: unknown unit '1e+2' (valid: m, cm, mm, um, in, ft)\n",
+   []
+  ],
+  [
+   "eval box.sculta --unit 1e-3",
+   2,
+   "",
+   "ERR: unknown unit '1e-3' (valid: m, cm, mm, um, in, ft)\n",
+   []
+  ],
+  [
+   "eval box.sculta --unit 4294967296",
+   2,
+   "",
+   "ERR: unknown unit '4294967296' (valid: m, cm, mm, um, in, ft)\n",
+   []
+  ],
+  [
+   "eval box.sculta --unit 64.0",
+   2,
+   "",
+   "ERR: unknown unit '64.0' (valid: m, cm, mm, um, in, ft)\n",
+   []
+  ],
+  [
+   "eval box.sculta --unit 9999999999999999999999",
+   2,
+   "",
+   "ERR: unknown unit '9999999999999999999999' (valid: m, cm, mm, um, in, ft)\n",
+   []
+  ],
+  [
+   "eval box.sculta --unit infinity",
+   2,
+   "",
+   "ERR: unknown unit 'infinity' (valid: m, cm, mm, um, in, ft)\n",
+   []
+  ]
+ ]
+}

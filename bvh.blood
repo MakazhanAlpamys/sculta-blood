@@ -288,6 +288,15 @@ fn Bvh.build_as(boxes: [Bounds], centers: [V3], is_rounded: bool) -> Bvh {
     t
 }
 
+/// The lanes whose box does not reach the one from `lo` to `hi`, as bits.
+@inline
+fn BvhNode.lanes_apart(n: BvhNode, lo: V3, hi: V3) -> u32 {
+    let x = (std.simd.f64x4.from_array(n.hi_x) < std.simd.f64x4.splat(lo.x)) | (std.simd.f64x4.from_array(n.lo_x) > std.simd.f64x4.splat(hi.x))
+    let y = (std.simd.f64x4.from_array(n.hi_y) < std.simd.f64x4.splat(lo.y)) | (std.simd.f64x4.from_array(n.lo_y) > std.simd.f64x4.splat(hi.y))
+    let z = (std.simd.f64x4.from_array(n.hi_z) < std.simd.f64x4.splat(lo.z)) | (std.simd.f64x4.from_array(n.lo_z) > std.simd.f64x4.splat(hi.z))
+    std.simd.boolx4.bitmask(x | y | z)
+}
+
 /// Collect every entry whose leaf box comes within `eps` of `b`.
 pub fn Bvh.near(t: Bvh, b: Bounds, eps: f64, mut stack: Vec<u32>, mut out: Vec<u32>) {
     out.clear()
@@ -301,9 +310,10 @@ pub fn Bvh.near(t: Bvh, b: Bounds, eps: f64, mut stack: Vec<u32>, mut out: Vec<u
     while !stack.is_empty() {
         let at = stack[stack.len() - 1].to_u64()
         stack.truncate(stack.len() - 1)
+        let miss = t.nodes[at].lanes_apart(lo, hi)
         for k in 0..4 {
+            if miss >> k.to_u32() & 1 == 1 { continue }
             let n = t.nodes[at]
-            if n.hi_x[k] < lo.x || n.lo_x[k] > hi.x || n.hi_y[k] < lo.y || n.lo_y[k] > hi.y || n.hi_z[k] < lo.z || n.lo_z[k] > hi.z { continue }
             let first = n.first[k]
             if first == NONE { continue }
             if n.count[k] == 0 {

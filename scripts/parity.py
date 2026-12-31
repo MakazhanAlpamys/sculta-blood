@@ -17,9 +17,12 @@ every set of options in LINTS have to be equal character by character, as text a
 A `.jsonl` file holds the messages of an MCP session, which both servers get. All answers have to be
 equal, and so do the files that the servers write; pictures are compared by their pixels.
 
+An `.args` file holds command lines. Each runs in a new folder with a copy of the files next to it, and
+`< FILE` at the end gives it a file as input. Exit codes, output, messages and written files have to be equal.
+
 A line `# flags: --pivot base --smooth 50` in a script adds options to the command line.
 """
-import base64, json, math, os, pathlib, re, shlex, struct, subprocess, sys, tempfile, zlib
+import base64, json, math, os, pathlib, re, shlex, shutil, struct, subprocess, sys, tempfile, zlib
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -191,15 +194,46 @@ def compare_lint(script, options):
             out.append(f"{verb} {' '.join(form)} [{options}]: {first_change(want, got)}")
     return out
 
+def files_in(folder):
+    """The content of all files; of a picture, its pixels."""
+    files = {}
+    for path in sorted(pathlib.Path(folder).rglob("*")):
+        if path.is_file():
+            data = path.read_bytes()
+            files[path.relative_to(folder).as_posix()] = read_png(data) if data.startswith(b"\x89PNG") else data
+    return files
+
+def commands(binary, script):
+    """For each command line of a file: the line, the exit code, both outputs and the new files."""
+    out = []
+    for line in script.read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        command, _, source = line.partition(" < ")
+        with tempfile.TemporaryDirectory(prefix="sculta-parity-") as folder:
+            for path in script.parent.iterdir():
+                if path.suffix != ".args":
+                    shutil.copy(path, folder)
+            before = files_in(folder)
+            given = before[source] if source else b""
+            p = subprocess.run([str(binary), *shlex.split(command)], input=given, capture_output=True, cwd=folder, timeout=300)
+            files = {name: data for name, data in files_in(folder).items() if before.get(name) != data}
+        out.append((line, p.returncode, *(without_times(o.decode("utf-8").replace("\r\n", "\n")) for o in (p.stdout, p.stderr)), files))
+    return out
+
+def compare_commands(script):
+    out = []
+    for want, got in zip(commands(ORACLE, script), commands(OURS, script)):
+        if want[1:4] != got[1:4]:
+            out.append(f"{want[0]}: {want[1]} and {got[1]}, {first_change(want[2] + want[3], got[2] + got[3])}")
+        out += [f"{want[0]}: file {name}" for name in sorted(set(want[4]) | set(got[4])) if want[4].get(name) != got[4].get(name)]
+    return out
+
 def session(server, script):
     """The exit code of an MCP server, its answers, its messages and the files it writes."""
     with tempfile.TemporaryDirectory(prefix="sculta-parity-") as folder:
         p = subprocess.run(server, input=script.read_bytes(), capture_output=True, cwd=folder, timeout=300)
-        files = {}
-        for path in sorted(pathlib.Path(folder).rglob("*")):
-            if path.is_file():
-                data = path.read_bytes()
-                files[path.relative_to(folder).as_posix()] = read_png(data) if data.startswith(b"\x89PNG") else data
+        files = files_in(folder)
     answers = []
     for line in p.stdout.decode("utf-8").splitlines():
         pictures = []
@@ -224,6 +258,8 @@ def compare(script, text=True, files=True):
     try:
         if script.suffix == ".jsonl":
             return compare_session(script)
+        if script.suffix == ".args":
+            return compare_commands(script)
         out = diff(run(ORACLE, script, text), run(OURS, script, text))
         if files:
             out += compare_files(script, text)
@@ -238,6 +274,9 @@ def recorded(script):
     if script.suffix == ".jsonl":
         code, answers, messages, files = session(ORACLE_MCP, script)
         return {"exit": code, "answers": [a for a, _ in answers], "messages": messages, "files": sorted(files)}
+    if script.suffix == ".args":
+        runs = commands(ORACLE, script)
+        return {"exit": max(r[1] for r in runs), "runs": [[*r[:4], sorted(r[4])] for r in runs]}
     out = run(ORACLE, script)
     # These folders are about texts.
     if script.parent.name == "17-messages":
@@ -252,7 +291,7 @@ def main():
     files = "--no-files" not in sys.argv
     record = "--record" in sys.argv
     base = pathlib.Path(args[0]).resolve() if args else ROOT / "corpus"
-    scripts = sorted([*base.rglob("*.sculta"), *base.rglob("*.jsonl")])
+    scripts = sorted([*base.rglob("*.sculta"), *base.rglob("*.jsonl"), *base.rglob("*.args")])
     if not scripts:
         sys.exit(f"no scripts in {base}")
     if not record and not OURS.exists():

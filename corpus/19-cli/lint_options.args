@@ -1,0 +1,36 @@
+lint -
+lint -- thin_lint.sculta
+lint --contact-tolerance 0.01 --report-disjoint --json two.sculta
+lint --critique --json box.sculta
+lint --json --critique as_ne.sculta
+lint --json --critique as_str.sculta
+lint --json --critique coplanar.sculta
+lint --json --critique err_then_assert.sculta
+lint --json --critique overlap_union.sculta
+lint --json --critique sheet_open.sculta
+lint --json --critique touch.sculta
+lint --json --profile -x box.sculta
+lint --json badutf8.txt
+lint --json box.sculta
+lint --json err_zero.sculta
+lint --no-strict --json --critique as_comma.sculta
+lint --no-strict --json --critique bool_approx.sculta
+lint --no-strict --json --critique tangent.sculta
+lint --no-strict --json --critique touch.sculta
+lint --no-strict overlap_union.sculta
+lint --no-strict tangent.sculta
+lint --no-strict two_fail.sculta
+lint --profile PRINT box.sculta
+lint --profile box.sculta
+lint --profile print box.sculta
+lint --strict --json --critique as_after_err.sculta
+lint --strict --json --critique as_and.sculta
+lint --strict --json --critique err_then_assert.sculta
+lint --strict touch.sculta
+lint as_and.sculta
+lint badutf8.txt
+lint cyl.sculta --json --profile mechanical
+lint err_name.sculta
+lint zero_byte.sculta --json
+lint sheet0.sculta
+lint sphere.sculta --json --critique

@@ -1,0 +1,36 @@
+eval --JSON box.sculta
+eval --contact-tolerance
+eval --json as_comma.sculta
+eval --json err_big.sculta
+eval --json err_name.sculta
+eval --json err_then_assert.sculta
+eval --json sheet_open_pipe.sculta
+eval --json tangent.sculta
+eval --no-fs box.sculta
+eval --no-strict --json as_fail.sculta
+eval --no-strict --json overlap_union.sculta
+eval --no-strict as_fail.sculta
+eval --no-strict two_fail.sculta
+eval --profile print box.sculta
+eval --strict --no-strict --json as_fail.sculta
+eval --strict as_and.sculta
+eval --strict as_float.sculta
+eval --strict coplanar.sculta
+eval --strict sheet0.sculta
+eval --view
+eval --view bogus box.sculta
+eval --view top --mode bogus box.sculta
+eval -d --json box.sculta
+eval -d a box.sculta
+eval as_fail.sculta
+eval as_fail_nomsg.sculta
+eval box.sculta -- sphere.sculta
+eval box.sculta --contact-tolerance " 64"
+eval box.sculta --contact-tolerance 18446744073709551615
+eval box.sculta --contact-tolerance 1E2
+eval box.sculta --dialect "	64"
+eval box.sculta --dialect "-inf"
+eval box.sculta --dialect 00
+eval empty.sculta
+eval unknown_fn.sculta
+eval ws.sculta

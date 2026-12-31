@@ -52,8 +52,8 @@ fn Eval.subsurf(mut e: Eval, id: u32, a: Args, op_id: u32) -> Mesh needs { Libm 
     if levels == 0 { return m.to_owned() }
     let count = m.loops.len()
     for _ in 1..levels { count *= 4 }
-    if count > MAX_FACES {
-        fail fault("${a.ctx}: subsurf($asked) would produce ~$count faces, exceeding max_faces_per_part ($MAX_FACES). Lower levels (e.g. subsurf(1)) or reduce input segs before subsurf")
+    if count > e.scene.max_faces {
+        fail fault("${a.ctx}: subsurf($asked) would produce ~$count faces, exceeding max_faces_per_part (${e.scene.max_faces}). Lower levels (e.g. subsurf(1)) or reduce input segs before subsurf")
     }
     let out = m.subdivided(levels, crease, op_id)
     if crease is .None {

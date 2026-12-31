@@ -255,14 +255,14 @@ fn Mesh.crossing_pass(m: Mesh, axes: Option<[V3; 3]>, budget: u64) -> (Check, V3
         for k in near {
             let j = k.to_u64()
             if j <= i || !is_crossing(t.ids[i], t.tris[i], t.ids[j], t.tris[j]) { continue }
-            let p = t.ids[i]
-            let q = t.ids[j]
-            let sum = m.at(p.a).add(m.at(p.b)).add(m.at(p.c)).add(m.at(q.a)).add(m.at(q.b)).add(m.at(q.c))
-            return (.Overlap, sum.mul(1.0 / 6.0))
+            return (.Overlap, m.middle_of(t.ids[i], t.ids[j]))
         }
     }
     (.Clear, ZERO)
 }
+
+/// The middle of the corners of two triangles.
+fn Mesh.middle_of(m: Mesh, p: Tri, q: Tri) -> V3 { m.at(p.a).add(m.at(p.b)).add(m.at(p.c)).add(m.at(q.a)).add(m.at(q.b)).add(m.at(q.c)).mul(1.0 / 6.0) }
 
 /// Whether faces of a mesh pass through each other, and where.
 fn Mesh.find_crossing(m: Mesh, budget: u64) -> (Check, V3) {
@@ -534,44 +534,77 @@ fn Tiles.add_shell(mut t: Tiles, m: Mesh, i: Island, number: u64, u: Unit1) {
     for _ in t.shell.len()..t.tris.len() { t.shell.push(number.to_u32()) }
 }
 
-/// Whether separate shells of a mesh cross, share an area, or lie inside each other as solids.
-fn Mesh.find_overlap(m: Mesh) -> Check needs { Libm } {
-    let islands = m.islands()
-    if islands.len() < 2 { return .Clear }
-    let main = m.main_axes()
-    let check = m.overlap_pass(islands, .None, PROBE_BUDGET)
-    if check == .Unknown { check = m.overlap_pass(islands, .Some(main), PROBE_BUDGET) }
-    for a in spare_axes() {
-        if check == .Unknown { check = m.overlap_pass(islands, .Some(a), PROBE_BUDGET) }
-    }
-    if check == .Unknown { check = m.overlap_pass(islands, .Some(main), FULL_BUDGET) }
-    check
+/// What was found about faces that pass through each other.
+@derive(Copy)
+struct Faults {
+    /// Whether separate shells cross, share an area, or lie inside each other as solids.
+    shells: Check
+    /// Whether faces of one shell cross, and where. Only looked for when the shells are clear.
+    crossing: Check
+    at: V3
 }
 
-fn Mesh.overlap_pass(m: Mesh, islands: [Island], axes: Option<[V3; 3]>, budget: u64) -> Check needs { Libm } {
-    let .Some(u) = Unit1.of(m.bounds(), axes) else { return .Clear }
-    let t = Tiles.new()
-    let firsts = Vec.with_capacity<u64>(islands.len())
+/// Look for faces that pass through each other in a mesh of `count` shells.
+fn Mesh.find_faults(m: Mesh, count: u64) -> Faults needs { Libm } {
+    let shells: Check = .Clear
+    if count > 1 {
+        let islands = m.islands()
+        let (check, found) = m.overlap_pass(islands, .None, PROBE_BUDGET, !m.is_clear)
+        shells = check
+        // One search answers both questions, unless it takes too long.
+        if shells == .Clear && found is .Some(x) { return Faults { shells, crossing: x.0, at: x.1 } }
+        if shells == .Unknown {
+            let main = m.main_axes()
+            shells = m.overlap_pass(islands, .Some(main), PROBE_BUDGET, false).0
+            for a in spare_axes() {
+                if shells == .Unknown { shells = m.overlap_pass(islands, .Some(a), PROBE_BUDGET, false).0 }
+            }
+            if shells == .Unknown { shells = m.overlap_pass(islands, .Some(main), FULL_BUDGET, false).0 }
+        }
+    }
+    if shells != .Clear { return Faults { shells, crossing: .Unknown, at: ZERO } }
+    let (crossing, at) = m.find_crossing(FULL_BUDGET)
+    Faults { shells, crossing, at }
+}
+
+/// One search for overlapping shells. With `both` it also answers what `crossing_pass` would.
+fn Mesh.overlap_pass(m: Mesh, islands: [Island], axes: Option<[V3; 3]>, budget: u64, both: bool) -> (Check, Option<(Check, V3)>) needs { Libm } {
+    let .Some(u) = Unit1.of(m.bounds(), axes) else { return (.Clear, .None) }
+    let shell_of = Vec.filled<u32>(m.faces.len(), 0)
     for i in 0..islands.len() {
-        firsts.push(t.tris.len())
-        t.add_shell(m, islands[i], i, u)
+        for f in islands[i].faces { shell_of[f.to_u64()] = i.to_u32() }
+    }
+    let t = Tiles.new()
+    let firsts = Vec.filled<u64>(islands.len(), std.u64.MAX)
+    for f in 0..m.faces.len() {
+        let first = t.tris.len()
+        t.add_face(m, f, u)
+        for _ in first..t.tris.len() { t.shell.push(shell_of[f]) }
+        let i = shell_of[f].to_u64()
+        if t.tris.len() > first { firsts[i] = std.num.min(firsts[i], first) }
     }
     let tree = t.tree()
     let stack: Vec<u32> = []
     let near: Vec<u32> = []
     let work: u64 = 0
+    let crossing: (Check, V3) = (.Clear, ZERO)
     for i in 0..t.tris.len() {
         tree.near(t.tris[i].box, NEAR, mut stack, mut near)
         for k in near {
             let j = k.to_u64()
-            if j <= i || t.shell[i] == t.shell[j] { continue }
+            if j <= i { continue }
+            if t.shell[i] == t.shell[j] {
+                if both && crossing.0 == .Clear && is_crossing(t.ids[i], t.tris[i], t.ids[j], t.tris[j]) { crossing = (.Overlap, m.middle_of(t.ids[i], t.ids[j])) }
+                continue
+            }
             // A hollow may touch the wall around it.
             let are_solids = islands[t.shell[i].to_u64()].fullness > 0.0 && islands[t.shell[j].to_u64()].fullness > 0.0
-            if t.tris[i].passes_through(t.tris[j], are_solids) { return .Overlap }
+            if t.tris[i].passes_through(t.tris[j], are_solids) { return (.Overlap, .None) }
         }
         work += near.len() + 1
-        if work > budget { return .Unknown }
+        if work > budget { return (.Unknown, .None) }
     }
+    let found: Option<(Check, V3)> = if both { .Some(crossing) } else { .None }
     // No surfaces meet, so one point of a shell tells whether it is inside another one.
     let solids = Vec.with_capacity<bool>(islands.len())
     let count: u64 = 0
@@ -579,14 +612,13 @@ fn Mesh.overlap_pass(m: Mesh, islands: [Island], axes: Option<[V3; 3]>, budget: 
         solids.push(x.fullness > 1e-12)
         if x.fullness > 1e-12 { count += 1 }
     }
-    if count < 2 { return .Clear }
+    if count < 2 { return (.Clear, found) }
     for i in 0..islands.len() {
-        let is_empty = firsts[i] == if i + 1 < firsts.len() { firsts[i + 1] } else { t.tris.len() }
-        if !solids[i] || is_empty { continue }
-        let .Some(around) = t.count_around(tree, t.tris[firsts[i]].center(), i, solids, mut work, budget) else { return .Unknown }
-        if around > 0 { return .Overlap }
+        if !solids[i] || firsts[i] == std.u64.MAX { continue }
+        let .Some(around) = t.count_around(tree, t.tris[firsts[i]].center(), i, solids, mut work, budget) else { return (.Unknown, .None) }
+        if around > 0 { return (.Overlap, .None) }
     }
-    .Clear
+    (.Clear, found)
 }
 
 /// Whether some shell is turned inside out: a hollow that is not inside a solid.

@@ -36,13 +36,15 @@ fn values_of(args: [str], flag: str) -> Vec<Option<str>> {
 
 /// Read the options of `sculta mcp`. Like the original it ignores options that it does not know.
 fn Server.new(args: [str]) -> Server needs { std.sys.Fs, std.sys.Env } fails { Misuse } {
+    let out = new_server()
+    out.scene.max_faces = usual_max_faces()
     for flag in ["--max-faces", "--max-import-bytes"] {
         for v in values_of(args, flag) {
             let .Some(text) = v else { fail Misuse { why: "$flag requires a positive integer" } }
-            check_limit(flag, text)?
+            let n = parse_limit(flag, text)?
+            if flag == "--max-faces" { out.scene.max_faces = n }
         }
     }
-    let out = new_server()
     let journals = values_of(args, "--log")
     journals.push(std.sys.Env.var("SCULTA_MCP_LOG"))
     for v in journals {
@@ -82,8 +84,14 @@ fn Server.is_outside(v: Server, path: str) -> bool needs { std.sys.Fs } {
 
 fn Server.check_paths(v: Server, paths: [str]) needs { std.sys.Fs } fails { Refused } {
     for path in paths {
-        if v.is_outside(path) { fail refuse("output path '$path' is outside the allowed --root folder(s): ${std.text.join(v.roots, ", ")}") }
+        if v.is_outside(path) { fail refuse("output path '$path' is outside the allowed --root folder(s): ${std.text.join(v.roots.map { root => long_path(root) }, ", ")}") }
     }
+}
+
+/// A full path as the original writes it: Windows has a longer form that no limit applies to.
+fn long_path(path: str) -> str {
+    if !(std.path.host_flavor() is .Windows) { return path.clone() }
+    if path.starts_with("\\\\") { "\\\\?\\UNC${path[1..]}" } else { "\\\\?\\$path" }
 }
 
 /// The largest message, as in the original.

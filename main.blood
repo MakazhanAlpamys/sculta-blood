@@ -8,7 +8,7 @@ fn read_script(file: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Fau
     }
     let b = bytes.view_of()
     let start: u64 = if b.len() >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF { 3 } else { 0 }
-    std.text.from_utf8_slice(b[start..]) catch { std.Malformed { .. } => fail fault("cannot read '$file': stream did not contain valid UTF-8") }
+    std.text.from_utf8_slice(b[start..]) catch { std.Malformed { .. } => fail fault("${if file == "-" { "stdin read failed" } else { "cannot read '$file'" }}: stream did not contain valid UTF-8") }
 }
 
 /// Print an error where scripts look for it, after the warnings that came before it.
@@ -57,7 +57,7 @@ fn draw_preview(mut s: Scene, shot: Shot, path: str, whole_scene: bool) needs { 
     write_file(path, bytes) catch { std.sys.IoError { kind, .. } => fail fault("render failed: write $path: ${kind.message()}") }
 }
 
-fn evaluate(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, Libm } fails { std.sys.IoError } {
+fn evaluate(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, Libm } fails { std.sys.IoError } {
     let src = read_script(o.file) catch {
         Fault { msg, .. } => {
             report_failure(msg, [], o.json)?
@@ -65,6 +65,7 @@ fn evaluate(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, Libm } fails { 
         }
     }
     let s = Scene.new()
+    s.max_faces = o.max_faces ?? usual_max_faces()
     s.strict = o.strict
     s.chord_tol = o.chord_tol
     s.state.pivot = o.pivot

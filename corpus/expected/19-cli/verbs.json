@@ -1,0 +1,96 @@
+{
+ "exit": 2,
+ "runs": [
+  [
+   "--",
+   2,
+   "",
+   "ERR: unknown subcommand '--'. Run `sculta --help`.\n",
+   []
+  ],
+  [
+   "-- box.sculta",
+   2,
+   "",
+   "ERR: unknown subcommand '--'. Run `sculta --help`.\n",
+   []
+  ],
+  [
+   "--dialect pipe",
+   2,
+   "",
+   "ERR: unknown subcommand '--dialect'. Run `sculta --help`.\n",
+   []
+  ],
+  [
+   "EVAL box.sculta",
+   2,
+   "",
+   "ERR: unknown subcommand 'EVAL'. Run `sculta --help`.\n",
+   []
+  ],
+  [
+   "Eval box.sculta",
+   2,
+   "",
+   "ERR: unknown subcommand 'Eval'. Run `sculta --help`.\n",
+   []
+  ],
+  [
+   "Lint box.sculta",
+   2,
+   "",
+   "ERR: unknown subcommand 'Lint'. Run `sculta --help`.\n",
+   []
+  ],
+  [
+   "RENDER box.sculta --out a.png",
+   2,
+   "",
+   "ERR: unknown subcommand 'RENDER'. Run `sculta --help`.\n",
+   []
+  ],
+  [
+   "bogus",
+   2,
+   "",
+   "ERR: unknown subcommand 'bogus'. Run `sculta --help`.\n",
+   []
+  ],
+  [
+   "docs",
+   2,
+   "",
+   "ERR: unknown subcommand 'docs'. Run `sculta spec` for the language reference or `sculta --help` for usage.\n",
+   []
+  ],
+  [
+   "eval-box",
+   2,
+   "",
+   "ERR: unknown subcommand 'eval-box'. Run `sculta --help`.\n",
+   []
+  ],
+  [
+   "evall box.sculta",
+   2,
+   "",
+   "ERR: unknown subcommand 'evall'. Run `sculta --help`.\n",
+   []
+  ],
+  [
+   "frobnicate",
+   2,
+   "",
+   "ERR: unknown subcommand 'frobnicate'. Run `sculta --help`.\n",
+   []
+  ],
+  [
+   "spec-x",
+   2,
+   "",
+   "ERR: unknown subcommand 'spec-x'. Run `sculta --help`.\n",
+   []
+  ]
+ ]
+}

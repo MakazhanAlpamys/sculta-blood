@@ -1,0 +1,1 @@
+b = sphere(5, segs=3, rings=3)

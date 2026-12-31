@@ -1,0 +1,257 @@
+{
+ "exit": 2,
+ "runs": [
+  [
+   "eval --pivot CENTER box.sculta",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval --pivot base --smooth 35 smooth_stmt.sculta",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6.000 bbox=[-0.50,-1.00,-1.50]..[0.50,1.00,1.50] size=[1.00,2.00,3.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval --pivot origin box.sculta",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval --smooth -- box.sculta",
+   2,
+   "",
+   "ERR: --smooth requires an angle in degrees (e.g. 35; 0 = flat)\n",
+   []
+  ],
+  [
+   "eval --smooth --json box.sculta",
+   2,
+   "",
+   "ERR: --smooth requires an angle in degrees (e.g. 35; 0 = flat)\n",
+   []
+  ],
+  [
+   "eval --smooth 35 box.sculta",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval --smooth inf box.sculta",
+   2,
+   "",
+   "ERR: --smooth requires an angle in degrees (e.g. 35; 0 = flat)\n",
+   []
+  ],
+  [
+   "eval --smooth nan box.sculta",
+   2,
+   "",
+   "ERR: --smooth requires an angle in degrees (e.g. 35; 0 = flat)\n",
+   []
+  ],
+  [
+   "eval box.sculta --pivot \" 64\"",
+   2,
+   "",
+   "ERR: unknown pivot '64' (expected origin, center, base, or a point (x,y,z))\n",
+   []
+  ],
+  [
+   "eval box.sculta --pivot \"+ 5\"",
+   2,
+   "",
+   "ERR: unknown pivot '+ 5' (expected origin, center, base, or a point (x,y,z))\n",
+   []
+  ],
+  [
+   "eval box.sculta --pivot \"+inf\"",
+   2,
+   "",
+   "ERR: unknown pivot '+inf' (expected origin, center, base, or a point (x,y,z))\n",
+   []
+  ],
+  [
+   "eval box.sculta --pivot \"64 \"",
+   2,
+   "",
+   "ERR: unknown pivot '64' (expected origin, center, base, or a point (x,y,z))\n",
+   []
+  ],
+  [
+   "eval box.sculta --pivot 0b1",
+   2,
+   "",
+   "ERR: unknown pivot '0b1' (expected origin, center, base, or a point (x,y,z))\n",
+   []
+  ],
+  [
+   "eval box.sculta --pivot 18446744073709551615",
+   2,
+   "",
+   "ERR: unknown pivot '18446744073709551615' (expected origin, center, base, or a point (x,y,z))\n",
+   []
+  ],
+  [
+   "eval box.sculta --pivot 1_000",
+   2,
+   "",
+   "ERR: unknown pivot '1_000' (expected origin, center, base, or a point (x,y,z))\n",
+   []
+  ],
+  [
+   "eval box.sculta --pivot 1e+2",
+   2,
+   "",
+   "ERR: unknown pivot '1e+2' (expected origin, center, base, or a point (x,y,z))\n",
+   []
+  ],
+  [
+   "eval box.sculta --pivot 1e-3",
+   2,
+   "",
+   "ERR: unknown pivot '1e-3' (expected origin, center, base, or a point (x,y,z))\n",
+   []
+  ],
+  [
+   "eval box.sculta --pivot 9999999999999999999999",
+   2,
+   "",
+   "ERR: unknown pivot '9999999999999999999999' (expected origin, center, base, or a point (x,y,z))\n",
+   []
+  ],
+  [
+   "eval box.sculta --pivot infinity",
+   2,
+   "",
+   "ERR: unknown pivot 'infinity' (expected origin, center, base, or a point (x,y,z))\n",
+   []
+  ],
+  [
+   "eval box.sculta --smooth \"\t64\"",
+   2,
+   "",
+   "ERR: --smooth requires an angle in degrees (e.g. 35; 0 = flat)\n",
+   []
+  ],
+  [
+   "eval box.sculta --smooth \" 1\"",
+   2,
+   "",
+   "ERR: --smooth requires an angle in degrees (e.g. 35; 0 = flat)\n",
+   []
+  ],
+  [
+   "eval box.sculta --smooth \" 64\"",
+   2,
+   "",
+   "ERR: --smooth requires an angle in degrees (e.g. 35; 0 = flat)\n",
+   []
+  ],
+  [
+   "eval box.sculta --smooth \"+ 5\"",
+   2,
+   "",
+   "ERR: --smooth requires an angle in degrees (e.g. 35; 0 = flat)\n",
+   []
+  ],
+  [
+   "eval box.sculta --smooth \"+inf\"",
+   2,
+   "",
+   "ERR: --smooth requires an angle in degrees (e.g. 35; 0 = flat)\n",
+   []
+  ],
+  [
+   "eval box.sculta --smooth \"-inf\"",
+   2,
+   "",
+   "ERR: --smooth requires an angle in degrees (e.g. 35; 0 = flat)\n",
+   []
+  ],
+  [
+   "eval box.sculta --smooth \"1,5\"",
+   2,
+   "",
+   "ERR: --smooth requires an angle in degrees (e.g. 35; 0 = flat)\n",
+   []
+  ],
+  [
+   "eval box.sculta --smooth \"1e-3 \"",
+   2,
+   "",
+   "ERR: --smooth requires an angle in degrees (e.g. 35; 0 = flat)\n",
+   []
+  ],
+  [
+   "eval box.sculta --smooth \"64 \"",
+   2,
+   "",
+   "ERR: --smooth requires an angle in degrees (e.g. 35; 0 = flat)\n",
+   []
+  ],
+  [
+   "eval box.sculta --smooth 00",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval box.sculta --smooth 0064",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval box.sculta --smooth 1_000",
+   2,
+   "",
+   "ERR: --smooth requires an angle in degrees (e.g. 35; 0 = flat)\n",
+   []
+  ],
+  [
+   "eval box.sculta --smooth 1e+2",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval box.sculta --smooth 4294967296",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval box.sculta --smooth 64.0",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval box.sculta --smooth 9999999999999999999999",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval box.sculta --smooth infinity",
+   2,
+   "",
+   "ERR: --smooth requires an angle in degrees (e.g. 35; 0 = flat)\n",
+   []
+  ]
+ ]
+}

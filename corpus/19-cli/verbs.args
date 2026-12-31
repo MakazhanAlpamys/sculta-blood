@@ -1,0 +1,13 @@
+--
+-- box.sculta
+--dialect pipe
+EVAL box.sculta
+Eval box.sculta
+Lint box.sculta
+RENDER box.sculta --out a.png
+bogus
+docs
+eval-box
+evall box.sculta
+frobnicate
+spec-x

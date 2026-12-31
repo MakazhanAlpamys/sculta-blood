@@ -1,0 +1,257 @@
+{
+ "exit": 3,
+ "runs": [
+  [
+   "eval --JSON box.sculta",
+   2,
+   "",
+   "ERR: unknown flag '--JSON'. Run `sculta --help`.\n",
+   []
+  ],
+  [
+   "eval --contact-tolerance",
+   2,
+   "",
+   "ERR: --contact-tolerance requires a length in model units\n",
+   []
+  ],
+  [
+   "eval --json as_comma.sculta",
+   3,
+   "{\"error\":\"line 2: invariant violation on 'assert': msg, with comma (expected 1.000000 == 2.000000 (delta=-1.000000)) (auto-rolled back)\",\"ok\":false}\n",
+   "",
+   []
+  ],
+  [
+   "eval --json err_big.sculta",
+   0,
+   "{\"ok\":true,\"boolean_approximate\":false,\"elapsed_ms\":0,\"parts\":{\"b\":{\"verts\":8,\"edges\":12,\"faces\":6,\"tris\":12,\"euler\":2,\"genus\":0,\"watertight\":true,\"consistent_winding\":true,\"non_manifold_edges\":0,\"non_manifold_verts\":0,\"boundary_edges\":0,\"degenerate_faces\":0,\"nan_verts\":0,\"components\":1,\"signed_volume\":1000000000.0,\"volume\":1000000000.0,\"surface_area\":6000000.0,\"bbox_min\":[-500.0,-500.0,-500.0],\"bbox_max\":[500.0,500.0,500.0],\"size\":[1000.0,1000.0,1000.0],\"tags\":{\"back\":1,\"bottom\":1,\"front\":1,\"left\":1,\"right\":1,\"top\":1}}},\"diff\":\"+b (vol=1000000000.000)\",\"warnings\":[],\"text\":\"OK [ms] parts=1\\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=1000000000.000 bbox=[-500.00,-500.00,-500.00]..[500.00,500.00,500.00] size=[1000.00,1000.00,1000.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\ndiff: +b (vol=1000000000.000)\"}\n",
+   "",
+   []
+  ],
+  [
+   "eval --json err_name.sculta",
+   1,
+   "{\"error\":\"line 1: nosuch(): unknown function 'nosuch'; accepted: box, cyl, cylinder, prism, cone, frustum, sphere, icosphere, torus, revolve, arc_tube, tube, extrude2d, pipe, hollow_cyl, loft, sheet, facets, thread, helix, sweep, text3d, text, gear, bevel_gear, worm, heightfield, conform, load_csv, load_json, load, import, load_scene, load_solid, include, slope, bezier, nurbs, bspline, rect2d, circle2d, ellipse2d, slot2d, regpoly2d, fillet2d, chamfer2d, offset2d, union2d, cut2d, intersect2d, clearance, swing_clear, slide_clear, grounded, connected, section, section_loops, section_area, volume, size_x, size_y, size_z, features, facts, checkpoint, rollback, undo, units, unit, chord_tol, del, remove, group, inst, instance, between, tangents, decal_anchor, anchor, sqrt, sin, cos, tan, asin, acos, atan, atan2, abs, deg, rad, floor, ceil, round, min, max, clamp, pow, rand, noise, scatter, len, sum, add, union, cut, sub, diff, intersect, smooth_add, sadd, smooth_cut, scut, smooth_intersect, sintersect, repair, bevel, shell, offset, extrude, inset, subsurf, subdiv, move, translate, rot, rotate, scale, align_z0, align, on, place_on, mat, material, color, mirror, pattern_linear, array, pattern_radial, radial, decimate, lod, smooth, flat, solidify, deform, map_surface, unwrap, uv, vcolor, bake_color, remesh, bisect, imprint, grid_on, pivot, intent\",\"ok\":false}\n",
+   "",
+   []
+  ],
+  [
+   "eval --json err_then_assert.sculta",
+   1,
+   "{\"error\":\"line 2: nosuch(): unknown function 'nosuch'; accepted: box, cyl, cylinder, prism, cone, frustum, sphere, icosphere, torus, revolve, arc_tube, tube, extrude2d, pipe, hollow_cyl, loft, sheet, facets, thread, helix, sweep, text3d, text, gear, bevel_gear, worm, heightfield, conform, load_csv, load_json, load, import, load_scene, load_solid, include, slope, bezier, nurbs, bspline, rect2d, circle2d, ellipse2d, slot2d, regpoly2d, fillet2d, chamfer2d, offset2d, union2d, cut2d, intersect2d, clearance, swing_clear, slide_clear, grounded, connected, section, section_loops, section_area, volume, size_x, size_y, size_z, features, facts, checkpoint, rollback, undo, units, unit, chord_tol, del, remove, group, inst, instance, between, tangents, decal_anchor, anchor, sqrt, sin, cos, tan, asin, acos, atan, atan2, abs, deg, rad, floor, ceil, round, min, max, clamp, pow, rand, noise, scatter, len, sum, add, union, cut, sub, diff, intersect, smooth_add, sadd, smooth_cut, scut, smooth_intersect, sintersect, repair, bevel, shell, offset, extrude, inset, subsurf, subdiv, move, translate, rot, rotate, scale, align_z0, align, on, place_on, mat, material, color, mirror, pattern_linear, array, pattern_radial, radial, decimate, lod, smooth, flat, solidify, deform, map_surface, unwrap, uv, vcolor, bake_color, remesh, bisect, imprint, grid_on, pivot, intent\",\"ok\":false}\n",
+   "",
+   []
+  ],
+  [
+   "eval --json sheet_open_pipe.sculta",
+   1,
+   "{\"error\":\"line 1: sheet(): sheet requires at least 2 rows of 3D points\",\"ok\":false}\n",
+   "",
+   []
+  ],
+  [
+   "eval --json tangent.sculta",
+   1,
+   "{\"error\":\"line 2: | cut(): missing operand mesh\",\"ok\":false}\n",
+   "",
+   []
+  ],
+  [
+   "eval --no-fs box.sculta",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval --no-strict --json as_fail.sculta",
+   1,
+   "{\"error\":\"line 2: invariant violation on 'assert': must hold (expected 1.000000 == 2.000000 (delta=-1.000000)) (auto-rolled back)\",\"ok\":false}\n",
+   "",
+   []
+  ],
+  [
+   "eval --no-strict --json overlap_union.sculta",
+   1,
+   "{\"error\":\"line 2: | add(): missing operand mesh\",\"ok\":false}\n",
+   "",
+   []
+  ],
+  [
+   "eval --no-strict as_fail.sculta",
+   1,
+   "",
+   "ERR: line 2: invariant violation on 'assert': must hold (expected 1.000000 == 2.000000 (delta=-1.000000)) (auto-rolled back)\n",
+   []
+  ],
+  [
+   "eval --no-strict two_fail.sculta",
+   1,
+   "",
+   "ERR: line 3: invariant violation on 'assert': b (expected 1.000000 == 2.000000 (delta=-1.000000)) (auto-rolled back)\n",
+   []
+  ],
+  [
+   "eval --profile print box.sculta",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval --strict --no-strict --json as_fail.sculta",
+   1,
+   "{\"error\":\"line 2: invariant violation on 'assert': must hold (expected 1.000000 == 2.000000 (delta=-1.000000)) (auto-rolled back)\",\"ok\":false}\n",
+   "",
+   []
+  ],
+  [
+   "eval --strict as_and.sculta",
+   1,
+   "",
+   "ERR: line 2: unexpected identifier 'and' after end of statement (one statement per line, or separate with ';')\n",
+   []
+  ],
+  [
+   "eval --strict as_float.sculta",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=1.000 bbox=[-0.50,-0.50,-0.50]..[0.50,0.50,0.50] size=[1.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=1.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval --strict coplanar.sculta",
+   1,
+   "",
+   "ERR: line 2: | cut(): missing operand mesh\n",
+   []
+  ],
+  [
+   "eval --strict sheet0.sculta",
+   1,
+   "",
+   "ERR: line 1: sheet(): sheet thickness must be > 0 (or pass open=true for a single-sided open sheet outside --strict)\n",
+   []
+  ],
+  [
+   "eval --view",
+   2,
+   "",
+   "ERR: --view requires value (quad|front|back|right|left|top|iso)\n",
+   []
+  ],
+  [
+   "eval --view bogus box.sculta",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval --view top --mode bogus box.sculta",
+   2,
+   "",
+   "ERR: unknown render mode 'bogus' (expected shaded|section|wire|scale)\n",
+   []
+  ],
+  [
+   "eval -d --json box.sculta",
+   2,
+   "",
+   "ERR: --dialect requires value (pipe|compact)\n",
+   []
+  ],
+  [
+   "eval -d a box.sculta",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval as_fail.sculta",
+   3,
+   "",
+   "ERR: line 2: invariant violation on 'assert': must hold (expected 1.000000 == 2.000000 (delta=-1.000000)) (auto-rolled back)\n",
+   []
+  ],
+  [
+   "eval as_fail_nomsg.sculta",
+   3,
+   "",
+   "ERR: line 2: invariant violation on 'assert': expected 2.000000 < 1.000000 (delta=+1.000000) (auto-rolled back)\n",
+   []
+  ],
+  [
+   "eval box.sculta -- sphere.sculta",
+   2,
+   "",
+   "ERR: unexpected extra input file 'sphere.sculta' (only one script file is accepted)\n",
+   []
+  ],
+  [
+   "eval box.sculta --contact-tolerance \" 64\"",
+   2,
+   "",
+   "ERR: --contact-tolerance must be positive and finite (got ' 64')\n",
+   []
+  ],
+  [
+   "eval box.sculta --contact-tolerance 18446744073709551615",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval box.sculta --contact-tolerance 1E2",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval box.sculta --dialect \"\t64\"",
+   2,
+   "",
+   "ERR: unknown dialect '\t64' (use 'pipe' or 'compact')\n",
+   []
+  ],
+  [
+   "eval box.sculta --dialect \"-inf\"",
+   2,
+   "",
+   "ERR: unknown dialect '-inf' (use 'pipe' or 'compact')\n",
+   []
+  ],
+  [
+   "eval box.sculta --dialect 00",
+   2,
+   "",
+   "ERR: unknown dialect '00' (use 'pipe' or 'compact')\n",
+   []
+  ],
+  [
+   "eval empty.sculta",
+   0,
+   "OK [ms] parts=0\n",
+   "",
+   []
+  ],
+  [
+   "eval unknown_fn.sculta",
+   1,
+   "",
+   "ERR: line 1: nosuchfn(): unknown function 'nosuchfn'; accepted: box, cyl, cylinder, prism, cone, frustum, sphere, icosphere, torus, revolve, arc_tube, tube, extrude2d, pipe, hollow_cyl, loft, sheet, facets, thread, helix, sweep, text3d, text, gear, bevel_gear, worm, heightfield, conform, load_csv, load_json, load, import, load_scene, load_solid, include, slope, bezier, nurbs, bspline, rect2d, circle2d, ellipse2d, slot2d, regpoly2d, fillet2d, chamfer2d, offset2d, union2d, cut2d, intersect2d, clearance, swing_clear, slide_clear, grounded, connected, section, section_loops, section_area, volume, size_x, size_y, size_z, features, facts, checkpoint, rollback, undo, units, unit, chord_tol, del, remove, group, inst, instance, between, tangents, decal_anchor, anchor, sqrt, sin, cos, tan, asin, acos, atan, atan2, abs, deg, rad, floor, ceil, round, min, max, clamp, pow, rand, noise, scatter, len, sum, add, union, cut, sub, diff, intersect, smooth_add, sadd, smooth_cut, scut, smooth_intersect, sintersect, repair, bevel, shell, offset, extrude, inset, subsurf, subdiv, move, translate, rot, rotate, scale, align_z0, align, on, place_on, mat, material, color, mirror, pattern_linear, array, pattern_radial, radial, decimate, lod, smooth, flat, solidify, deform, map_surface, unwrap, uv, vcolor, bake_color, remesh, bisect, imprint, grid_on, pivot, intent\n",
+   []
+  ],
+  [
+   "eval ws.sculta",
+   0,
+   "OK [ms] parts=0\n",
+   "",
+   []
+  ]
+ ]
+}

@@ -12,7 +12,18 @@ door = box(0.9, 0.4, 2, at=(0.8, 0, 0), z0=0)
 sculta eval wall.sculta                          # check the parts and print their statistics
 sculta eval wall.sculta --scene --out wall.glb   # also export them; .stl and .obj work too
 sculta render wall.sculta --scene --out wall.png # draw a preview; see --view and --mode
+sculta lint wall.sculta                          # look for probable mistakes and for parts that collide
+sculta spec                                      # describe the language; also: sculta spec patterns
 ```
+
+`sculta mcp` serves the engine to a coding agent with the Model Context Protocol over standard input and output. The
+agent gets the tools `eval`, `inspect`, `tx` and `export` for one scene that it changes step by step:
+
+```json
+{ "mcpServers": { "sculta": { "command": "C:/path/to/sculta.exe", "args": ["mcp", "--root", "C:/path/to/project"] } } }
+```
+
+`--root` limits the folders that the agent may write to, and `--log FILE` keeps a journal of all calls.
 
 The goal is a smaller engine that behaves exactly like the original. `corpus/` holds scripts whose results are
 compared with the original binary. `PROGRESS.md` says what works, what differs and why.
@@ -24,7 +35,6 @@ Needs Blood 0.0.28 and, on Windows, Clang 16+ with the MSVC build tools.
 blood build                       # makes sculta.exe
 blood test
 python scripts/parity.py          # compare with the reference in oracle/
-python scripts/parity.py --text   # compare report texts and error messages too
 python scripts/fuzz.py exports 500 --text    # the same for random scripts
 python scripts/show.py FILE       # where the report of one script differs
 python scripts/bench.py FILE...   # time both programs

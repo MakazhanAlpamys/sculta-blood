@@ -1,0 +1,36 @@
+spec " limits "
+spec -
+spec --dialect
+spec --json
+spec --topic curves
+spec --topic patterns
+spec --topic remesh
+spec --topic scene
+spec --topic=limits
+spec --topic=patterns
+spec -d
+spec -d -t patterns
+spec -d default
+spec -t
+spec -t bogus
+spec -t limits -t deform
+spec -t patterns --topic deform
+spec -x
+spec LIMITS
+spec Limits
+spec PATTERNS
+spec Stdlib
+spec UV
+spec curves
+spec deform
+spec hardware
+spec idioms
+spec lib
+spec limits
+spec limits extra
+spec macros
+spec normals
+spec patterns extra
+spec remesh
+spec scene
+spec topic

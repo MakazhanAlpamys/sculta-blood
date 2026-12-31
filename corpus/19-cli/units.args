@@ -1,0 +1,36 @@
+eval --chord-tol .5 box.sculta
+eval --chord-tol 1_000 box.sculta
+eval --chord-tol 1e-3 box.sculta
+eval --chord-tol 5. box.sculta
+eval --chord-tol abc box.sculta
+eval --chord-tol inf box.sculta
+eval --chord-tol nan box.sculta
+eval --unit ft --unit mm box.sculta
+eval --unit in box.sculta
+eval --unit mm --unit in box.sculta
+eval -u box.sculta
+eval -u micron box.sculta
+eval box.sculta --chord-tol " 1"
+eval box.sculta --chord-tol " 64"
+eval box.sculta --chord-tol "+ 5"
+eval box.sculta --chord-tol "1e-3 "
+eval box.sculta --chord-tol "64 "
+eval box.sculta --chord-tol "NaN"
+eval box.sculta --chord-tol +0
+eval box.sculta --chord-tol 0b1
+eval box.sculta --chord-tol 18446744073709551615
+eval box.sculta --chord-tol 9999999999999999999999
+eval box.sculta --unit "	64"
+eval box.sculta --unit " 1"
+eval box.sculta --unit " 64"
+eval box.sculta --unit "+inf"
+eval box.sculta --unit 00
+eval box.sculta --unit 0064
+eval box.sculta --unit 1E2
+eval box.sculta --unit 1_000
+eval box.sculta --unit 1e+2
+eval box.sculta --unit 1e-3
+eval box.sculta --unit 4294967296
+eval box.sculta --unit 64.0
+eval box.sculta --unit 9999999999999999999999
+eval box.sculta --unit infinity

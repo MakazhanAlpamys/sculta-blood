@@ -32,6 +32,7 @@ struct Options {
     /// Look for probable mistakes in the finished scene.
     critique: bool
     lint: LintOptions
+    max_faces: Option<u64>
 }
 
 const USAGE: str = """
@@ -82,24 +83,35 @@ fn value_of(args: [str], i: u64, need: str) -> str fails { Misuse } {
 fn not_yet(what: str) -> Misuse { Misuse { why: "$what is not implemented in sculta-blood yet" } }
 
 fn parse_dialect(args: [str], i: u64) fails { Misuse } {
-    let name = std.text.ascii_lower_str(value_of(args, i, "value (pipe|compact)") catch { Misuse { .. } => fail Misuse { why: "--dialect requires value (pipe|compact)" } })
-    match name {
+    let name = value_of(args, i, "value (pipe|compact)") catch { Misuse { .. } => fail Misuse { why: "--dialect requires value (pipe|compact)" } }
+    match std.text.ascii_lower_str(name) {
         "pipe" | "sculta-pipe" | "a" | "default" => {}
         "compact" | "dsl" | "sculta-dsl" | "b" => fail not_yet("the compact dialect")
         _ => fail Misuse { why: "unknown dialect '$name' (use 'pipe' or 'compact')" }
     }
 }
 
-/// Check a limit for imported files. No operation imports files yet.
-fn check_limit(flag: str, text: str) fails { Misuse } {
+/// A positive number, or 0 for anything else.
+fn count_in(text: str) -> u64 {
     let digits = if text.starts_with("+") { text[1..].clone() } else { text.clone() }
-    let n = std.num.parse_u64(digits) catch { std.Malformed { .. } | std.Overflow { .. } => 0 }
+    std.num.parse_u64(digits) catch { std.Malformed { .. } | std.Overflow { .. } => 0 }
+}
+
+fn parse_limit(flag: str, text: str) -> u64 fails { Misuse } {
+    let n = count_in(text)
     if n == 0 { fail Misuse { why: "$flag must be a positive integer (got '$text')" } }
+    n
+}
+
+/// How many faces a part may have if no option says it.
+fn usual_max_faces() -> u64 needs { std.sys.Env } {
+    let n = count_in(bare(std.sys.Env.var("SCULTA_MAX_FACES") ?? ""))
+    if n > 0 { n } else { MAX_FACES }
 }
 
 fn parse_options(args: [str], verb: Verb) -> Options needs { std.sys.Stdio } fails { Misuse } {
     let is_render = verb == .Render
-    let o = Options { file: "-", strict: true, json: false, unit: .None, chord_tol: .None, outs: [], whole_scene: false, pivot: .Origin, smooth_deg: .None, renders: [], shot: Shot {}, verb, critique: verb == .Lint, lint: LintOptions {} }
+    let o = Options { file: "-", strict: true, json: false, unit: .None, chord_tol: .None, outs: [], whole_scene: false, pivot: .Origin, smooth_deg: .None, renders: [], shot: Shot {}, verb, critique: verb == .Lint, lint: LintOptions {}, max_faces: .None }
     let has_raw_box = false
     let lists_apart = false
     let tolerance = Option<f64>.None
@@ -162,7 +174,9 @@ fn parse_options(args: [str], verb: Verb) -> Options needs { std.sys.Stdio } fai
                 i += 1
             }
             "--max-faces" | "--max-import-bytes" => {
-                check_limit(a, value_of(args, i - 1, "a positive integer")?)?
+                let n = parse_limit(a, value_of(args, i - 1, "a positive integer")?)?
+                // No operation imports files yet.
+                if a == "--max-faces" { o.max_faces = .Some(n) }
                 i += 1
             }
             "--critique" => { o.critique = true }
@@ -194,7 +208,7 @@ fn parse_options(args: [str], verb: Verb) -> Options needs { std.sys.Stdio } fai
                 i += 1
             }
             "--unit" | "-u" => {
-                let name = value_of(args, i - 1, "value (m|cm|mm|um|in|ft)")?
+                let name = value_of(args, i - 1, "") catch { Misuse { .. } => fail Misuse { why: "--unit requires value (m|cm|mm|um|in|ft)" } }
                 o.unit = .Some(Unit.parse(name) catch { Fault { msg, .. } => fail Misuse { why: msg } })
                 i += 1
             }

@@ -1,0 +1,257 @@
+{
+ "exit": 2,
+ "runs": [
+  [
+   "eval --max-faces -1 box.sculta",
+   2,
+   "",
+   "ERR: --max-faces must be a positive integer (got '-1')\n",
+   []
+  ],
+  [
+   "eval --max-faces 0 box.sculta",
+   2,
+   "",
+   "ERR: --max-faces must be a positive integer (got '0')\n",
+   []
+  ],
+  [
+   "eval --max-faces 1 --json sphere.sculta",
+   1,
+   "{\"error\":\"line 1: operation failed: part 'b' has 12 faces, exceeding safety budget (1). Lower segs/subsurf levels, decimate(), or split into separate parts / inst()\",\"ok\":false}\n",
+   "",
+   []
+  ],
+  [
+   "eval --max-faces 100 --max-faces 5 box.sculta",
+   1,
+   "",
+   "ERR: line 1: operation failed: part 'b' has 6 faces, exceeding safety budget (5). Lower segs/subsurf levels, decimate(), or split into separate parts / inst()\n",
+   []
+  ],
+  [
+   "eval --max-faces 1000 two.sculta",
+   0,
+   "OK [ms] parts=2\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=1.000 bbox=[-0.50,-0.50,-0.50]..[0.50,0.50,0.50] size=[1.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=8.000 bbox=[4.00,-1.00,-1.00]..[6.00,1.00,1.00] size=[2.00,2.00,2.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +a (vol=1.000); +b (vol=8.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval --max-faces 5 --out a.stl box.sculta",
+   1,
+   "",
+   "ERR: line 1: operation failed: part 'b' has 6 faces, exceeding safety budget (5). Lower segs/subsurf levels, decimate(), or split into separate parts / inst()\n",
+   []
+  ],
+  [
+   "eval --max-faces 5 --scene two.sculta --out a.stl",
+   1,
+   "",
+   "ERR: line 1: operation failed: part 'a' has 6 faces, exceeding safety budget (5). Lower segs/subsurf levels, decimate(), or split into separate parts / inst()\n",
+   []
+  ],
+  [
+   "eval --max-faces 6 box.sculta",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval --max-import-bytes -1 box.sculta",
+   2,
+   "",
+   "ERR: --max-import-bytes must be a positive integer (got '-1')\n",
+   []
+  ],
+  [
+   "eval --max-import-bytes 0 box.sculta",
+   2,
+   "",
+   "ERR: --max-import-bytes must be a positive integer (got '0')\n",
+   []
+  ],
+  [
+   "eval --max-import-bytes 10 box.sculta",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval --max-import-bytes 5 box.sculta",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval box.sculta --max-faces \"+inf\"",
+   2,
+   "",
+   "ERR: --max-faces must be a positive integer (got '+inf')\n",
+   []
+  ],
+  [
+   "eval box.sculta --max-faces \"1e-3 \"",
+   2,
+   "",
+   "ERR: --max-faces must be a positive integer (got '1e-3 ')\n",
+   []
+  ],
+  [
+   "eval box.sculta --max-faces \"NaN\"",
+   2,
+   "",
+   "ERR: --max-faces must be a positive integer (got 'NaN')\n",
+   []
+  ],
+  [
+   "eval box.sculta --max-faces 0b1",
+   2,
+   "",
+   "ERR: --max-faces must be a positive integer (got '0b1')\n",
+   []
+  ],
+  [
+   "eval box.sculta --max-faces 1E2",
+   2,
+   "",
+   "ERR: --max-faces must be a positive integer (got '1E2')\n",
+   []
+  ],
+  [
+   "eval box.sculta --max-faces 1_000",
+   2,
+   "",
+   "ERR: --max-faces must be a positive integer (got '1_000')\n",
+   []
+  ],
+  [
+   "eval box.sculta --max-faces 64.0",
+   2,
+   "",
+   "ERR: --max-faces must be a positive integer (got '64.0')\n",
+   []
+  ],
+  [
+   "eval box.sculta --max-faces 9999999999999999999999",
+   2,
+   "",
+   "ERR: --max-faces must be a positive integer (got '9999999999999999999999')\n",
+   []
+  ],
+  [
+   "eval box.sculta --max-faces infinity",
+   2,
+   "",
+   "ERR: --max-faces must be a positive integer (got 'infinity')\n",
+   []
+  ],
+  [
+   "eval box.sculta --max-import-bytes \" 64\"",
+   2,
+   "",
+   "ERR: --max-import-bytes must be a positive integer (got ' 64')\n",
+   []
+  ],
+  [
+   "eval box.sculta --max-import-bytes \"+ 5\"",
+   2,
+   "",
+   "ERR: --max-import-bytes must be a positive integer (got '+ 5')\n",
+   []
+  ],
+  [
+   "eval box.sculta --max-import-bytes \"+inf\"",
+   2,
+   "",
+   "ERR: --max-import-bytes must be a positive integer (got '+inf')\n",
+   []
+  ],
+  [
+   "eval box.sculta --max-import-bytes \"-inf\"",
+   2,
+   "",
+   "ERR: --max-import-bytes must be a positive integer (got '-inf')\n",
+   []
+  ],
+  [
+   "eval box.sculta --max-import-bytes \"64 \"",
+   2,
+   "",
+   "ERR: --max-import-bytes must be a positive integer (got '64 ')\n",
+   []
+  ],
+  [
+   "eval box.sculta --max-import-bytes \"NaN\"",
+   2,
+   "",
+   "ERR: --max-import-bytes must be a positive integer (got 'NaN')\n",
+   []
+  ],
+  [
+   "eval box.sculta --max-import-bytes +0",
+   2,
+   "",
+   "ERR: --max-import-bytes must be a positive integer (got '+0')\n",
+   []
+  ],
+  [
+   "eval box.sculta --max-import-bytes 0064",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6000.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval box.sculta --max-import-bytes 0b1",
+   2,
+   "",
+   "ERR: --max-import-bytes must be a positive integer (got '0b1')\n",
+   []
+  ],
+  [
+   "eval box.sculta --max-import-bytes 1_000",
+   2,
+   "",
+   "ERR: --max-import-bytes must be a positive integer (got '1_000')\n",
+   []
+  ],
+  [
+   "eval box.sculta --max-import-bytes 1e+2",
+   2,
+   "",
+   "ERR: --max-import-bytes must be a positive integer (got '1e+2')\n",
+   []
+  ],
+  [
+   "eval box.sculta --max-import-bytes 1e-3",
+   2,
+   "",
+   "ERR: --max-import-bytes must be a positive integer (got '1e-3')\n",
+   []
+  ],
+  [
+   "eval box.sculta --max-import-bytes 64.0",
+   2,
+   "",
+   "ERR: --max-import-bytes must be a positive integer (got '64.0')\n",
+   []
+  ],
+  [
+   "eval box.sculta --max-import-bytes 9999999999999999999999",
+   2,
+   "",
+   "ERR: --max-import-bytes must be a positive integer (got '9999999999999999999999')\n",
+   []
+  ],
+  [
+   "eval box.sculta --max-import-bytes infinity",
+   2,
+   "",
+   "ERR: --max-import-bytes must be a positive integer (got 'infinity')\n",
+   []
+  ]
+ ]
+}

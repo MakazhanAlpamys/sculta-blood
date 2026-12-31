@@ -10,7 +10,7 @@ State of the Blood rewrite of Sculta v0.6.0. Read this first, then `git log`.
 | 2. Booleans, bevel, shell and the rest of the core `spec` | done, see its list of known differences |
 | 3. GLB, STL, OBJ | done, the files are equal byte for byte |
 | 4. PNG preview | done, all pixels are equal |
-| 5. lint, spec, MCP | not started |
+| 5. lint, spec, MCP | done, see its list of known differences |
 | 6. The rest | not started (needs the owner's choice) |
 
 ## Spike (`spike/`)
@@ -33,7 +33,7 @@ State of the Blood rewrite of Sculta v0.6.0. Read this first, then `git log`.
 ## Phase 1
 Every script of the phase matches (01, 02 without booleans, 04, 06, 07). All matching scripts give the same
 statistics to the last bit, not only within the tolerance (checked with a one-off script over the JSON).
-`parity.py --text` compares report texts, warnings and error messages as well.
+`parity.py` compares report texts, warnings and error messages as well.
 
 How the code is laid out:
 - `lex.blood` tokens; `eval.blood` walks the tokens and evaluates at once, without a syntax tree, so that errors
@@ -45,12 +45,10 @@ How the code is laid out:
   geometry; `select.blood` face selectors.
 
 Known differences:
-- `; fix:`, `; hint:` and `; note:` texts that upstream adds to some error messages are missing (`repair.rs`). Planned with `lint`.
 - Anything that is missing fails with "not implemented in sculta-blood yet" and exit code 1.
 
 ## Phase 2
-Everything that the core part of `oracle/sculta.exe spec` lists works. 146 of 146 corpus scripts match; with `--text`
-143 do, the other three are the hint texts above. `scripts/fuzz.py` compares random scripts:
+Everything that the core part of `oracle/sculta.exe spec` lists works. `scripts/fuzz.py` compares random scripts:
 
 | Kind | Scripts compared | Differences |
 |---|---|---|
@@ -61,7 +59,7 @@ Everything that the core part of `oracle/sculta.exe spec` lists works. 146 of 14
 | `forms` (tube, sweep, loft, sheet, gear, thread, text) | 1700, 1100 with `--exact` | none |
 | `queries` (inst, section, clearance, features) | 8500, 5100 with `--exact` | 17 with `--text`, see below |
 
-Only a volume, which is a long sum, may differ in its last digits; `--exact` allows 1e-13.
+Since phase 5 the JSON of `eval` is equal character by character, also the volumes, which are long sums.
 
 How the code is laid out:
 - Booleans: `boxes` (two aligned boxes), `patch` (only the faces near the tool), `boolean` (the general way),
@@ -124,7 +122,7 @@ How the code is laid out:
 Known differences:
 - The warning about creases after `subsurf` can count a few edges more or less (2 scripts of 1800) when the solid is
   broken and neighbouring faces turn different ways. Upstream's count then depends on an unstable sort.
-- When a file cannot be written the message has no reason from the system ("cannot write the file").
+- When a file cannot be read or written the reason has the words of Blood ("No such file or directory"), not of Windows.
 - `.gltf`, `.3mf`, `.step` and the other formats are refused with "not implemented in sculta-blood yet" (phase 6).
 - Texture coordinates, textures, vertex colours, cameras, lights and decals are not in the files, since the operations
   that make them belong to phase 6.
@@ -145,7 +143,7 @@ Speed (`python scripts/bench.py --files FILE...`, best of 7, extra time for the 
 
 **Tolerance: none.** `parity.py` draws every corpus script with both programs in seven ways (`PICTURES`) and all pixels
 have to be equal. The PNG files themselves differ, since upstream compresses with its own code; the rows inside are
-equal. 185 of 185 scripts match; with `--text` 182, the others are the hint texts from phase 1. `fuzz.py KIND COUNT
+equal. `fuzz.py KIND COUNT
 FIRSTSEED --pictures` draws three previews per random script with random options: 5900 scripts of all kinds but `queries`,
 no pixel differs. `fuzz.py bisect`: 2000 scripts with `--files --text`, no difference.
 
@@ -170,7 +168,64 @@ Speed (`python scripts/bench.py --pictures FILE...`, best of 7, extra time for t
 | Smooth ball, 4 600 quads | 6.3 / 9.4 ms | 7.3 / 7.5 ms | 97 / 125 ms |
 | Smooth part, 73 000 quads | 41 / 76 ms | 49 / 52 ms | 223 / 247 ms |
 
+## Phase 5
+`lint` (also `eval --critique`), `spec`, `version`, the corrected lines at the end of error messages, and the MCP server
+`sculta mcp` (upstream has a separate program `sculta-mcp`).
+
+**Tolerance: none.** `parity.py` runs `lint` on every corpus script with four sets of options (`LINTS`), as text, as JSON
+and as `eval --critique --json`; all characters have to be equal except elapsed times. A `.jsonl` file in the corpus is an
+MCP session: both servers get it, and all answers, written files and pictures (by pixels) have to be equal. An `.args`
+file holds command lines; exit codes, output, messages and files have to be equal.
+
+**Result: 566/566 match** (corpus/ with sessions and command lines).
+
+New corpus folders: `16-lint`, `17-messages` (wrong scripts), `18-mcp` (sessions), `19-cli` (command
+lines). New kinds for `fuzz.py`: `assembly`
+(parts and copies that touch, overlap or almost touch), `mistakes` (damaged scripts), `sessions` (random calls).
+Last runs with new seeds: `assembly` 1500/1500, `sessions` 700/700, `mistakes` 2499/2500 (the last one needs `sadd`).
+Eight reviewers wrote about 11,000 further inputs. What they found is fixed; the rest is in the list below.
+
+How the code is laid out:
+- `options` the command line; `main` the verbs; `files` writing; `specs` the texts of `spec`; `json` reading and printing JSON
+  as the Rust library `serde_json` does, with its error messages and its way to round numbers.
+- `session` a script is one transaction: after an error the scene is as before, and one script is one step for `undo`.
+  `repair` tries corrected lines on the scene for up to 0.4 s and offers one that works.
+- `lint` rules for one part, search for close pairs, how two parts meet; `gap` and `overlaps` do the geometry.
+- `mcp` the protocol; `tools` the four tools; `guide` prompts, resources and descriptions of the tools.
+
+Bugs of earlier phases that the stricter comparison found, all fixed: `rollback()` also reset the chord tolerance; the
+volume of parts with warped faces differed in the last digit; numbers from 1e16 on had no `+` in the exponent in GLB files;
+shells inside a shell that is not closed were not reported; after a boolean on an operand that crosses itself, later
+operations trusted the boolean although upstream checks again (`keeps_verdict` in `eval`).
+
+Known differences:
+- The server calls itself `sculta-blood` and its version, and the description of the tool `export` lists only the formats
+  that work. `help` and `version` have their own texts.
+- `spec` prints line ends as LF; the Windows build of upstream has CRLF in `spec --gbnf`.
+- `spec` describes the whole language of upstream, also what belongs to phase 6 here. Calling that fails with "not implemented
+  in sculta-blood yet". The compact dialect, `doctor`, `draw`, `inspect`, `convert` and `ledger` are refused with exit code 2.
+- With `--root` we also refuse `a.stl:stream` and take `C:a.stl` relative to the first root folder.
+- If the program itself crashes in a tool call, the server ends. Upstream catches that and answers with an error.
+- Upstream remembers finished operations (32 MB), so a script that is sent again with a small change only redoes what
+  changed. We run it again completely, see the table.
+- Messages of the operating system are worded as on Unix ("No such file or directory"); upstream shows those of Windows.
+
+Speed (wall time in ms, best of 3 to 5 runs, upstream uses several threads):
+
+| | upstream | ours |
+|---|---|---|
+| start and an empty script | 4 | 5 |
+| `lint`, 400 parts | 7 | 9 |
+| `lint`, 400 copies that overlap | 15 | 29 |
+| `lint --report-disjoint`, 4096 pairs | 8 | 7 |
+| session: 50 small edits next to a plate with 81 holes | 46 | 71 |
+| session: 20 changed plates with 81 holes | 694 | 1206 |
+| session: 9 previews | 119 | 184 |
+| session: 20,000 pings | 51 | 65 |
+| session: the same plate sent 30 times | 73 | 1787 |
+
 ## Notes on upstream
 - `docs/upstream-boolean-map.md`: call map of `boolean.rs`, made by a small model. Check a line before relying on it.
 - `corpus/expected` compares exact counts of vertices, edges, faces, triangles and tags. The boolean kernel therefore has to be ported step by step, not only be correct.
-- Upstream's certificates, op cache, buffer pools and threads only save time. We leave them out.
+- Upstream's op cache, buffer pools and threads only save time. We leave them out. Its certificates (what is known about a
+  mesh) can change an answer, so `Mesh.is_clear` follows them.
