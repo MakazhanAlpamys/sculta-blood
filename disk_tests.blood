@@ -17,7 +17,7 @@ test "numbers are read as Rust reads them" {
 test "a table and an included script" {
     provide { Libm, std.sys.MemFs } {
         std.sys.write_text("t.csv", "# x, y\nname,h\n\"a\", 2\nb,x\n")?
-        std.sys.write_text("lib.inc", "def peg(r, h): cyl(r, h)\nWIDTH = 4\n")?
+        std.sys.write_text("lib.inc", "def peg(r, h) = cyl(r, h)\nWIDTH = 4\n")?
         assert failure_of("r = load_csv(\"t.csv\", header=true)\nassert r[0][0] == \"a\"\nassert r[0][1] == 2\nassert r[1][1] == \"x\"", Disk.new()) == ""
         assert failure_of("include(\"lib.inc\")\na = peg(1, WIDTH)", Disk.new()) == ""
         std.sys.write_text("loop.inc", "include(\"loop.inc\")\n")?

@@ -80,9 +80,9 @@
   ],
   [
    "eval < include_macros.sculta",
-   1,
+   0,
+   "OK [ms] parts=2\n- a: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-1.00,-1.00,-2.00]..[1.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- b: V=32 F=64 WT=ok NM=0 B=0 g=1 vol=6.500 bbox=[4.00,-1.00,-1.00]..[6.00,1.00,1.00] size=[2.00,2.00,2.00]\n  tags: back(2) bottom(16) front(2) left(2) right(2) side(24) top(16)\ndiff: +a (vol=12.000); +b (vol=6.500)\n",
    "",
-   "ERR: line 1: include(): in 'lib.inc': line 2: unexpected character ':'\n",
    []
   ],
   [
@@ -94,8 +94,8 @@
   ],
   [
    "eval ./include_macros.sculta --json",
-   1,
-   "{\"error\":\"line 1: include(): in 'lib.inc': line 2: unexpected character ':'\",\"ok\":false}\n",
+   0,
+   "{\"ok\":true,\"boolean_approximate\":false,\"elapsed_ms\":0,\"parts\":{\"a\":{\"verts\":24,\"edges\":36,\"faces\":14,\"tris\":44,\"euler\":2,\"genus\":0,\"watertight\":true,\"consistent_winding\":true,\"non_manifold_edges\":0,\"non_manifold_verts\":0,\"boundary_edges\":0,\"degenerate_faces\":0,\"nan_verts\":0,\"components\":1,\"signed_volume\":12.0,\"volume\":12.0,\"surface_area\":30.84662832984199,\"bbox_min\":[-1.0,-1.0,-2.0],\"bbox_max\":[1.0,1.0,2.0],\"size\":[2.0,2.0,4.0],\"tags\":{\"bottom\":1,\"side\":12,\"top\":1}},\"b\":{\"verts\":32,\"edges\":96,\"faces\":64,\"tris\":64,\"euler\":0,\"genus\":1,\"watertight\":true,\"consistent_winding\":true,\"non_manifold_edges\":0,\"non_manifold_verts\":0,\"boundary_edges\":0,\"degenerate_faces\":0,\"nan_verts\":0,\"components\":1,\"signed_volume\":6.4999999999999964,\"volume\":6.4999999999999964,\"surface_area\":28.711657082460484,\"bbox_min\":[4.0,-1.0,-1.0],\"bbox_max\":[6.0,1.0,1.0000000000000004],\"size\":[2.0,2.0,2.0000000000000004],\"tags\":{\"back\":2,\"bottom\":16,\"front\":2,\"left\":2,\"right\":2,\"side\":24,\"top\":16}}},\"diff\":\"+a (vol=12.000); +b (vol=6.500)\",\"warnings\":[],\"text\":\"OK [ms] parts=2\\n- a: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-1.00,-1.00,-2.00]..[1.00,1.00,2.00] size=[2.00,2.00,4.00]\\n  tags: bottom(1) side(12) top(1)\\n- b: V=32 F=64 WT=ok NM=0 B=0 g=1 vol=6.500 bbox=[4.00,-1.00,-1.00]..[6.00,1.00,1.00] size=[2.00,2.00,2.00]\\n  tags: back(2) bottom(16) front(2) left(2) right(2) side(24) top(16)\\ndiff: +a (vol=12.000); +b (vol=6.500)\"}\n",
    "",
    []
   ]

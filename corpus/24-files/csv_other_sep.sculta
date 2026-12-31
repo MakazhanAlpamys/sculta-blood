@@ -1,0 +1,2 @@
+rows = load_csv("odd.csv", false, ";;")
+a = box(rows[0][0], rows[0][1], 3)
