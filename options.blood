@@ -33,6 +33,8 @@ struct Options {
     critique: bool
     lint: LintOptions
     max_faces: Option<u64>
+    max_bytes: Option<u64>
+    disk: Disk
 }
 
 const USAGE: str = """
@@ -103,6 +105,12 @@ fn parse_limit(flag: str, text: str) -> u64 fails { Misuse } {
     n
 }
 
+/// How long a file may be that a script reads if no option says it.
+fn usual_max_bytes() -> u64 needs { std.sys.Env } {
+    let n = count_in(bare(std.sys.Env.var("SCULTA_MAX_IMPORT_BYTES") ?? ""))
+    if n > 0 { n } else { MAX_IMPORT }
+}
+
 /// How many faces a part may have if no option says it.
 fn usual_max_faces() -> u64 needs { std.sys.Env } {
     let n = count_in(bare(std.sys.Env.var("SCULTA_MAX_FACES") ?? ""))
@@ -111,7 +119,7 @@ fn usual_max_faces() -> u64 needs { std.sys.Env } {
 
 fn parse_options(args: [str], verb: Verb) -> Options needs { std.sys.Stdio } fails { Misuse } {
     let is_render = verb == .Render
-    let o = Options { file: "-", strict: true, json: false, unit: .None, chord_tol: .None, outs: [], whole_scene: false, pivot: .Origin, smooth_deg: .None, renders: [], shot: Shot {}, verb, critique: verb == .Lint, lint: LintOptions {}, max_faces: .None }
+    let o = Options { file: "-", strict: true, json: false, unit: .None, chord_tol: .None, outs: [], whole_scene: false, pivot: .Origin, smooth_deg: .None, renders: [], shot: Shot {}, verb, critique: verb == .Lint, lint: LintOptions {}, max_faces: .None, max_bytes: .None, disk: Disk.new() }
     let has_raw_box = false
     let lists_apart = false
     let tolerance = Option<f64>.None
@@ -168,15 +176,14 @@ fn parse_options(args: [str], verb: Verb) -> Options needs { std.sys.Stdio } fai
             "--aa" => { o.shot.is_fine = true }
             "--camera" | "--turntable" if is_render => fail not_yet(a)
             "--draw" | "--callouts" | "--fit" => fail not_yet(a)
-            "--no-fs" => {}
+            "--no-fs" => { o.disk.is_open = false }
             "--allow-import-dir" | "--fs-root" => {
-                let _ = value_of(args, i - 1, "a directory path")?
+                o.disk.folder = .Some(value_of(args, i - 1, "a directory path")?)
                 i += 1
             }
             "--max-faces" | "--max-import-bytes" => {
                 let n = parse_limit(a, value_of(args, i - 1, "a positive integer")?)?
-                // No operation imports files yet.
-                if a == "--max-faces" { o.max_faces = .Some(n) }
+                if a == "--max-faces" { o.max_faces = .Some(n) } else { o.max_bytes = .Some(n) }
                 i += 1
             }
             "--critique" => { o.critique = true }

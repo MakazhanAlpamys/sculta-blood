@@ -1,0 +1,519 @@
+namespace sculta
+
+/// A line to draw on a face.
+enum Drawing {
+    /// Points in the plane of the face, and whether they are a closed outline.
+    Flat(Vec<P2>, bool)
+    /// Points that are projected onto the face.
+    Space(Vec<V3>, bool)
+    /// The sides of outlines, in any order.
+    Sides(Vec<(P2, P2)>)
+}
+
+/// The outlines of a mesh as seen from above, such as those of letters.
+fn Mesh.top_sides(m: Mesh) -> Vec<(P2, P2)> needs { Libm } fails { BadShape } {
+    if m.faces.is_empty() || m.verts.is_empty() { fail BadShape { why: "imprint: source mesh is empty" } }
+    let pts = Vec.new<P2>()
+    let known = Map.new<(i64, i64), u32>()
+    let sides = Vec.new<(u32, u32)>()
+    for sign in [1.0f64, -1.0] {
+        let has_any = false
+        for f in 0..m.faces.len() {
+            if !(m.normal(f).z * sign > 0.7) { continue }
+            has_any = true
+            let c = m.corners(f)
+            let ring = Vec.with_capacity<u32>(c.len() + 1)
+            for i in 0..=c.len() {
+                let p = m.at(c[i % c.len()])
+                let k = (grid_cell(p.x * 1e7), grid_cell(p.y * 1e7))
+                if !known.contains(k) {
+                    known.insert(k, pts.len().to_u32())
+                    pts.push(P2 { x: p.x, y: p.y })
+                }
+                ring.push(known.lookup(k) ?? 0)
+            }
+            for i in 1..ring.len() { if ring[i] != ring[i - 1] { sides.push((ring[i - 1], ring[i])) } }
+        }
+        if has_any { break }
+        if sign < 0.0 { fail BadShape { why: "imprint: source mesh has no horizontal cap faces to project" } }
+    }
+    let out = Vec.new<(P2, P2)>()
+    let last = (NONE, NONE)
+    for s in uncovered(sides) {
+        if s == last { continue }
+        last = s
+        let a = pts[s.0.to_u64()]
+        let b = pts[s.1.to_u64()]
+        if a.gap(b) > 1e-9 { out.push((a, b)) }
+    }
+    if out.is_empty() { fail BadShape { why: "imprint: source mesh produced no boundary edges" } }
+    out
+}
+
+/// A plane with its own x and y axis.
+@derive(Copy)
+struct Board {
+    origin: V3
+    x: V3
+    y: V3
+}
+
+fn Board.flat(b: Board, p: V3) -> P2 {
+    let d = p.sub(b.origin)
+    P2 { x: d.dot(b.x), y: d.dot(b.y) }
+}
+
+fn Board.lift(b: Board, p: P2) -> V3 { b.origin.add(b.x.mul(p.x)).add(b.y.mul(p.y)) }
+
+/// The plane of a face. That of a level face has the axes of the world.
+fn Mesh.board(m: Mesh, f: u64, normal: V3) -> Board {
+    let z = m.at(m.corners(f)[0]).z
+    if normal.z > 0.99 { return Board { origin: v3(0.0, 0.0, z), x: X_AXIS, y: Y_AXIS } }
+    if normal.z < -0.99 { return Board { origin: v3(0.0, 0.0, z), x: X_AXIS, y: Y_AXIS.neg() } }
+    let x = (if normal.z.abs() < 0.9 { Z_AXIS } else { X_AXIS }).cross(normal).normalized()
+    Board { origin: m.centroid(f), x, y: normal.cross(x).normalized() }
+}
+
+/// Whether `p` is at most `tol` away from the outline.
+fn is_near_outline(p: P2, poly: [P2], tol: f64) -> bool {
+    for i in 0..poly.len() {
+        let a = poly[i]
+        let b = poly[(i + 1) % poly.len()]
+        let dx = b.x - a.x
+        let dy = b.y - a.y
+        let sq = dx * dx + dy * dy
+        let t: f64 = if sq <= 1e-24 { 0.0 } else { (((p.x - a.x) * dx + (p.y - a.y) * dy) / sq).max(0.0).min(1.0) }
+        let ex = p.x - (a.x + dx * t)
+        let ey = p.y - (a.y + dy * t)
+        if ex * ex + ey * ey <= tol * tol { return true }
+    }
+    false
+}
+
+/// Where the line `a-b` meets the line `c-d`, as shares of both. `None` for parallel ones.
+fn shares_at_crossing(a: P2, b: P2, c: P2, d: P2) -> Option<(f64, f64)> {
+    let ux = b.x - a.x
+    let uy = b.y - a.y
+    let vx = d.x - c.x
+    let vy = d.y - c.y
+    let den = ux * vy - uy * vx
+    if !(den.abs() > 1e-18) { return .None }
+    .Some((((c.x - a.x) * vy - (c.y - a.y) * vx) / den, ((c.x - a.x) * uy - (c.y - a.y) * ux) / den))
+}
+
+@inline
+fn P2.toward(a: P2, b: P2, t: f64) -> P2 { P2 { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t } }
+
+/// The parts of the sides that are inside an outline.
+fn clipped_sides(sides: [(P2, P2)], poly: [P2], tol: f64) -> Vec<(P2, P2)> needs { Libm } {
+    let out = Vec.new<(P2, P2)>()
+    for (a, b) in sides {
+        let l = a.gap(b)
+        if l <= tol { continue }
+        let cuts: Vec<f64> = [0.0, 1.0]
+        for i in 0..poly.len() {
+            if shares_at_crossing(a, b, poly[i], poly[(i + 1) % poly.len()]) is .Some((t, u)) && t > 1e-9 && t < 1.0 - 1e-9 && u >= -1e-9 && u <= 1.0 + 1e-9 { cuts.push(t) }
+        }
+        sort_numbers(mut cuts)
+        for i in 1..cuts.len() {
+            if (cuts[i] - cuts[i - 1]) * l <= tol { continue }
+            let mid = a.toward(b, 0.5 * (cuts[i - 1] + cuts[i]))
+            if is_inside(mid, poly) || is_near_outline(mid, poly, tol) { out.push((a.toward(b, cuts[i - 1]), a.toward(b, cuts[i]))) }
+        }
+    }
+    out
+}
+
+/// The sides, cut where they cross each other.
+fn uncrossed_sides(sides: [(P2, P2)], tol: f64) -> Vec<(P2, P2)> needs { Libm } {
+    let cuts = Vec.with_capacity<Vec<f64>>(sides.len())
+    for _ in sides { cuts.push([0.0, 1.0]) }
+    for i in 0..sides.len() {
+        for j in i + 1..sides.len() {
+            if shares_at_crossing(sides[i].0, sides[i].1, sides[j].0, sides[j].1) is .Some((t, u)) && t >= 0.0 && t <= 1.0 && u >= 0.0 && u <= 1.0 {
+                if t > 1e-7 && t < 1.0 - 1e-7 { cuts[i].push(t) }
+                if u > 1e-7 && u < 1.0 - 1e-7 { cuts[j].push(u) }
+            }
+        }
+    }
+    let out = Vec.new<(P2, P2)>()
+    for i in 0..sides.len() {
+        sort_numbers(mut cuts[i])
+        let (a, b) = sides[i]
+        let l = a.gap(b)
+        for k in 1..cuts[i].len() {
+            if (cuts[i][k] - cuts[i][k - 1]) * l > tol { out.push((a.toward(b, cuts[i][k - 1]), a.toward(b, cuts[i][k]))) }
+        }
+    }
+    out
+}
+
+/// Even-odd test of a point against sides in any order.
+fn is_between_sides(p: P2, sides: [(P2, P2)]) -> bool {
+    let is_in = false
+    for (a, b) in sides {
+        if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y) { is_in = !is_in }
+    }
+    is_in
+}
+
+/// A face that is being divided along lines.
+struct Engraver {
+    cdt: Cdt
+    /// The vertices that the points of `cdt` are. The first three have none.
+    names: Vec<u32>
+    /// Points that were put in, with their numbers.
+    pts: Vec<(P2, u32)>
+    /// Points closer than the root of this are one.
+    merge_sq: f64
+    board: Board
+}
+
+/// The point at `p`, which is a new vertex of `out` unless `known` is one.
+fn Engraver.place(mut s: Engraver, p: P2, known: u32, mut out: Mesh) -> u32 fails { Stuck } {
+    for x in s.pts {
+        if (x.0.x - p.x) * (x.0.x - p.x) + (x.0.y - p.y) * (x.0.y - p.y) <= s.merge_sq { return x.1 }
+    }
+    let i = s.cdt.insert(p)?
+    while s.names.len() <= i.to_u64() { s.names.push(NONE) }
+    if s.names[i.to_u64()] == NONE { s.names[i.to_u64()] = if known != NONE { known } else { out.add_vert(s.board.lift(p)) } }
+    s.pts.push((p, i))
+    i
+}
+
+/// Points on edges that belong to a neighbour as well: how far along the edge, and the vertex.
+struct EdgeCuts { at: Map<(u32, u32), Vec<(f64, u32)>> }
+
+/// The sides that the drawings have on a board, and those among them that bound an area.
+fn drawn_sides(what: [Drawing], board: Board) -> (Vec<(P2, P2)>, Vec<(P2, P2)>) needs { Libm } {
+    let all = Vec.new<(P2, P2)>()
+    let round = Vec.new<(P2, P2)>()
+    for d in what {
+        if d is .Sides(xs) {
+            for x in xs {
+                if x.0.gap(x.1) > 1e-9 {
+                    all.push(x)
+                    round.push(x)
+                }
+            }
+            continue
+        }
+        let pts = Vec.new<P2>()
+        let is_closed = false
+        match d {
+            .Flat(p, c) => {
+                pts = p.clone()
+                is_closed = c
+            }
+            .Space(p, c) => {
+                for q in p { pts.push(board.flat(q)) }
+                is_closed = c
+            }
+            .Sides(_) => {}
+        }
+        if pts.len() < 2 { continue }
+        is_closed = is_closed && pts.len() >= 3
+        for i in 0..if is_closed { pts.len() } else { pts.len() - 1 } {
+            let x = (pts[i], pts[(i + 1) % pts.len()])
+            if x.0.gap(x.1) <= 1e-9 { continue }
+            all.push(x)
+            if is_closed { round.push(x) }
+        }
+    }
+    (all, round)
+}
+
+/// Move `p` onto a side of the outline that is close enough. Also answers which one, and where.
+fn Engraver.snap(s: Engraver, p: P2, poly: [P2]) -> (P2, u64, f64) {
+    let least = INF
+    let best = (p, poly.len(), 0.0)
+    for i in 0..poly.len() {
+        let a = poly[i]
+        let b = poly[(i + 1) % poly.len()]
+        let dx = b.x - a.x
+        let dy = b.y - a.y
+        let sq = dx * dx + dy * dy
+        if sq <= 1e-24 { continue }
+        let t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / sq
+        if !(t > 1e-6 && t < 1.0 - 1e-6) { continue }
+        let q = P2 { x: a.x + dx * t, y: a.y + dy * t }
+        let d = (p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y)
+        if d <= s.merge_sq && d < least {
+            least = d
+            best = (q, i, t)
+        }
+    }
+    best
+}
+
+/// Draw on face `f`: add triangles to `out` whose edges follow the lines. Answers whether any line
+/// meets the face.
+fn Mesh.engrave(m: Mesh, f: u64, what: [Drawing], tag: str, op: u32, mut out: Mesh, mut cuts: EdgeCuts) -> bool needs { Libm } fails { BadShape } {
+    let ring = m.corners(f).to_vec()
+    let normal = m.normal(f)
+    if ring.len() < 3 || normal.len_sq() < 0.5 { return false }
+    let first = m.at(ring[0])
+    let box = Bounds.empty()
+    for v in ring { box.include(m.at(v)) }
+    let size = box.max.sub(box.min).length().max(1e-6)
+    for v in ring { if m.at(v).sub(first).dot(normal).abs() > 1e-4 * size { return false } }
+    let board = m.board(f, normal)
+    let poly = Vec.with_capacity<P2>(ring.len())
+    for v in ring { poly.push(board.flat(m.at(v))) }
+    let area = 0.5 * outline_area2(poly)
+    if area.abs() <= 1e-12 { return false }
+    if area < 0.0 {
+        poly.reverse()
+        ring.reverse()
+    }
+    let (all, round) = drawn_sides(what, board)
+    let sides = uncrossed_sides(clipped_sides(all, poly, 1e-8 * size), 1e-8 * size)
+    if sides.is_empty() { return false }
+    let lo = P2 { x: INF, y: INF }
+    let hi = P2 { x: NEG_INF, y: NEG_INF }
+    for p in poly {
+        lo = P2 { x: lo.x.min(p.x), y: lo.y.min(p.y) }
+        hi = P2 { x: hi.x.max(p.x), y: hi.y.max(p.y) }
+    }
+    let span = (hi.x - lo.x).max(hi.y - lo.y).max(1e-3)
+    let merge = (1e-6 * span).max(1e-9)
+    let s = Engraver { cdt: Cdt.new(), names: [NONE, NONE, NONE], pts: [], merge_sq: merge * merge, board }
+    s.cdt.tol = (1e-8 * span).max(1e-11)
+    let c = P2 { x: 0.5 * (lo.x + hi.x), y: 0.5 * (lo.y + hi.y) }
+    let pad = span * 4.0
+    s.cdt.reset(P2 { x: c.x - 2.0 * pad, y: c.y - pad }, P2 { x: c.x + 2.0 * pad, y: c.y - pad }, P2 { x: c.x, y: c.y + 2.5 * pad }) catch { Stuck {} => fail BadShape { why: "imprint: failed to initialize planar CDT" } }
+    let border = Vec.with_capacity<u32>(poly.len())
+    for i in 0..poly.len() { border.push(s.place(poly[i], ring[i], mut out) catch { Stuck {} => fail BadShape { why: "imprint: failed to insert planar vertex into CDT" } }) }
+    for i in 0..border.len() {
+        s.cdt.constrain(border[i], border[(i + 1) % border.len()]) catch { Stuck {} => fail BadShape { why: "imprint: failed to constrain face boundary edge" } }
+    }
+    let lines = Set.new<(u32, u32)>()
+    for (p, q) in sides {
+        let a = s.snap(p, poly)
+        let b = s.snap(q, poly)
+        let u = s.place(a.0, NONE, mut out) catch { Stuck {} => fail BadShape { why: "imprint: failed to insert planar vertex into CDT" } }
+        let v = s.place(b.0, NONE, mut out) catch { Stuck {} => fail BadShape { why: "imprint: failed to insert planar vertex into CDT" } }
+        for (at, w) in [(a, s.names[u.to_u64()]), (b, s.names[v.to_u64()])] {
+            if at.1 == poly.len() || w == NONE { continue }
+            let edge = (ring[at.1], ring[(at.1 + 1) % ring.len()])
+            if w == edge.0 || w == edge.1 { continue }
+            let own = cuts.at.remove(edge) ?? []
+            if !own.any({ x => x.1 == w }) { own.push((at.2, w)) }
+            cuts.at.insert(edge, own)
+        }
+        if u == v { continue }
+        s.cdt.constrain(u, v) catch { Stuck {} => fail BadShape { why: "imprint: failed to recover imprint curve constraint" } }
+        let _ = lines.insert(edge_key(u, v))
+    }
+    let before = out.faces.len()
+    m.add_regions(f, s, poly, round, if round.is_empty() { lines } else { Set.new() }, tag, op, mut out)
+    out.faces.len() > before
+}
+
+/// Add the triangles inside the outline, with a surface for each region between the lines.
+fn Mesh.add_regions(m: Mesh, f: u64, s: Engraver, poly: [P2], round: [(P2, P2)], lines: Set<(u32, u32)>, tag: str, op: u32, mut out: Mesh) {
+    let label = Vec.new<u32>()
+    let stack = Vec.new<u32>()
+    let n = s.cdt.regions(mut label, mut stack).to_u64()
+    // The largest triangle of a region tells where the region is.
+    let best = Vec.filled(n, s.cdt.t.len())
+    let most = Vec.filled<f64>(n, -1.0)
+    for i in 0..s.cdt.t.len() {
+        let t = s.cdt.t[i]
+        let area = s.cdt.area2(i)
+        if t[0] < 3 || t[1] < 3 || t[2] < 3 || area <= 1e-18 { continue }
+        let k = label[i].to_u64()
+        if area > most[k] {
+            most[k] = area
+            best[k] = i
+        }
+    }
+    let face = m.faces[f]
+    let normal = m.normal(f)
+    let surfs = Vec.filled<u32>(n, NO_SURFACE)
+    let is_in = Vec.filled(n, false)
+    let is_drawn = Vec.filled(n, false)
+    let keeps_own = true
+    let count: u64 = 0
+    for k in 0..n {
+        if best[k] == s.cdt.t.len() { continue }
+        let t = s.cdt.t[best[k]]
+        let a = s.cdt.pt(t[0])
+        let b = s.cdt.pt(t[1])
+        let c = s.cdt.pt(t[2])
+        let mid = P2 { x: (a.x + b.x + c.x) / 3.0, y: (a.y + b.y + c.y) / 3.0 }
+        if !is_inside(mid, poly) { continue }
+        is_in[k] = true
+        is_drawn[k] = is_between_sides(mid, round)
+        count += 1
+        if !is_drawn[k] && keeps_own {
+            keeps_own = false
+            surfs[k] = face.surf
+            if face.surf != NO_SURFACE { continue }
+        }
+        surfs[k] = out.add_surface(Surface.plane(m.at(m.corners(f)[0]), normal))
+    }
+    for i in 0..s.cdt.t.len() {
+        let t = s.cdt.t[i]
+        if t[0] < 3 || t[1] < 3 || t[2] < 3 || !is_in[label[i].to_u64()] { continue }
+        let a = s.names[t[0].to_u64()]
+        let b = s.names[t[1].to_u64()]
+        let c = s.names[t[2].to_u64()]
+        if a == NONE || b == NONE || c == NONE || a == b || b == c || c == a { continue }
+        let across = out.at(b).sub(out.at(a)).cross(out.at(c).sub(out.at(a)))
+        if across.len_sq() <= 1e-24 { continue }
+        let k = label[i].to_u64()
+        let is_at_line = count <= 1 && (lines.contains(edge_key(t[0], t[1])) || lines.contains(edge_key(t[1], t[2])) || lines.contains(edge_key(t[2], t[0])))
+        let tags = face.tags
+        if is_drawn[k] || is_at_line {
+            tags = out.plus_tag(tags, "imprint")
+            if !tag.is_empty() { tags = out.plus_tag(tags, tag) }
+        } else if surfs[k] != face.surf {
+            tags = out.plus_tag(tags, "imprint_split")
+        }
+        let is_front = across.dot(normal) >= 0.0
+        for v in [a, if is_front { b } else { c }, if is_front { c } else { b }] { out.loops.push(v) }
+        out.faces.push(Face { end: out.loops.len().to_u32(), tags, surf: surfs[k], op, lineage: face.lineage, mat: face.mat, same_sense: surfs[k] != face.surf || face.same_sense })
+    }
+}
+
+/// The faces to draw on when none are named: the top, or those that points in space lie on.
+fn Mesh.faces_below(m: Mesh, what: [Drawing]) -> Vec<u32> needs { Libm } {
+    let pts = Vec.new<V3>()
+    for d in what { if d is .Space(p, _) { for q in p { pts.push(q) } } }
+    if pts.is_empty() { return m.picked(FaceSel.Facing(2, 1.0)) }
+    let tol = 1e-3 * m.bounds().size().length().max(1.0)
+    let out = Vec.new<u32>()
+    let best = NONE
+    let least = INF
+    for f in 0..m.faces.len() {
+        let n = m.normal(f)
+        if n.len_sq() < 0.5 { continue }
+        let p = m.at(m.corners(f)[0])
+        let most: f64 = 0.0
+        for q in pts { most = most.max(q.sub(p).dot(n).abs()) }
+        if most <= tol { out.push(f.to_u32()) }
+        if best == NONE || most < least {
+            least = most
+            best = f.to_u32()
+        }
+    }
+    if out.is_empty() && best != NONE { out.push(best) }
+    out
+}
+
+/// Draw lines on flat faces, so that they become edges of the mesh. The shape stays the same.
+fn Mesh.imprinted(m: Mesh, what: [Drawing], pick: Option<FaceSel>, tag: str, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    if m.faces.is_empty() || m.verts.is_empty() { fail BadShape { why: "imprint: target mesh is empty" } }
+    if what.is_empty() { fail BadShape { why: "imprint: no curves provided" } }
+    let chosen = if pick is .Some(s) { m.picked(s) } else { m.faces_below(what) }
+    if chosen.is_empty() { fail BadShape { why: "imprint: face selector matched 0 faces" } }
+    let is_chosen = Vec.filled(m.faces.len(), false)
+    for f in chosen { is_chosen[f.to_u64()] = true }
+    let out = m.to_pieces()
+    out.surfaces = m.surfaces.clone()
+    out.smooth_spans = m.smooth_spans.clone()
+    out.placements = m.placements
+    let cuts = EdgeCuts { at: Map.new() }
+    let has_any = false
+    for f in 0..m.faces.len() {
+        if is_chosen[f] && m.engrave(f, what, tag, op, mut out, mut cuts)? {
+            has_any = true
+            continue
+        }
+        for v in m.corners(f) { out.loops.push(v) }
+        let face = m.faces[f]
+        out.faces.push(Face { end: out.loops.len().to_u32(), ..face })
+    }
+    if !has_any { fail BadShape { why: "imprint: curves did not intersect any selected planar face" } }
+    if cuts.at.len() > 0 { out.split_neighbours(cuts, op) }
+    out
+}
+
+/// Put the vertices that were added on edges into the faces on the other side.
+fn Mesh.split_neighbours(mut m: Mesh, cuts: EdgeCuts, op: u32) {
+    let loops = Vec.with_capacity<u32>(m.loops.len())
+    let from: u64 = 0
+    for f in 0..m.faces.len() {
+        let end = m.faces[f].end.to_u64()
+        for i in from..end {
+            loops.push(m.loops[i])
+            if m.faces[f].op == op { continue }
+            let own = cuts.at.lookup((m.loops[if i + 1 < end { i + 1 } else { from }], m.loops[i])) ?? []
+            own.sort_by({ x, y => if x.0 > y.0 { Ordering.Less } else if x.0 < y.0 { Ordering.Greater } else { Ordering.Equal } })
+            for x in own { loops.push(x.1) }
+        }
+        m.faces[f].end = loops.len().to_u32()
+        from = end
+    }
+    m.loops = loops
+}
+
+/// `imprint`: lines given as points, as lists of points, or as a mesh seen from above.
+fn Eval.imprint_call(mut e: Eval, id: u32, a: Args, op: u32) -> Mesh needs { Libm } fails { Fault } {
+    let ctx = a.ctx
+    let .Some(v) = a.arg(0, ["curves", "curve", "profile", "text"]) else { fail fault("$ctx: missing curve points [(x,y[,z]), ...] or text(...) mesh to imprint") }
+    let closed: Option<bool> = .None
+    if a.key(["closed"]) is .Some(c) { closed = .Some(c.as_bool(ctx)?) }
+    let what = Vec.new<Drawing>()
+    match v {
+        .Mesh(k) => what.push(.Sides(e.scene.meshes.at(k).top_sides() catch { BadShape { why } => fail shape_fault(ctx, why) }))
+        .List(xs) => {
+            if xs.is_empty() { fail fault("$ctx: empty curve list") }
+            let is_one = match xs[0] {
+                .Triple(_) => true
+                .List(p) => (p.len() == 2 || p.len() == 3) && p.all({ x => x is .Num(_) })
+                _ => false
+            }
+            if is_one {
+                what.push(drawing_of(xs, closed, ctx)?)
+            } else {
+                for x in xs {
+                    match x {
+                        .Mesh(k) => what.push(.Sides(e.scene.meshes.at(k).top_sides() catch { BadShape { why } => fail shape_fault(ctx, why) }))
+                        .List(p) => what.push(drawing_of(p, closed, ctx)?)
+                        _ => fail fault("$ctx: expected polyline [(x,y[,z]), ...], list of polylines, or mesh")
+                    }
+                }
+            }
+        }
+        _ => fail fault("$ctx: expected polyline [(x,y[,z]), ...], list of polylines, or text(...) mesh")
+    }
+    let pick: Option<FaceSel> = .None
+    if a.arg(1, ["faces"]) is .Some(s) {
+        let text = s.as_text(ctx)?
+        pick = .Some(FaceSel.parse(text) catch { Fault { msg, .. } => fail fault("$ctx: $msg") })
+    }
+    let tag = if a.key(["tag"]) is .Some(t) { t.as_text(ctx)? } else { "imprint" }
+    e.scene.meshes.at(id).imprinted(what, pick, tag, op) catch { BadShape { why } => fail shape_fault(ctx, why) }
+}
+
+/// One line out of points in the plane or in space. It is closed if it ends where it starts; a flat
+/// one of three points or more is closed anyway unless `closed` says no.
+fn drawing_of(items: [Val], closed: Option<bool>, ctx: str) -> Drawing needs { Libm } fails { Fault } {
+    if items.len() < 2 { fail fault("$ctx: imprint polyline requires at least 2 points") }
+    let n = match items[0] {
+        .Triple(_) => 3
+        .List(p) => p.len()
+        _ => fail fault("$ctx: expected (x, y) or (x, y, z) point in polyline")
+    }
+    if n == 3 {
+        let pts = Vec.with_capacity<V3>(items.len())
+        for x in items { pts.push(x.as_point(ctx)?) }
+        let meets = pts.len() >= 3 && pts[0].sub(pts[pts.len() - 1]).length() < 1e-6
+        let is_closed = closed ?? meets
+        if is_closed && meets { pts.truncate(pts.len() - 1) }
+        return .Space(pts, is_closed)
+    }
+    if n != 2 { fail fault("$ctx: expected (x, y) or (x, y, z) points, got tuple of length $n") }
+    let pts = Vec.with_capacity<P2>(items.len())
+    for x in items {
+        let .List(p) = x else { fail fault("$ctx: expected (x, y) point in 2D polyline") }
+        if p.len() != 2 { fail fault("$ctx: expected 2 coordinates in 2D polyline point") }
+        pts.push(P2 { x: p[0].as_num(ctx)?, y: p[1].as_num(ctx)? })
+    }
+    let meets = pts.len() >= 3 && pts[0].gap(pts[pts.len() - 1]) < 1e-6
+    let is_closed = closed ?? (pts.len() >= 3)
+    if is_closed && meets { pts.truncate(pts.len() - 1) }
+    .Flat(pts, is_closed)
+}

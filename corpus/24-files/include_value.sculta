@@ -1,0 +1,2 @@
+ok = include("lib.inc")
+a = box(3) if ok else box(1)

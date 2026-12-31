@@ -161,6 +161,10 @@ def forms(r):
         f"gear({r.randint(3, 40)}, m={size}, h={round(size * r.uniform(0.5, 4), 2)}{r.choice(['', f', bore={size}'])}{r.choice(['', f', helix={r.choice([15, -30])}'])}{r.choice(['', ', pa=14.5', ', pa=30'])})",
         f"thread({size}, {round(size * r.uniform(1.05, 1.4), 3)}, {small}, {round(r.uniform(0.2, 8), 2)}{r.choice(['', ', segs=48'])})",
         f"thread(major={size}, pitch={small}, length={size})",
+        f"gear({r.randint(6, 60)}, m={size}, h={size}, internal=true{r.choice(['', f', rim={small}'])}{r.choice(['', ', pa=14.5', ', pa=30'])})",
+        f"bevel_gear({r.randint(5, 50)}, m={size}, cone={r.choice([15, 45, 70])}{r.choice(['', f', fw={size}'])}{r.choice(['', f', bore={size}'])})",
+        f"worm({small}, starts={r.randint(1, 4)}, length={size}{r.choice(['', f', r={size}'])})",
+        "heightfield([" + ", ".join("[" + ", ".join(str(num(r, -1, 2) * size) for _ in range(5)) + "]" for _ in range(r.randint(2, 5))) + f"], cell={size}{r.choice(['', f', base={-size}', ', z_scale=0.5'])})",
         f'text3d("{"".join(r.choice("ABCXYZabc019 .!%$@&é#") for _ in range(r.randint(1, 8)))}", height={size}, depth={small})'])
     if r.random() < 0.4: text += f"\n  | {r.choice(['cut', 'cut', 'add'])}({solid(r, size)})"
     if r.random() < 0.2: text += f'\n  | bevel("{r.choice(EDGES)}", {small * 0.3})'
@@ -312,6 +316,28 @@ def remakes(r):
     text = f"{base} | {fewer}\n"
     if r.random() < 0.2: text = text[:-1] + f" | {r.choice(['cut', 'add', 'intersect'])}({solid(r, size)})\n"
     return text
+
+def drawings(r):
+    """Lines and letters drawn on faces, and bars along faces."""
+    size = r.choice([1.0, 1.0, 2.5, 0.05, 40.0])
+    base = r.choice([start(r, size), start(r, size), f"a = {solid(r, size)}", f"a = {facets(r, size)}"])
+    where = r.choice(["", "", ", faces=" + r.choice(["top", "bottom", "front", "sides", '"all"', "right", '"+z"', '"side"'])])
+    def flat(n, reach=0.8):
+        return "[" + ", ".join(f"({num(r, -reach, reach) * size:.5g}, {num(r, -reach, reach) * size:.5g})" for _ in range(n)) + "]"
+    if r.random() < 0.6:
+        z = num(r, -0.5, 1) * size
+        line = r.choice([flat(2, 1.2), flat(2, 1.2), flat(3), flat(5), outline(r, size * 0.4), f"[{flat(2)}, {flat(2)}]", f"[{outline(r, size * 0.3)}, {flat(3)}]", f'text3d("{r.choice(["AB", "O", "8", "X1"])}", height={size * 0.5:.4g}, depth={size * 0.1:.4g})',
+                         f"[({num(r, -1, 1) * size}, {num(r, -1, 1) * size}, {z}), ({num(r, -1, 1) * size}, {num(r, -1, 1) * size}, {z}), ({num(r, -1, 1) * size}, {num(r, -1, 1) * size}, {z})]", solid(r, size * 0.4), f"[{solid(r, size * 0.3)}, {flat(3)}]"])
+        text = f"{base} | imprint({line}{where}{r.choice(['', '', ', closed=true', ', closed=false'])}{r.choice(['', '', ', tag=' + chr(34) + 'mark' + chr(34)])})\n"
+        more = r.choice(["", "", "", f"extrude({r.choice(['imprint', 'top', 'mark'])}, {size * 0.05})", f"cut({solid(r, size)})", f"inset(imprint, {size * 0.01})", 'mat("m", (1, 0, 0), faces="imprint")', "imprint(" + flat(2) + ")", f"add({solid(r, size)})"])
+        if more: text = text[:-1] + f" | {more}\n"
+        return text
+    steps = r.choice(["du", "dv", "both", "both"])
+    grid = r.choice(["top", "front", "sides", '"all"', "right", '"side"'])
+    if steps != "dv": grid += f", du={size * r.choice([0.25, 0.3, 0.5, 1, 3, 0.01]):.5g}"
+    if steps != "du": grid += f", dv={size * r.choice([0.25, 0.3, 0.5, 1, 3]):.5g}"
+    grid += f", w={size * r.choice([0.02, 0.05, 0.1, 0.4]):.4g}, d={size * r.choice([0.02, 0.1, 0.3]):.4g}{r.choice(['', '', ', offset=0', ', offset=-1', ', offset=0.5'])}{r.choice(['', '', f', origin={point(r, size)}'])}"
+    return base + r.choice([f" | grid_on({grid})\n", f"\nb = a | grid_on({grid})\n", f"\nb = a | {r.choice(['add', 'cut'])}(a | grid_on({grid}))\n"])
 
 def queries(r):
     """Instances, sections, distances between parts, and lists of features."""
@@ -490,7 +516,7 @@ def check(script):
         out += compare_lint(script, "--no-strict " + random.Random(script.stem).choice(parity.LINTS)) + compare_lint(script, "")
     return want["exit"], out
 
-KINDS = {"booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "warps": warps, "remakes": remakes, "queries": queries, "exports": exports, "bisect": bisect,
+KINDS = {"booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "warps": warps, "remakes": remakes, "drawings": drawings, "queries": queries, "exports": exports, "bisect": bisect,
          "assembly": assembly, "mistakes": mistakes, "sessions": sessions}
 
 def main():

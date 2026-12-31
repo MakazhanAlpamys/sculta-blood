@@ -1,0 +1,1 @@
+a = heightfield("plain.txt", cell=1.5)

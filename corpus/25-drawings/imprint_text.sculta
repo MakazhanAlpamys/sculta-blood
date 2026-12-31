@@ -1,0 +1,2 @@
+a = box(6, 3, 1) | imprint(text3d("OK", height=1.5, depth=0.1)) | mat("ink", (0, 0, 0), faces="imprint")
+b = box(6, 3, 1) | imprint(text=text3d("B8", height=1, depth=0.1), faces=front) | move(0, 5, 0)

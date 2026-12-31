@@ -233,10 +233,15 @@ Done, with corpus folder and kind of `fuzz.py`:
   `deform` (the modes of `deform`, `offset`), `mapping` (`map_surface`, `conform`), `warps` (the calls).
 - New triangles (`23-remakes`, `remakes`): `decimate` (`decimate`, `lod`), `voxels` (`remesh`, and the grid that it shares
   with smooth booleans), `blend` (`smooth_add` and its relatives), `heal` (`repair`), `facets`.
+- Files (`24-files`): `disk` (which files a script may read, `load_csv`, `load_json`, `include`), `relief` (`heightfield`).
+  Everything that runs a script needs the service `std.sys.Fs` now; tests give it `std.sys.MemFs`. Bevel gears, worms and
+  ring gears are in `gear`.
+- Drawing on faces (`25-drawings`, `drawings`): `imprint`, `bars` (`grid_on`).
 
 Known differences of phase 6:
-- The sign of a zero in the bounding box of `--json`, where some vertices have 0 and others -0 (3 of 1500 mirrored parts). It
-  depends on which copy of a function upstream's compiler chose.
+- The sign of a zero in the bounding box of `--json`, where some vertices have 0 and others -0 (8 of 6000 mirrored parts that
+  were made for this case). Which of them wins depends on how upstream's compiler unrolled the loop; `Bounds.of` follows the
+  usual one of its copies.
 
 `unstable` is the quicksort of the Rust library (ipnsort). Upstream sorts candidates with equal keys by it, so the order it
 leaves them in shows in answers: the closest points of `clearance` and the number of creases that `subsurf` reports.

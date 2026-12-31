@@ -1,7 +1,7 @@
 namespace sculta
 
 /// Primitives that follow a path or join outlines. `None` for a name that is not one of them.
-fn Eval.formed(mut e: Eval, name: str, a: Args, op: u32) -> Option<Mesh> needs { Libm } fails { Fault } {
+fn Eval.formed(mut e: Eval, name: str, a: Args, op: u32) -> Option<Mesh> needs { Libm, std.sys.Fs } fails { Fault } {
     let ctx = a.ctx
     let made: Result<Mesh, BadShape> = match name {
         "arc_tube" => {
@@ -46,6 +46,23 @@ fn Eval.formed(mut e: Eval, name: str, a: Args, op: u32) -> Option<Mesh> needs {
             try make_sheet(grid, if is_open { .None } else { .Some(t) }, wraps, op)
         }
         "conform" => e.conform(a, op)?
+        "bevel_gear" => {
+            let teeth = whole(a.num(0, ["teeth", "z", "n"])?, "teeth (z)", ctx)?
+            let size = a.num_or(1, ["module", "m"], 1.0)?
+            let cone = a.num_or(2, ["cone", "cone_angle"], 45.0)?
+            let width = a.num_or(3, ["face_width", "fw", "w"], 0.25 * (size * teeth.to_f64() * 0.5) / Libm.sin(to_radians(cone)).max(0.1))?
+            let angle = a.num_or(4, ["pressure_angle", "pa"], 20.0)?
+            let bore = a.num_or(5, ["bore", "bore_r"], 0.0)?
+            try make_bevel_gear(teeth, size, cone, width, angle, bore, op)
+        }
+        "worm" => {
+            let size = a.num_or(0, ["module", "m"], 1.0)?
+            let starts = whole(a.num_or(1, ["starts"], 1.0)?, "starts", ctx)?
+            let length = a.num_or(2, ["length", "len", "l", "h"], 20.0 * size)?
+            let r = a.num_or(3, ["pitch_radius", "rp", "r"], 0.0)?
+            try make_worm(size, starts, length, r, op)
+        }
+        "heightfield" => return .Some(e.relief_call(a, op)?)
         "facets" => {
             let s = facets_call(a)?
             try s.make(op)
@@ -71,7 +88,10 @@ fn Eval.formed(mut e: Eval, name: str, a: Args, op: u32) -> Option<Mesh> needs {
             let size = a.num_or(1, ["module", "m"], 1.0)?
             let height = a.num_or(2, ["h", "height"], 1.0)?
             let angle = a.num_or(3, ["pressure_angle", "pa"], 20.0)?
-            if a.flag_key("internal", false)? { fail not_ported("$ctx: internal=true") }
+            if a.flag_key("internal", false)? {
+                let rim = a.num_key(["rim", "rim_thickness"], 2.5 * size)?
+                return .Some(make_ring_gear(teeth, size, height, angle, rim, op) catch { BadShape { why } => fail shape_fault(ctx, why) })
+            }
             let bore = a.num_or(4, ["bore", "bore_r"], 0.0)?
             let helix = a.num_or(5, ["helix", "helix_angle"], 0.0)?
             let steps: Option<u64> = .None

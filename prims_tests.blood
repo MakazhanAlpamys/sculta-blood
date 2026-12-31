@@ -18,7 +18,7 @@ test "a box is six quads" {
 }
 
 test "round shapes are closed" {
-    provide { Libm } {
+    provide { Libm, std.sys.MemFs } {
         check_solid(make_cone(0.5, 0.5, 1.0, 32, 1), 0.7803612880645132, 1e-12)
         check_solid(make_cone(0.6, 0.0, 1.0, 5, 1), 0.285316954888546, 1e-9)
         check_solid(make_cone(0.0, 0.6, 1.0, 5, 1), 0.285316954888546, 1e-9)
@@ -31,7 +31,7 @@ test "round shapes are closed" {
 }
 
 test "transforms keep the outside out" {
-    provide { Libm } {
+    provide { Libm, std.sys.MemFs } {
         let m = make_box(1.0, 1.0, 1.0, 1)
         m.scale(v3(-2.0, 1.0, 1.0))
         check_solid(m, 2.0, 1e-12)

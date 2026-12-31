@@ -212,7 +212,9 @@ def commands(binary, script):
         command, _, source = line.partition(" < ")
         with tempfile.TemporaryDirectory(prefix="sculta-parity-") as folder:
             for path in script.parent.iterdir():
-                if path.suffix != ".args":
+                if path.is_dir():
+                    shutil.copytree(path, pathlib.Path(folder) / path.name)
+                elif path.suffix != ".args":
                     shutil.copy(path, folder)
             before = files_in(folder)
             given = before[source] if source else b""

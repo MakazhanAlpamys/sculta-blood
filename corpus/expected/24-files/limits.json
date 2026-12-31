@@ -1,0 +1,103 @@
+{
+ "exit": 1,
+ "runs": [
+  [
+   "eval --no-fs csv_rows.sculta",
+   1,
+   "",
+   "ERR: line 1: load_csv(): filesystem import disabled in sandboxed mode; upload 'posts.csv' in request assets\n",
+   []
+  ],
+  [
+   "eval --no-fs include_macros.sculta",
+   1,
+   "",
+   "ERR: line 1: include(): filesystem import disabled in sandboxed mode; upload 'lib.inc' in request assets\n",
+   []
+  ],
+  [
+   "eval --no-fs relief_list.sculta",
+   0,
+   "OK [ms] parts=3\n- a: V=24 F=34 WT=ok NM=0 B=0 g=0 vol=1.563 bbox=[-0.75,-0.50,-0.00]..[0.75,0.50,2.00] size=[1.50,1.00,2.00]\n  tags: back(3) bottom(12) front(3) left(2) right(2) top(12)\n- b: V=8 F=8 WT=ok NM=0 B=0 g=0 vol=1.500 bbox=[4.50,-0.50,-1.00]..[5.50,0.50,1.00] size=[1.00,1.00,2.00]\n  tags: back(1) bottom(2) front(1) left(1) right(1) top(2)\n- c: V=8 F=8 WT=ok NM=0 B=0 g=0 vol=1.002 bbox=[-1.00,4.75,-0.00]..[1.00,5.25,2.00] size=[2.00,0.50,2.00]\n  tags: back(1) bottom(2) front(1) left(1) right(1) top(2)\ndiff: +a (vol=1.563); +b (vol=1.500); +c (vol=1.002)\n",
+   "",
+   []
+  ],
+  [
+   "eval --allow-import-dir . csv_rows.sculta",
+   0,
+   "OK [ms] parts=1\n- posts: V=64 F=40 WT=ok NM=0 B=0 g=0 vol=0.679 bbox=[-0.20,-0.20,-1.25]..[3.20,3.20,1.25] size=[3.40,3.40,2.50]\n  tags: bottom(4) side(32) top(4)\ndiff: +posts (vol=0.679)\n",
+   "",
+   []
+  ],
+  [
+   "eval --fs-root . include_nested.sculta",
+   0,
+   "OK [ms] parts=3\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=1.000 bbox=[2.50,2.50,-0.50]..[3.50,3.50,0.50] size=[1.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\n- inner: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=1.000 bbox=[-0.50,-0.50,-0.50]..[0.50,0.50,0.50] size=[1.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\n- outer: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=1.000 bbox=[2.50,-0.50,-0.50]..[3.50,0.50,0.50] size=[1.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +a (vol=1.000); +inner (vol=1.000); +outer (vol=1.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval --allow-import-dir parts csv_rows.sculta",
+   1,
+   "",
+   "ERR: line 1: load_csv(): filesystem import path 'posts.csv' escapes allowed directory 'parts'\n",
+   []
+  ],
+  [
+   "eval --allow-import-dir parts include_nested.sculta",
+   0,
+   "OK [ms] parts=3\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=1.000 bbox=[2.50,2.50,-0.50]..[3.50,3.50,0.50] size=[1.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\n- inner: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=1.000 bbox=[-0.50,-0.50,-0.50]..[0.50,0.50,0.50] size=[1.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\n- outer: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=1.000 bbox=[2.50,-0.50,-0.50]..[3.50,0.50,0.50] size=[1.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +a (vol=1.000); +inner (vol=1.000); +outer (vol=1.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval --allow-import-dir none csv_rows.sculta",
+   1,
+   "",
+   "ERR: line 1: load_csv(): invalid filesystem import root 'none': The system cannot find the file specified. (os error 2)\n",
+   []
+  ],
+  [
+   "eval --allow-import-dir . csv_missing.sculta",
+   1,
+   "",
+   "ERR: line 1: load_csv(): cannot resolve import path 'nowhere.csv': The system cannot find the file specified. (os error 2)\n",
+   []
+  ],
+  [
+   "eval --max-import-bytes 20 csv_rows.sculta",
+   1,
+   "",
+   "ERR: line 1: load_csv(): file 'posts.csv' exceeds max size (20 bytes)\n",
+   []
+  ],
+  [
+   "eval --max-import-bytes 20 json_missing.sculta",
+   1,
+   "",
+   "ERR: line 1: load_json(): cannot read 'none.json': The system cannot find the file specified. (os error 2)\n",
+   []
+  ],
+  [
+   "eval < include_macros.sculta",
+   1,
+   "",
+   "ERR: line 1: include(): in 'lib.inc': line 2: unexpected character ':'\n",
+   []
+  ],
+  [
+   "eval < csv_rows.sculta",
+   0,
+   "OK [ms] parts=1\n- posts: V=64 F=40 WT=ok NM=0 B=0 g=0 vol=0.679 bbox=[-0.20,-0.20,-1.25]..[3.20,3.20,1.25] size=[3.40,3.40,2.50]\n  tags: bottom(4) side(32) top(4)\ndiff: +posts (vol=0.679)\n",
+   "",
+   []
+  ],
+  [
+   "eval ./include_macros.sculta --json",
+   1,
+   "{\"error\":\"line 1: include(): in 'lib.inc': line 2: unexpected character ':'\",\"ok\":false}\n",
+   "",
+   []
+  ]
+ ]
+}

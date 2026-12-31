@@ -4,7 +4,7 @@ fn read_script(file: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Fau
     let bytes = if file == "-" {
         std.sys.Stdio.read_all_bytes(std.u64.MAX) catch { std.sys.IoError { kind, .. } => fail fault("stdin read failed: ${kind.message()}") }
     } else {
-        std.bytes.Bytes.from_vec(std.sys.Fs.read(file) catch { std.sys.IoError { kind, .. } => fail fault("cannot read '$file': ${kind.message()}") })
+        std.bytes.Bytes.from_vec(std.sys.Fs.read(file) catch { std.sys.IoError { kind, .. } => fail fault("cannot read '$file': ${failure_text(kind, file)}") })
     }
     let b = bytes.view_of()
     let start: u64 = if b.len() >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF { 3 } else { 0 }
@@ -47,14 +47,14 @@ fn export_files(mut s: Scene, o: Options) needs { std.sys.Fs, Libm } fails { Fau
         }
         let what = if o.whole_scene { "scene export" } else { "export" }
         let bytes = s.file_for(path, .None, o.whole_scene) catch { Fault { msg, .. } => fail fault("$what failed: $msg") }
-        write_file(path, bytes) catch { std.sys.IoError { kind, .. } => fail fault("$what failed: operation failed: ${if o.whole_scene { "" } else { "create $path: " }}${kind.message()}") }
+        write_file(path, bytes) catch { std.sys.IoError { kind, .. } => fail fault("$what failed: operation failed: ${if o.whole_scene { "" } else { "create $path: " }}${failure_text(kind, path)}") }
     }
     for path in o.renders { draw_preview(mut s, shot, path, o.whole_scene)? }
 }
 
 fn draw_preview(mut s: Scene, shot: Shot, path: str, whole_scene: bool) needs { std.sys.Fs, Libm } fails { Fault } {
     let bytes = s.preview(shot, .None, whole_scene) catch { Fault { msg, .. } => fail fault("render failed: $msg") }
-    write_file(path, bytes) catch { std.sys.IoError { kind, .. } => fail fault("render failed: write $path: ${kind.message()}") }
+    write_file(path, bytes) catch { std.sys.IoError { kind, .. } => fail fault("render failed: write $path: ${failure_text(kind, path)}") }
 }
 
 fn evaluate(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, Libm } fails { std.sys.IoError } {
@@ -66,6 +66,10 @@ fn evaluate(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, Li
     }
     let s = Scene.new()
     s.max_faces = o.max_faces ?? usual_max_faces()
+    s.disk = o.disk.clone()
+    s.disk.max_bytes = o.max_bytes ?? usual_max_bytes()
+    let folder = std.path.parent_in(std.path.host_flavor(), o.file) ?? ""
+    if !folder.is_empty() { s.disk.script_dir = .Some(folder) }
     s.strict = o.strict
     s.chord_tol = o.chord_tol
     s.state.pivot = o.pivot

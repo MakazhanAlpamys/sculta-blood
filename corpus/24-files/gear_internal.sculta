@@ -1,0 +1,2 @@
+a = gear(24, m=0.5, h=1, internal=true)
+b = gear(12, m=0.5, h=1, internal=true, rim=0.4, pa=25) | move(20, 0, 0)

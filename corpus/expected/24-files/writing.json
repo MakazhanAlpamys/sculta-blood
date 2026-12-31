@@ -1,0 +1,82 @@
+{
+ "exit": 1,
+ "runs": [
+  [
+   "eval gear_internal.sculta -o folder.glb",
+   1,
+   "",
+   "NOTE: scene has 2 objects, but exported/rendered only the last part ('b') because --scene was not set (omitted: a). Pass --scene to export/render all 2 objects together.\nERR: export failed: operation failed: create folder.glb: Access is denied. (os error 5)\n",
+   []
+  ],
+  [
+   "eval gear_internal.sculta --scene -o folder.glb",
+   1,
+   "",
+   "ERR: scene export failed: operation failed: Access is denied. (os error 5)\n",
+   []
+  ],
+  [
+   "eval gear_internal.sculta -o folder.stl",
+   1,
+   "",
+   "NOTE: scene has 2 objects, but exported/rendered only the last part ('b') because --scene was not set (omitted: a). Pass --scene to export/render all 2 objects together.\nERR: export failed: operation failed: create folder.stl: Access is denied. (os error 5)\n",
+   []
+  ],
+  [
+   "eval gear_internal.sculta --scene -o folder.stl",
+   1,
+   "",
+   "ERR: scene export failed: operation failed: Access is denied. (os error 5)\n",
+   []
+  ],
+  [
+   "render gear_internal.sculta -o folder.png",
+   1,
+   "",
+   "NOTE: scene has 2 objects, but exported/rendered only the last part ('b') because --scene was not set (omitted: a). Pass --scene to export/render all 2 objects together.\nERR: render failed: write folder.png: Access is denied. (os error 5)\n",
+   []
+  ],
+  [
+   "eval gear_internal.sculta --render folder.png",
+   1,
+   "",
+   "NOTE: scene has 2 objects, but exported/rendered only the last part ('b') because --scene was not set (omitted: a). Pass --scene to export/render all 2 objects together.\nERR: render failed: write folder.png: Access is denied. (os error 5)\n",
+   []
+  ],
+  [
+   "eval gear_internal.sculta -o posts.csv/x.glb",
+   1,
+   "",
+   "NOTE: scene has 2 objects, but exported/rendered only the last part ('b') because --scene was not set (omitted: a). Pass --scene to export/render all 2 objects together.\nERR: export failed: operation failed: create posts.csv/x.glb: The system cannot find the path specified. (os error 3)\n",
+   []
+  ],
+  [
+   "eval gear_internal.sculta --scene -o new/x.stl",
+   1,
+   "",
+   "ERR: scene export failed: operation failed: The system cannot find the path specified. (os error 3)\n",
+   []
+  ],
+  [
+   "eval none.sculta",
+   1,
+   "",
+   "ERR: cannot read 'none.sculta': The system cannot find the file specified. (os error 2)\n",
+   []
+  ],
+  [
+   "eval no/none.sculta",
+   1,
+   "",
+   "ERR: cannot read 'no/none.sculta': The system cannot find the path specified. (os error 3)\n",
+   []
+  ],
+  [
+   "eval folder.glb",
+   1,
+   "",
+   "ERR: cannot read 'folder.glb': Access is denied. (os error 5)\n",
+   []
+  ]
+ ]
+}

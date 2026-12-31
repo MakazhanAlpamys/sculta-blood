@@ -1,0 +1,2 @@
+a = box(4, 4, 1) | imprint(circle2d(1, segs=16)) | extrude(imprint, 0.3)
+b = cyl(2, 1, segs=24) | imprint(curve=rect2d(1, 1), faces="bottom", tag="mark") | extrude(mark, 0.2) | move(6, 0, 0)

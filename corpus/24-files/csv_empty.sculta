@@ -1,0 +1,2 @@
+rows = load_csv("empty.csv")
+a = box(1 + len(rows))

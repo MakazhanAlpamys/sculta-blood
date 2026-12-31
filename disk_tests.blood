@@ -1,0 +1,37 @@
+namespace sculta
+
+/// The error that a script gives, or nothing.
+fn failure_of(src: str, disk: Disk) -> str needs { Libm, std.sys.Fs } {
+    let e = Eval.new()
+    e.scene.disk = disk.clone()
+    e.run(src) catch { Fault { msg, .. } => return msg }
+    ""
+}
+
+test "numbers are read as Rust reads them" {
+    let good: Vec<(str, f64)> = [("1", 1.0), ("-.5", -0.5), ("+2.", 2.0), ("1e3", 1000.0), ("2.5E-1", 0.25), ("1e400", INF), ("-Infinity", NEG_INF)]
+    for x in good { assert parse_real(x.0) == .Some(x.1) }
+    for x in ["", ".", "1_0", "0x10", "1e", " 1", "+-1", "e5"] { assert parse_real(x) is .None }
+}
+
+test "a table and an included script" {
+    provide { Libm, std.sys.MemFs } {
+        std.sys.write_text("t.csv", "# x, y\nname,h\n\"a\", 2\nb,x\n")?
+        std.sys.write_text("lib.inc", "def peg(r, h): cyl(r, h)\nWIDTH = 4\n")?
+        assert failure_of("r = load_csv(\"t.csv\", header=true)\nassert r[0][0] == \"a\"\nassert r[0][1] == 2\nassert r[1][1] == \"x\"", Disk.new()) == ""
+        assert failure_of("include(\"lib.inc\")\na = peg(1, WIDTH)", Disk.new()) == ""
+        std.sys.write_text("loop.inc", "include(\"loop.inc\")\n")?
+        assert failure_of("include(\"loop.inc\")", Disk.new()).ends_with("include cycle detected for 'loop.inc'")
+    }
+}
+
+test "a closed disk" {
+    provide { Libm, std.sys.MemFs } {
+        std.sys.write_text("t.csv", "1\n")?
+        let d = Disk.new()
+        d.max_bytes = 1
+        assert failure_of("r = load_csv(\"t.csv\")", d) == "line 1: load_csv(): file 't.csv' exceeds max size (1 bytes)"
+        d.is_open = false
+        assert failure_of("r = load_csv(\"t.csv\")", d) == "line 1: load_csv(): filesystem import disabled in sandboxed mode; upload 't.csv' in request assets"
+    }
+}

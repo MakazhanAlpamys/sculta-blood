@@ -1,0 +1,215 @@
+namespace sculta
+
+/// The most bars that a face can have in one direction.
+const MAX_BARS: i64 = 256
+
+/// A lattice of bars on faces.
+struct Lattice {
+    /// The distance between bars along the face, and up the face.
+    du: Option<f64>
+    dv: Option<f64>
+    width: f64
+    depth: f64
+    /// Where a crossing of bars is, seen along the normal of a face.
+    origin: V3
+    /// 1 puts the bars on the face, -1 below it.
+    offset: f64
+}
+
+/// The chosen faces in groups that are joined through edges and lie in one plane.
+fn Mesh.level_groups(m: Mesh, chosen: [u32]) -> Vec<Vec<u32>> {
+    let tol = (1e-4 * m.bounds().size().length().max(1.0)).max(1e-7)
+    let users = Map.new<(u32, u32), Vec<u32>>()
+    for f in chosen {
+        let c = m.corners(f.to_u64())
+        for i in 0..c.len() {
+            let at = users.ensure(edge_key(c[i], c[(i + 1) % c.len()]), [])
+            users.with_value_mut(at) { mut list => list.push(f) }
+        }
+    }
+    let is_done = Vec.filled(m.faces.len(), false)
+    let out = Vec.new<Vec<u32>>()
+    for first in chosen {
+        if is_done[first.to_u64()] { continue }
+        is_done[first.to_u64()] = true
+        let normal = m.normal(first.to_u64())
+        if normal.len_sq() < 0.5 { continue }
+        let p = m.at(m.corners(first.to_u64())[0])
+        let group: Vec<u32> = [first]
+        let head: u64 = 0
+        while head < group.len() {
+            let c = m.corners(group[head].to_u64())
+            head += 1
+            for i in 0..c.len() {
+                for g in users.lookup(edge_key(c[i], c[(i + 1) % c.len()])) ?? [] {
+                    if is_done[g.to_u64()] { continue }
+                    let n = m.normal(g.to_u64())
+                    if n.len_sq() < 0.5 || n.dot(normal) < 1.0 - 1e-4 || m.corners(g.to_u64()).any({ v => m.at(v).sub(p).dot(normal).abs() > tol }) { continue }
+                    is_done[g.to_u64()] = true
+                    group.push(g)
+                }
+            }
+        }
+        out.push(move group)
+    }
+    out
+}
+
+/// The closed loops that sorted edges form. Where several ways lead on, the sharpest turn to the left is taken.
+fn Mesh.loops_on(m: Mesh, edges: [(u32, u32)], board: Board) -> Vec<Vec<P2>> needs { Libm } {
+    let from = Map.new<u32, Vec<u64>>()
+    for i in 0..edges.len() {
+        let at = from.ensure(edges[i].0, [])
+        from.with_value_mut(at) { mut list => list.push(i) }
+    }
+    let is_used = Vec.filled(edges.len(), false)
+    let out = Vec.new<Vec<P2>>()
+    for start in 0..edges.len() {
+        if is_used[start] { continue }
+        let ring = Vec.new<P2>()
+        let at = start
+        let is_round = false
+        while !is_used[at] {
+            is_used[at] = true
+            let p = board.flat(m.at(edges[at].0))
+            let q = board.flat(m.at(edges[at].1))
+            ring.push(p)
+            if edges[at].1 == edges[start].0 {
+                is_round = true
+                break
+            }
+            let back = Libm.atan2(p.y - q.y, p.x - q.x)
+            let least = INF
+            let next = at
+            for i in from.lookup(edges[at].1) ?? [] {
+                if is_used[i] { continue }
+                let r = board.flat(m.at(edges[i].1))
+                let turn = Libm.atan2(r.y - q.y, r.x - q.x) - back
+                while turn <= 0.0 { turn += std.f64.TAU }
+                if turn < least {
+                    least = turn
+                    next = i
+                }
+            }
+            at = next
+        }
+        if is_round && ring.len() >= 3 { out.push(ring) }
+    }
+    out
+}
+
+/// Where the middles of the bars between `lo` and `hi` are.
+fn bar_places(step: Option<f64>, lo: f64, hi: f64, half: f64, label: str) -> Vec<f64> fails { BadShape } {
+    let .Some(s) = step else { return [] }
+    let from = saturated(((lo - half) / s).floor())
+    let to = saturated(((hi + half) / s).ceil())
+    let count = to.saturating_sub(from).saturating_add(1)
+    if count > MAX_BARS { fail BadShape { why: "grid_on: $count '$label' bars across face exceeds limit ($MAX_BARS); increase '$label'" } }
+    let out = Vec.new<f64>()
+    for k in from..=to {
+        let c = k.to_f64() * s
+        if c + half > lo + 1e-9 && c - half < hi - 1e-9 { out.push(c) }
+    }
+    out
+}
+
+fn saturated(x: f64) -> i64 { if x >= 9223372036854775807.0 { std.i64.MAX } else if x <= -9223372036854775808.0 { std.i64.MIN } else { x.to_i64() } }
+
+/// The outlines of the bars on a region.
+fn Lattice.on_region(g: Lattice, given: [Vec<P2>]) -> Vec<Vec<P2>> needs { Libm } fails { BadShape } {
+    for (label, step) in [("du", g.du), ("dv", g.dv)] {
+        if step is .Some(s) && (!s.is_finite() || s <= 1e-6) { fail BadShape { why: "grid_on: spacing '$label' must be finite and > 0 (got ${num(s)})" } }
+    }
+    let loops = clean_region(given)
+    if loops.is_empty() { fail BadShape { why: "grid_on: face region is empty or degenerate" } }
+    let lo = P2 { x: INF, y: INF }
+    let hi = P2 { x: NEG_INF, y: NEG_INF }
+    for l in loops {
+        for p in l {
+            lo = P2 { x: lo.x.min(p.x), y: lo.y.min(p.y) }
+            hi = P2 { x: hi.x.max(p.x), y: hi.y.max(p.y) }
+        }
+    }
+    let half = 0.5 * g.width
+    let pad = (hi.x - lo.x).max(hi.y - lo.y).max(g.width) * 0.05 + g.width
+    let us = bar_places(g.du, lo.x, hi.x, half, "du")?
+    let vs = bar_places(g.dv, lo.y, hi.y, half, "dv")?
+    if us.is_empty() && vs.is_empty() { return [] }
+    let sides = sides_of(loops)
+    for u in us {
+        for x in [u - half, u + half] { sides.push((P2 { x, y: lo.y - pad }, P2 { x, y: hi.y + pad })) }
+    }
+    for v in vs {
+        for y in [v - half, v + half] { sides.push((P2 { x: lo.x - pad, y }, P2 { x: hi.x + pad, y })) }
+    }
+    borders(sides, { p => is_in_region(p, loops) && (us.any({ u => (p.x - u).abs() <= half }) || vs.any({ v => (p.y - v).abs() <= half })) })
+}
+
+/// Bars on the chosen faces, cut off where the faces end.
+fn Mesh.latticed(m: Mesh, pick: FaceSel, g: Lattice, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    if m.faces.is_empty() || m.verts.is_empty() { fail BadShape { why: "grid_on: target mesh is empty" } }
+    if !g.depth.is_finite() || g.depth <= 1e-6 { fail BadShape { why: "grid_on: bar depth 'd' must be finite and > 0 (got ${num(g.depth)})" } }
+    if !g.width.is_finite() || g.width <= 1e-6 { fail BadShape { why: "grid_on: bar width 'w' must be finite and > 0 (got ${num(g.width)})" } }
+    if !g.origin.is_finite() { fail BadShape { why: "grid_on: origin must have finite coordinates" } }
+    if !g.offset.is_finite() { fail BadShape { why: "grid_on: offset must be finite (got ${num(g.offset)})" } }
+    if g.du is .None && g.dv is .None { fail BadShape { why: "grid_on: specify at least one spacing ('du' and/or 'dv')" } }
+    let chosen = m.picked(pick)
+    if chosen.is_empty() { fail BadShape { why: "grid_on: face selector matched 0 faces" } }
+    let groups = m.level_groups(chosen)
+    if groups.is_empty() { fail BadShape { why: "grid_on: selected faces have no valid planar geometry" } }
+    let off = g.offset.max(-1.0).min(1.0)
+    let out = Mesh.new()
+    for i in 0..groups.len() {
+        let sum = ZERO
+        let middle = ZERO
+        let count: f64 = 0.0
+        let sides = Vec.new<(u32, u32)>()
+        for f in groups[i] {
+            let k = f.to_u64()
+            let area = 0.5 * m.area_vector(k).length()
+            let c = m.corners(k)
+            if m.normal(k).len_sq() > 0.5 && area > 0.0 { sum = sum.add(m.normal(k).mul(area)) }
+            for j in 0..c.len() {
+                middle = middle.add(m.at(c[j]))
+                count += 1.0
+                sides.push((c[j], c[(j + 1) % c.len()]))
+            }
+        }
+        let n = sum.normalized()
+        if n.len_sq() < 0.5 { continue }
+        let board = Board { origin: g.origin.sub(n.mul(g.origin.sub(middle.div(count)).dot(n))), x: X_AXIS, y: Y_AXIS }
+        if n.z.abs() < 0.99 {
+            board.y = Z_AXIS.sub(n.mul(n.dot(Z_AXIS))).normalized()
+            board.x = board.y.cross(n).normalized()
+        } else {
+            board.x = X_AXIS.sub(n.mul(n.dot(X_AXIS))).normalized()
+            board.y = n.cross(board.x).normalized()
+        }
+        let loops = m.loops_on(uncovered(sides), board)
+        if loops.is_empty() { continue }
+        let shapes = g.on_region(loops)?
+        if shapes.is_empty() { continue }
+        let bars = make_region_extrusion(shapes, ((off - 1.0) * 0.5) * g.depth, ((off + 1.0) * 0.5) * g.depth, op + i.to_u32())?
+        for v in mut bars.verts { v = board.lift(P2 { x: v.x, y: v.y }).add(n.mul(v.z)) }
+        for f in 0..bars.faces.len() { bars.faces[f].tags = bars.plus_tag(bars.faces[f].tags, "grid") }
+        bars.is_clear = false
+        if out.faces.is_empty() { out = move bars } else { out.append(bars) }
+    }
+    if out.faces.is_empty() { fail BadShape { why: "grid_on: no grid bars intersected the selected face(s) (adjust 'du'/'dv' or 'origin')" } }
+    out
+}
+
+fn lattice_call(m: Mesh, a: Args, op: u32) -> Mesh needs { Libm } fails { Fault } {
+    let ctx = a.ctx
+    let .Some(s) = a.arg(0, ["faces", "face", "sel", "tag"]) else { fail fault("$ctx: missing face selector (e.g. | grid_on(front, du=1.5, dv=4.2, w=0.07, d=0.2))") }
+    let text = s.as_text(ctx)?
+    let pick = FaceSel.parse(text) catch { Fault { msg, .. } => fail fault("$ctx: $msg") }
+    let g = Lattice { du: .None, dv: .None, width: 0.05, depth: 0.1, origin: ZERO, offset: 1.0 }
+    if a.arg(1, ["du", "u"]) is .Some(v) { g.du = .Some(v.as_num(ctx)?) }
+    if a.arg(2, ["dv", "v"]) is .Some(v) { g.dv = .Some(v.as_num(ctx)?) }
+    g.width = a.num_or(3, ["w", "width"], 0.05)?
+    g.depth = a.num_or(4, ["d", "depth", "t", "thickness"], 0.1)?
+    if a.key(["origin", "at"]) is .Some(v) { g.origin = v.as_point(ctx)? }
+    g.offset = a.num_key(["offset"], 1.0)?
+    m.latticed(pick, g, op) catch { BadShape { why } => fail shape_fault(ctx, why) }
+}

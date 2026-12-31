@@ -48,7 +48,7 @@ fn Scene.commit(mut s: Scene, move p: Savepoint) {
 const SHIFTED_HISTORY: str = "SCULTA_BOOLEAN_APPROXIMATE: scene history contains a shifted Boolean. Undo it, restore a clean checkpoint or reset the scene."
 
 /// Run a script on the scene, which stays half changed after an error.
-fn Scene.run(mut s: Scene, src: str) needs { Libm } fails { Fault } {
+fn Scene.run(mut s: Scene, src: str) needs { Libm, std.sys.Fs } fails { Fault } {
     if s.strict && s.state.is_shifted { fail Fault { msg: "eval: ${broken_promise("scene", SHIFTED_HISTORY)}", strict: true } }
     s.forget_messages()
     let e = Eval.new()
@@ -64,7 +64,7 @@ const REPAIR_NS: u64 = 400_000_000
 
 /// Run a script on the scene and describe what it did. After an error the scene is as it was, and
 /// the message ends with a corrected line if one works.
-pub fn Scene.eval(mut s: Scene, script: str) -> Report needs { Libm } fails { Fault } {
+pub fn Scene.eval(mut s: Scene, script: str) -> Report needs { Libm, std.sys.Fs } fails { Fault } {
     let start = std.perf.now_ns()
     let src = if script.starts_with("\u{FEFF}") { script[3..].clone() } else { script.clone() }
     let before = s.marks()
@@ -84,7 +84,7 @@ pub fn Scene.eval(mut s: Scene, script: str) -> Report needs { Libm } fails { Fa
 }
 
 /// The error a script would give, or `None` when it runs. The scene stays as it is.
-fn Scene.why_not(mut s: Scene, src: str, deadline: u64) -> Option<str> needs { Libm } {
+fn Scene.why_not(mut s: Scene, src: str, deadline: u64) -> Option<str> needs { Libm, std.sys.Fs } {
     if std.perf.now_ns() > deadline { return .Some("repair budget spent") }
     let saved = s.savepoint()
     let tol = s.chord_tol

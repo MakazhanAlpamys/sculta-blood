@@ -1,0 +1,2 @@
+a = cyl(2, 4, segs=8) | grid_on(sides, du=0.5, dv=1, w=0.08)
+b = sphere(2, segs=8, rings=4) | grid_on("slope(20,70)", dv=0.4) | move(6, 0, 0)

@@ -1,0 +1,2 @@
+x = [include(p) for p in ["lib.inc", "part.inc"]]
+a = base | move(0, 0, 3)

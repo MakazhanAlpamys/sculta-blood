@@ -1,0 +1,123 @@
+{
+ "exit": 0,
+ "ok": true,
+ "parts": {
+  "a": {
+   "bbox_max": [
+    6.0,
+    6.0,
+    12.0
+   ],
+   "bbox_min": [
+    -6.0,
+    -6.0,
+    0.0
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 1512,
+   "euler": 2,
+   "faces": 746,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 836.4687249250954,
+   "size": [
+    12.0,
+    12.0,
+    12.0
+   ],
+   "surface_area": 722.1175998330875,
+   "tags": {
+    "bottom": 1,
+    "thread": 744,
+    "top": 1
+   },
+   "tris": 1532,
+   "verts": 768,
+   "volume": 836.4687249250954,
+   "watertight": true
+  },
+  "b": {
+   "bbox_max": [
+    12.5,
+    2.5,
+    8.0
+   ],
+   "bbox_min": [
+    7.5,
+    -2.5,
+    0.0
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 1032,
+   "euler": 2,
+   "faces": 506,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 85.45125047469537,
+   "size": [
+    5.0,
+    5.0,
+    8.0
+   ],
+   "surface_area": 128.31200424149424,
+   "tags": {
+    "bottom": 1,
+    "thread": 504,
+    "top": 1
+   },
+   "tris": 1052,
+   "verts": 528,
+   "volume": 85.45125047469537,
+   "watertight": true
+  },
+  "c": {
+   "bbox_max": [
+    31.0,
+    6.0,
+    20.0
+   ],
+   "bbox_min": [
+    19.0,
+    -6.0,
+    0.0
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 2472,
+   "euler": 2,
+   "faces": 1226,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 1415.5153839491331,
+   "size": [
+    12.0,
+    12.0,
+    20.0
+   ],
+   "surface_area": 1157.7921375840206,
+   "tags": {
+    "bottom": 1,
+    "thread": 1224,
+    "top": 1
+   },
+   "tris": 2492,
+   "verts": 1248,
+   "volume": 1415.5153839491331,
+   "watertight": true
+  }
+ }
+}

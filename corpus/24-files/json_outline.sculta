@@ -1,0 +1,1 @@
+a = load_json("shape.json", "list") | extrude2d(0, 1)

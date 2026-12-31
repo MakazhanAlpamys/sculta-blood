@@ -351,6 +351,8 @@ fn Eval.change(mut e: Eval, op: str, id: u32, a: Args, op_id: u32) -> Mesh needs
             e.scene.notes.push(line)
             m
         }
+        "imprint" => e.imprint_call(id, a, op_id)?
+        "grid_on" => lattice_call(e.scene.meshes.at(id), a, op_id)?
         "deform" => deform_call(e.scene.meshes.at(id), a, op_id)?
         "map_surface" => e.map_call(id, a, op_id)?
         "bisect" => {

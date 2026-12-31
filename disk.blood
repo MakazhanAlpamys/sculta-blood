@@ -1,0 +1,237 @@
+namespace sculta
+
+/// The most bytes that a script reads from one file, and from an included script.
+const MAX_IMPORT: u64 = 33_554_432
+const MAX_INCLUDE: u64 = 2_097_152
+
+/// Which files a script may read.
+struct Disk {
+    is_open: bool
+    /// The one folder that the command line allows, as it was given.
+    folder: Option<str>
+    /// The folders that a server allows, as full paths. Without any folder all files are allowed.
+    roots: Vec<str>
+    max_bytes: u64
+    /// Where relative paths start, if that is not the current folder.
+    start: Option<str>
+    /// Where the script is; its includes are looked up from there.
+    script_dir: Option<str>
+}
+
+fn Disk.new() -> Disk { Disk { is_open: true, folder: .None, roots: [], max_bytes: MAX_IMPORT, start: .None, script_dir: .None } }
+
+fn is_in_folder(path: str, dir: str) -> bool { path == dir || std.path.is_under_in(std.path.host_flavor(), path, dir) }
+
+/// The full path of something that is there.
+fn existing(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let _ = std.sys.Fs.stat(path)?
+    std.sys.Fs.resolve(path)?
+}
+
+/// A path for the file system.
+fn Disk.real(d: Disk, path: str) -> str { if d.start is .Some(dir) { std.path.anchor_in(std.path.host_flavor(), dir, path) } else { path.clone() } }
+
+/// Where a file is, once it is sure that it may be read.
+fn Disk.find(d: Disk, path: str) -> str needs { std.sys.Fs } fails { Fault } {
+    if !d.is_open {
+        let ext = std.text.ascii_lower_str(std.path.extension_in(std.path.host_flavor(), path) ?? "")
+        if ext is "step" | "stp" {
+            fail fault("filesystem import disabled in sandboxed mode. Convert STEP with the optional CLI `sculta-cad import-step part.$ext --out part.glb`, then attach the GLB as an asset or load it with native sculta")
+        }
+        fail fault("filesystem import disabled in sandboxed mode; upload '$path' in request assets")
+    }
+    if d.folder is .None && d.roots.is_empty() { return d.real(path) }
+    let full = existing(d.real(path)) catch { std.sys.IoError { kind, .. } => fail fault("cannot resolve import path '$path': ${failure_text(kind, d.real(path))}") }
+    if d.folder is .Some(dir) {
+        let root = existing(dir) catch { std.sys.IoError { kind, .. } => fail fault("invalid filesystem import root '$dir': ${failure_text(kind, dir)}") }
+        if is_in_folder(full, root) { return full }
+        fail fault("filesystem import path '$path' escapes allowed directory '$dir'")
+    }
+    if d.roots.any({ root => is_in_folder(full, root) }) { return full }
+    fail fault("filesystem import path '$path' is outside the allowed --root folder(s): ${std.text.join(d.roots.map { root => long_path(root) }, ", ")}")
+}
+
+/// The bytes of a file that a script asks for.
+fn Disk.read(d: Disk, path: str) -> Vec<u8> needs { std.sys.Fs } fails { Fault } {
+    let at = d.find(path)?
+    let shown = if d.folder is .None && d.roots.is_empty() { path.clone() } else { long_path(at) }
+    let bytes = std.sys.Fs.read(at) catch { std.sys.IoError { kind, .. } => fail fault("cannot read '$shown': ${failure_text(kind, at)}") }
+    if bytes.len() > d.max_bytes { fail fault("file '$shown' exceeds max size (${d.max_bytes} bytes)") }
+    bytes
+}
+
+/// An included script and its full path. `dir` is the folder of the script that asks.
+fn Disk.read_script(d: Disk, path: str, dir: Option<str>) -> (str, str) needs { std.sys.Fs } fails { Fault } {
+    let flavor = std.path.host_flavor()
+    let near = if dir is .Some(x) { std.path.anchor_in(flavor, x, path) } else { path.clone() }
+    let at = d.find(near)?
+    let info = std.sys.Fs.stat(at) catch { std.sys.IoError { kind, .. } => fail fault("cannot read include '$path': ${failure_text(kind, at)}") }
+    if info.len > MAX_INCLUDE { fail fault("include '$path' exceeds maximum size ($MAX_INCLUDE bytes)") }
+    let bytes = std.sys.Fs.read(at) catch { std.sys.IoError { kind, .. } => fail fault("cannot read include '$path': ${failure_text(kind, at)}") }
+    let text = std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => fail fault("cannot read include '$path': stream did not contain valid UTF-8") }
+    (text, std.sys.Fs.resolve(at) ?? at)
+}
+
+/// A number as Rust reads it: decimal digits with a sign, a point and an exponent, or a name for infinity.
+fn parse_real(s: str) -> Option<f64> {
+    let b = std.bytes.of_str(s)
+    let i: u64 = if b.len() > 0 && (b[0] == '-' || b[0] == '+') { 1 } else { 0 }
+    let sign: f64 = if i == 1 && b[0] == '-' { -1.0 } else { 1.0 }
+    let rest = s[i..].clone()
+    let low = std.text.ascii_lower_str(rest)
+    if low is "inf" | "infinity" { return .Some(sign * INF) }
+    if low == "nan" { return .Some(std.f64.NAN) }
+    let whole = i
+    while i < b.len() && is_digit(b[i]) { i += 1 }
+    let digits = i - whole
+    let text = s[whole..i].clone()
+    if text.is_empty() { text.push("0") }
+    if i < b.len() && b[i] == '.' {
+        let from = i + 1
+        i = from
+        while i < b.len() && is_digit(b[i]) { i += 1 }
+        digits += i - from
+        if i > from { text.push(".${s[from..i]}") }
+    }
+    if digits == 0 { return .None }
+    if i < b.len() && (b[i] == 'e' || b[i] == 'E') {
+        let from = i
+        i += 1
+        if i < b.len() && (b[i] == '-' || b[i] == '+') { i += 1 }
+        let first = i
+        while i < b.len() && is_digit(b[i]) { i += 1 }
+        if i == first { return .None }
+        text.push(s[from..i])
+    }
+    if i < b.len() { return .None }
+    .Some(sign * (std.num.parse_f64(text) ?? return .None))
+}
+
+/// The words of a line, which white space divides, and commas too if they do.
+fn words_in(line: str, takes_commas: bool) -> Vec<str> {
+    let out = Vec.new<str>()
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < line.len() {
+        let next = std.text.decode_char(line, at)
+        if std.text.is_whitespace(next.c) || (takes_commas && next.c == ',') {
+            if at > from { out.push(line[from..at].clone()) }
+            from = at + next.len
+        }
+        at += next.len
+    }
+    if at > from { out.push(line[from..at].clone()) }
+    out
+}
+
+/// The lines of a text without the white space around them, empty ones and comments.
+fn data_lines(text: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    for x in text.split("\n") {
+        let line = bare(x)
+        if !line.is_empty() && !line.starts_with("#") { out.push(line) }
+    }
+    out
+}
+
+fn Eval.read_text(e: Eval, path: str, ctx: str) -> str needs { std.sys.Fs } fails { Fault } {
+    let bytes = e.scene.disk.read(path) catch { Fault { msg, .. } => fail fault("$ctx: $msg") }
+    std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => fail fault("$ctx: '$path' is not valid UTF-8") }
+}
+
+/// `load_csv`: a list of rows. Cells that are not numbers are texts.
+fn Eval.load_table(e: Eval, a: Args) -> Val needs { std.sys.Fs } fails { Fault } {
+    let .Some(p) = a.arg(0, ["path", "file"]) else { fail fault("${a.ctx}: missing CSV path or asset key") }
+    let path = p.as_text(a.ctx)?
+    let skips = a.flag_or(1, ["header"], false)?
+    let sep = ","
+    if a.arg(2, ["sep", "delimiter"]) is .Some(v) {
+        let text = v.as_text(a.ctx)?
+        if !text.is_empty() { sep = text[0..std.text.decode_char(text, 0).len].clone() }
+    }
+    let rows = Vec.new<Val>()
+    let lines = data_lines(e.read_text(path, a.ctx)?)
+    for i in 0..lines.len() {
+        if i == 0 && skips { continue }
+        let cells = Vec.new<Val>()
+        for x in lines[i].split(sep) {
+            let cell = bare(x)
+            while cell.starts_with("\"") { cell = cell[1..].clone() }
+            while cell.ends_with("\"") { cell = cell[..cell.len() - 1].clone() }
+            let n = parse_real(cell) ?? INF
+            cells.push(if n.is_finite() { .Num(n) } else { .Str(cell) })
+        }
+        rows.push(.List(cells))
+    }
+    .List(rows)
+}
+
+/// `load_json`: the value that `key` leads to, or all of it. Objects become lists of pairs.
+fn Eval.load_tree(e: Eval, a: Args) -> Val needs { std.sys.Fs } fails { Fault } {
+    let ctx = a.ctx
+    let .Some(p) = a.arg(0, ["path", "file"]) else { fail fault("$ctx: missing JSON path or asset key") }
+    let path = p.as_text(ctx)?
+    let keys = if a.arg(1, ["key"]) is .Some(k) { k.as_text(ctx)? } else { "" }
+    let bytes = e.scene.disk.read(path) catch { Fault { msg, .. } => fail fault("$ctx: $msg") }
+    let text = std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => fail fault("$ctx: invalid JSON in '$path': invalid unicode code point") }
+    let at = parse_json(text) catch { Fault { msg, .. } => fail fault("$ctx: invalid JSON in '$path': $msg") }
+    for key in keys.split(".") {
+        if key.is_empty() { continue }
+        at = match at {
+            .Object(m) => m.get_cloned(key) ?? fail fault("$ctx: key '$key' not found in JSON path '$keys'")
+            .List(xs) => {
+                let i = parse_index(key) ?? fail fault("$ctx: expected array index for '$key' in '$keys'")
+                xs.get_cloned(i) ?? fail fault("$ctx: index $i out of bounds in '$keys'")
+            }
+            _ => fail fault("$ctx: cannot traverse '$key' into non-container JSON value")
+        }
+    }
+    at.as_val()
+}
+
+/// A count as Rust reads it.
+fn parse_index(s: str) -> Option<u64> {
+    let digits = if s.starts_with("+") { s[1..].clone() } else { s.clone() }
+    if digits.is_empty() || std.bytes.of_str(digits).any({ c => !is_digit(c) }) { return .None }
+    .Some(std.num.parse_u64(digits) catch { std.Malformed { .. } | std.Overflow { .. } => return .None })
+}
+
+fn Json.as_val(j: Json) -> Val {
+    match j {
+        .Null => .Num(0.0)
+        .Bool(b) => .Bool(b)
+        .Num(n) => .Num(n.value)
+        .Text(s) => .Str(s.clone())
+        .List(xs) => .List(xs.map({ x => x.as_val() }))
+        .Object(m) => {
+            let names = m.keys_view().to_vec()
+            names.sort()
+            .List(names.map({ k => {
+                let pair: Vec<Val> = [.Str(k.clone()), j.field(k).as_val()]
+                Val.List(pair)
+            } }))
+        }
+    }
+}
+
+/// How deep included scripts may include others.
+const MAX_INCLUDE_DEPTH: u64 = 16
+
+/// `include`: run another script as if it stood here.
+fn Eval.include(mut e: Eval, a: Args) needs { Libm, std.sys.Fs } fails { Fault } {
+    let ctx = a.ctx
+    let .Some(p) = a.arg(0, ["path", "file"]) else { fail fault("$ctx: missing file path (e.g. include(\"lib.sculta\"))") }
+    let path = p.as_text(ctx)?
+    if e.including.len() >= MAX_INCLUDE_DEPTH { fail fault("$ctx: include depth exceeds limit ($MAX_INCLUDE_DEPTH)") }
+    let dir = e.scene.disk.script_dir.clone()
+    if !e.including.is_empty() { dir = .Some(std.path.parent_in(std.path.host_flavor(), e.including[e.including.len() - 1]) ?? "") }
+    let (text, full) = e.scene.disk.read_script(path, dir) catch { Fault { msg, .. } => fail fault("$ctx: $msg") }
+    if e.including.contains(full) { fail fault("$ctx: include cycle detected for '$path'") }
+    let back = e.pos
+    e.pos = e.toks.len()
+    tokenize(text, mut e.names, mut e.toks) catch { Fault { msg, .. } => fail fault("$ctx: in '$path': $msg") }
+    e.including.push(full)
+    e.run_statements() catch { Fault { msg, strict } => fail Fault { msg: "$ctx: in '$path': $msg", strict } }
+    e.including.truncate(e.including.len() - 1)
+    e.pos = back
+}

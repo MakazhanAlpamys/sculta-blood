@@ -1,0 +1,12 @@
+# files that cannot be read or written
+eval gear_internal.sculta -o folder.glb
+eval gear_internal.sculta --scene -o folder.glb
+eval gear_internal.sculta -o folder.stl
+eval gear_internal.sculta --scene -o folder.stl
+render gear_internal.sculta -o folder.png
+eval gear_internal.sculta --render folder.png
+eval gear_internal.sculta -o posts.csv/x.glb
+eval gear_internal.sculta --scene -o new/x.stl
+eval none.sculta
+eval no/none.sculta
+eval folder.glb

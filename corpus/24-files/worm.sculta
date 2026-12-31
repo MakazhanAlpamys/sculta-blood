@@ -1,0 +1,3 @@
+a = worm(1, length=12)
+b = worm(0.5, starts=2, length=8, r=2) | move(10, 0, 0)
+c = worm() | move(25, 0, 0)

@@ -1,0 +1,2 @@
+a = box(2, 2, 2) | imprint(circle2d(0.5, segs=8), faces="all")
+b = cyl(1, 2, segs=8) | imprint(rect2d(0.3, 1), "sides") | move(4, 0, 0)

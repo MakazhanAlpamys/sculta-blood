@@ -1,0 +1,2 @@
+rows = load_csv("posts.csv", header=true)
+posts = [cyl(0.2, r[3], segs=8, at=(r[1], r[2], 0)) for r in rows] | merge()

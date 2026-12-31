@@ -38,11 +38,12 @@ fn values_of(args: [str], flag: str) -> Vec<Option<str>> {
 fn Server.new(args: [str]) -> Server needs { std.sys.Fs, std.sys.Env } fails { Misuse } {
     let out = new_server()
     out.scene.max_faces = usual_max_faces()
+    out.scene.disk.max_bytes = usual_max_bytes()
     for flag in ["--max-faces", "--max-import-bytes"] {
         for v in values_of(args, flag) {
             let .Some(text) = v else { fail Misuse { why: "$flag requires a positive integer" } }
             let n = parse_limit(flag, text)?
-            if flag == "--max-faces" { out.scene.max_faces = n }
+            if flag == "--max-faces" { out.scene.max_faces = n } else { out.scene.disk.max_bytes = n }
         }
     }
     let journals = values_of(args, "--log")
@@ -66,6 +67,8 @@ fn Server.new(args: [str]) -> Server needs { std.sys.Fs, std.sys.Env } fails { M
     }
     // Clients may start the server in another folder than that of the project.
     if !out.roots.is_empty() && out.is_outside(".") { out.folder = .Some(out.roots[0].clone()) }
+    out.scene.disk.roots = out.roots.clone()
+    out.scene.disk.start = out.folder.clone()
     out
 }
 
@@ -218,7 +221,7 @@ fn Server.call(mut v: Server, params: Json) -> Json needs { std.sys.Fs, std.sys.
         let entry = v.journal_entry(tool, args, answer, (std.perf.now_ns() - start).to_f64() / 1e6)
         append_line(path, entry.print()) catch {
             std.sys.IoError { kind, .. } => {
-                if !v.has_warned { std.sys.Stdio.eprintln("WARN: Sculta could not write the MCP journal '$path': ${kind.message()}") }
+                if !v.has_warned { std.sys.Stdio.eprintln("WARN: Sculta could not write the MCP journal '$path': ${failure_text(kind, path)}") }
                 v.has_warned = true
             }
         }

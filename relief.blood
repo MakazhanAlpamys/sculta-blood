@@ -1,0 +1,161 @@
+namespace sculta
+
+/// The most points of a relief.
+const MAX_RELIEF: u64 = 65_536
+
+/// Heights in rows from back to front, and how far they are apart.
+struct Relief {
+    rows: Vec<Vec<f64>>
+    cell: f64
+}
+
+/// Heights in the format of ESRI ASCII grids: a header, then numbers.
+fn Relief.parse_grid(text: str) -> Relief fails { BadShape } {
+    let cols: Option<u64> = .None
+    let rows: Option<u64> = .None
+    let cell: f64 = 1.0
+    let hole: Option<f64> = .None
+    let all = Vec.new<f64>()
+    let is_header = true
+    for line in data_lines(text) {
+        let words = words_in(line, false)
+        if is_header && words.len() >= 2 {
+            let v = words[1]
+            match std.text.ascii_lower_str(words[0]) {
+                "ncols" => {
+                    cols = .Some(parse_index(v) ?? fail BadShape { why: "heightfield: invalid ncols '$v'" })
+                    continue
+                }
+                "nrows" => {
+                    rows = .Some(parse_index(v) ?? fail BadShape { why: "heightfield: invalid nrows '$v'" })
+                    continue
+                }
+                "cellsize" => {
+                    cell = parse_real(v) ?? fail BadShape { why: "heightfield: invalid cellsize '$v'" }
+                    continue
+                }
+                "nodata_value" => {
+                    hole = parse_real(v)
+                    continue
+                }
+                "xllcorner" | "yllcorner" | "xllcenter" | "yllcenter" => continue
+                _ => {}
+            }
+        }
+        is_header = false
+        for w in words {
+            let x = parse_real(w) ?? fail BadShape { why: "heightfield: invalid elevation '$w'" }
+            if hole is .Some(h) && (x - h).abs() < 1e-9 { x = 0.0 }
+            all.push(x)
+        }
+    }
+    let nc = cols ?? fail BadShape { why: "heightfield: missing 'ncols' header" }
+    let nr = rows ?? fail BadShape { why: "heightfield: missing 'nrows' header" }
+    if nc < 2 || nr < 2 { fail BadShape { why: "heightfield: grid must be at least 2x2 (got ${nr}x$nc)" } }
+    if nc.saturating_mul(nr) > MAX_RELIEF { fail BadShape { why: "heightfield: grid ${nr}x$nc exceeds 65,536-point safety cap" } }
+    if all.len() < nc * nr { fail BadShape { why: "heightfield: expected ${nc * nr} values for ${nr}x$nc grid, got ${all.len()}" } }
+    let out = Vec.with_capacity<Vec<f64>>(nr)
+    for r in 0..nr { out.push(all.slice(r * nc, (r + 1) * nc)) }
+    Relief { rows: out, cell }
+}
+
+/// A block whose top follows the heights, down to `base`.
+fn Relief.block(s: Relief, dx: f64, dy: f64, base: f64, scale: f64, op: u32) -> Mesh fails { BadShape } {
+    let nr = s.rows.len()
+    if nr < 2 { fail BadShape { why: "heightfield requires at least 2 rows" } }
+    let nc = s.rows[0].len()
+    if nc < 2 { fail BadShape { why: "heightfield requires at least 2 columns" } }
+    if nr * nc > MAX_RELIEF { fail BadShape { why: "heightfield grid ${nr}x$nc exceeds 65,536 points" } }
+    if !dx.is_finite() || dx <= 1e-9 || !dy.is_finite() || dy <= 1e-9 { fail BadShape { why: "heightfield cell size must be finite and > 0" } }
+    if !base.is_finite() || !scale.is_finite() { fail BadShape { why: "heightfield base_z and z_scale must be finite" } }
+    let least = INF
+    for r in 0..nr {
+        if s.rows[r].len() != nc { fail BadShape { why: "heightfield row $r has ${s.rows[r].len()} entries, expected $nc" } }
+        for h in s.rows[r] {
+            if !h.is_finite() { fail BadShape { why: "heightfield contains non-finite elevation" } }
+            least = least.min(h * scale)
+        }
+    }
+    let floor = base.min(least - 1e-3 * dx.max(dy))
+    let m = Mesh.new()
+    // Every point is followed by the one below it.
+    for r in 0..nr {
+        let y = -0.5 * (nr - 1).to_f64() * dy + (nr - 1 - r).to_f64() * dy
+        for c in 0..nc {
+            let x = -0.5 * (nc - 1).to_f64() * dx + c.to_f64() * dx
+            let _ = m.add_vert(v3(x, y, s.rows[r][c] * scale))
+            let _ = m.add_vert(v3(x, y, floor))
+        }
+    }
+    let w: u32 = 2 * nc.to_u32()
+    let last: u32 = (nr.to_u32() - 1) * w
+    let top = m.tag_set(["top"])
+    let bottom = m.tag_set(["bottom"])
+    for r in 0..nr - 1 {
+        for c in 0..nc - 1 {
+            let a: u32 = r.to_u32() * w + 2 * c.to_u32()
+            m.add_face([a, a + w, a + w + 2], top, op, NO_SURFACE)
+            m.add_face([a, a + w + 2, a + 2], top, op, NO_SURFACE)
+            m.add_face([a + 1, a + w + 3, a + w + 1], bottom, op, NO_SURFACE)
+            m.add_face([a + 1, a + 3, a + w + 3], bottom, op, NO_SURFACE)
+        }
+    }
+    let back = m.tag_set(["back"])
+    let front = m.tag_set(["front"])
+    for c in 0..nc - 1 {
+        let a: u32 = 2 * c.to_u32()
+        m.add_face([a, a + 2, a + 3, a + 1], back, op, NO_SURFACE)
+        m.add_face([last + a + 2, last + a, last + a + 1, last + a + 3], front, op, NO_SURFACE)
+    }
+    let left = m.tag_set(["left"])
+    let right = m.tag_set(["right"])
+    for r in 0..nr - 1 {
+        let a: u32 = r.to_u32() * w
+        m.add_face([a + w, a, a + 1, a + w + 1], left, op, NO_SURFACE)
+        m.add_face([a + w - 2, a + 2 * w - 2, a + 2 * w - 1, a + w - 1], right, op, NO_SURFACE)
+    }
+    m.ensure_outward()
+    m
+}
+
+/// `heightfield`: a list of rows, or a file with one.
+fn Eval.relief_call(e: Eval, a: Args, op: u32) -> Mesh needs { std.sys.Fs } fails { Fault } {
+    let ctx = a.ctx
+    let .Some(src) = a.arg(0, ["source", "path", "file", "grid", "heights"]) else { fail fault("$ctx: missing elevation grid or .asc file path") }
+    let cell: Option<f64> = .None
+    if a.arg(1, ["cell"]) is .Some(v) { cell = .Some(v.as_num(ctx)?) }
+    let base = a.num_or(2, ["base", "base_z"], 0.0)?
+    let scale = a.num_or(3, ["z_scale", "scale_z"], 1.0)?
+    let s = Relief { rows: [], cell: 1.0 }
+    match src {
+        .Str(path) => {
+            let text = e.read_text(path, ctx)?
+            if std.text.ascii_lower_str(text).contains("ncols") {
+                s = Relief.parse_grid(text) catch { BadShape { why } => fail shape_fault(ctx, why) }
+            } else {
+                for line in data_lines(text) {
+                    let row = Vec.new<f64>()
+                    for w in words_in(line, true) { row.push(parse_real(w) ?? fail fault("$ctx: invalid elevation '$w'")) }
+                    if !row.is_empty() { s.rows.push(row) }
+                }
+            }
+        }
+        .List(xs) => {
+            for x in xs {
+                match x {
+                    .List(cols) => {
+                        let row = Vec.with_capacity<f64>(cols.len())
+                        for v in cols { row.push(v.as_num(ctx)?) }
+                        s.rows.push(row)
+                    }
+                    .Triple(_) => fail fault("$ctx: grid must be a 2D list of elevation numbers")
+                    _ => fail fault("$ctx: grid must be a 2D list of elevation numbers")
+                }
+            }
+        }
+        _ => fail fault("$ctx: expected file path string or 2D list of elevation numbers")
+    }
+    let dx = a.num_key(["cell_x"], cell ?? s.cell)?
+    let dy = a.num_key(["cell_y"], cell ?? s.cell)?
+    s.block(dx, dy, base, scale, op) catch { BadShape { why } => fail shape_fault(ctx, why) }
+}

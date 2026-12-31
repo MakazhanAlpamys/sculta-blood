@@ -47,7 +47,7 @@ fn Mesh.point_along(mut m: Mesh, axis: Option<view Val>, ctx: str) needs { Libm 
 }
 
 /// A new mesh from a call such as `box(1, 2, 3, at=...)`.
-fn Eval.primitive(mut e: Eval, name: str, a: Args, line: u64) -> Mesh needs { Libm } fails { Fault } {
+fn Eval.primitive(mut e: Eval, name: str, a: Args, line: u64) -> Mesh needs { Libm, std.sys.Fs } fails { Fault } {
     let op = e.scene.next_op()
     let ctx = a.ctx
     let m = match name {

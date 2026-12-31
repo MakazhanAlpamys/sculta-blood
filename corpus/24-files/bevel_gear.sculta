@@ -1,0 +1,3 @@
+a = bevel_gear(16, m=1)
+b = bevel_gear(20, m=0.5, cone=30, fw=2, bore=1) | move(20, 0, 0)
+c = bevel_gear(12, 1, 60, 1, 14.5, 0.5) | move(0, 20, 0)

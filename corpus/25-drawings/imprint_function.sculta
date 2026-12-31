@@ -1,0 +1,1 @@
+a = imprint(box(2), [(-2, 0), (2, 0)], faces=top)

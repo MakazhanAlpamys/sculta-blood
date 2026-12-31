@@ -1,0 +1,15 @@
+# which files a script may read
+eval --no-fs csv_rows.sculta
+eval --no-fs include_macros.sculta
+eval --no-fs relief_list.sculta
+eval --allow-import-dir . csv_rows.sculta
+eval --fs-root . include_nested.sculta
+eval --allow-import-dir parts csv_rows.sculta
+eval --allow-import-dir parts include_nested.sculta
+eval --allow-import-dir none csv_rows.sculta
+eval --allow-import-dir . csv_missing.sculta
+eval --max-import-bytes 20 csv_rows.sculta
+eval --max-import-bytes 20 json_missing.sculta
+eval < include_macros.sculta
+eval < csv_rows.sculta
+eval ./include_macros.sculta --json

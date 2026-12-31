@@ -151,6 +151,7 @@ pub struct Scene {
     pub exported: Option<u64>
     /// How many faces one part may have.
     pub max_faces: u64
+    disk: Disk
 }
 
 const MAX_FACES: u64 = 200_000
@@ -187,6 +188,7 @@ pub fn Scene.new() -> Scene {
         drawn: .None
         exported: .None
         max_faces: MAX_FACES
+        disk: Disk.new()
     }
 }
 

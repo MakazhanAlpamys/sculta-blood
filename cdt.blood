@@ -6,9 +6,8 @@ const NONE: u32 = std.u32.MAX
 const NEXT: [u64; 3] = [1, 2, 0]
 const PREV: [u64; 3] = [2, 0, 1]
 
-/// Distance at which a point counts as lying on a line.
+/// What `Cdt.tol` is unless something else is needed.
 pub const ON_LINE: f64 = 1e-9
-const ON_LINE_SQ: f64 = ON_LINE * ON_LINE
 const SMALLEST_NORMAL: f64 = 2.2250738585072014e-308
 
 /// The triangulation cannot be brought into the wanted form; the caller splits another way.
@@ -31,6 +30,8 @@ pub struct Cdt {
     crossing: Vec<(u32, u32)>
     taken: u64
     last: u64
+    /// Distance at which a point counts as lying on a line.
+    tol: f64
 }
 
 @inline
@@ -53,13 +54,13 @@ fn slot_of(s: [u32; 3], v: u32) -> u64 { if s[0] == v { 0 } else if s[1] == v { 
 
 /// Which side of the edge `a -> b` a point is on: 1 left, -1 right, 0 on it, 2 undecidable.
 @inline
-fn side_of(a: P2, b: P2, q: P2) -> i64 {
+fn side_of(a: P2, b: P2, q: P2, tol: f64) -> i64 {
     let dx = b.x - a.x
     let dy = b.y - a.y
     let len_sq = dx * dx + dy * dy
     let det = dx * (q.y - a.y) - dy * (q.x - a.x)
     // Compare squares first; a close call takes the root.
-    let bound = len_sq * ON_LINE_SQ
+    let bound = len_sq * (tol * tol)
     let sq = det * det
     if bound >= SMALLEST_NORMAL {
         if sq > 2.0 * bound { return if det < 0.0 { -1 } else { 1 } }
@@ -67,10 +68,10 @@ fn side_of(a: P2, b: P2, q: P2) -> i64 {
     }
     if len_sq <= 0.0 { return 2 }
     let d = det / len_sq.sqrt()
-    if d < -ON_LINE { -1 } else if d <= ON_LINE { 0 } else if d > ON_LINE { 1 } else { 2 }
+    if d < -tol { -1 } else if d <= tol { 0 } else if d > tol { 1 } else { 2 }
 }
 
-pub fn Cdt.new() -> Cdt { Cdt { p: [], t: [], nb: [], fixed: [], at: [], pending: [], crossing: [], taken: 0, last: 0 } }
+pub fn Cdt.new() -> Cdt { Cdt { p: [], t: [], nb: [], fixed: [], at: [], pending: [], crossing: [], taken: 0, last: 0, tol: ON_LINE } }
 
 /// Start again with one counter-clockwise triangle, whose edges are fixed.
 pub fn Cdt.reset(mut m: Cdt, a: P2, b: P2, c: P2) fails { Stuck } {
@@ -105,7 +106,7 @@ fn Cdt.locate(mut m: Cdt, q: P2) -> (u64, u8) fails { Stuck } {
     let t = std.num.min(m.last, m.t.len() - 1)
     for _ in 0..4 * m.t.len() + 8 {
         let c = m.t[t]
-        let s0 = side_of(m.pt(c[1]), m.pt(c[2]), q)
+        let s0 = side_of(m.pt(c[1]), m.pt(c[2]), q, m.tol)
         let out: u64 = 3
         let s1: i64 = 0
         let s2: i64 = 0
@@ -113,12 +114,12 @@ fn Cdt.locate(mut m: Cdt, q: P2) -> (u64, u8) fails { Stuck } {
         if s0 < 0 {
             out = 0
         } else {
-            s1 = side_of(m.pt(c[2]), m.pt(c[0]), q)
+            s1 = side_of(m.pt(c[2]), m.pt(c[0]), q, m.tol)
             if s1 == 2 { fail Stuck {} }
             if s1 < 0 {
                 out = 1
             } else {
-                s2 = side_of(m.pt(c[0]), m.pt(c[1]), q)
+                s2 = side_of(m.pt(c[0]), m.pt(c[1]), q, m.tol)
                 if s2 == 2 { fail Stuck {} }
                 if s2 < 0 { out = 2 }
             }
@@ -134,9 +135,9 @@ fn Cdt.locate(mut m: Cdt, q: P2) -> (u64, u8) fails { Stuck } {
     // The walk can go in circles between near-degenerate triangles: look at all of them.
     for k in 0..m.t.len() {
         let c = m.t[k]
-        let s0 = side_of(m.pt(c[1]), m.pt(c[2]), q)
-        let s1 = side_of(m.pt(c[2]), m.pt(c[0]), q)
-        let s2 = side_of(m.pt(c[0]), m.pt(c[1]), q)
+        let s0 = side_of(m.pt(c[1]), m.pt(c[2]), q, m.tol)
+        let s1 = side_of(m.pt(c[2]), m.pt(c[0]), q, m.tol)
+        let s2 = side_of(m.pt(c[0]), m.pt(c[1]), q, m.tol)
         if s0 < 0 || s0 == 2 || s1 < 0 || s1 == 2 || s2 < 0 || s2 == 2 { continue }
         m.last = k
         return (k, mask_of(s0 == 0, s1 == 0, s2 == 0))
@@ -471,13 +472,13 @@ fn Cdt.point_between(m: Cdt, a: u32, b: u32, len_sq: f64) -> u32 {
     let dx = pb.x - pa.x
     let dy = pb.y - pa.y
     let len = len_sq.sqrt()
-    let reach = ON_LINE * len
+    let reach = m.tol * len
     let inv = 1.0 / len_sq
-    let end = ON_LINE / len
-    let x0 = pa.x.min(pb.x) - ON_LINE
-    let x1 = pa.x.max(pb.x) + ON_LINE
-    let y0 = pa.y.min(pb.y) - ON_LINE
-    let y1 = pa.y.max(pb.y) + ON_LINE
+    let end = m.tol / len
+    let x0 = pa.x.min(pb.x) - m.tol
+    let x1 = pa.x.max(pb.x) + m.tol
+    let y0 = pa.y.min(pb.y) - m.tol
+    let y1 = pa.y.max(pb.y) + m.tol
     let best = NONE
     let best_s = INF
     for i in 0..m.p.len() {
@@ -500,7 +501,7 @@ pub fn Cdt.constrain(mut m: Cdt, a: u32, b: u32) fails { Stuck } {
     let dx = m.pt(b).x - m.pt(a).x
     let dy = m.pt(b).y - m.pt(a).y
     let len_sq = dx * dx + dy * dy
-    if len_sq.sqrt() <= ON_LINE { fail Stuck {} }
+    if len_sq.sqrt() <= m.tol { fail Stuck {} }
     let between = m.point_between(a, b, len_sq)
     if between != NONE {
         m.constrain(a, between)?

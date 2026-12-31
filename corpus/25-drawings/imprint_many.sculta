@@ -1,0 +1,2 @@
+a = box(4, 4, 1) | imprint([rect2d(1, 1), [(-2, -1), (2, 1)], text3d("I", height=0.5, depth=0.1)])
+b = box(4, 4, 1) | imprint([(-3, -3), (3, 3)]) | imprint([(-3, 3), (3, -3)]) | move(6, 0, 0)

@@ -153,13 +153,13 @@ fn Server.write(v: Server, path: str, bytes: [u8]) needs { std.sys.Fs } fails { 
 
 /// Write one file. Answers a line about it, and the picture if it is one.
 fn Server.export_one(mut v: Server, path: str, o: Order) -> (str, Option<std.bytes.Bytes>) needs { std.sys.Fs, Libm } fails { Fault } {
-    make_folder_of(v.full_path(path)) catch { std.sys.IoError { kind, .. } => fail fault(kind.message()) }
+    make_folder_of(v.full_path(path)) catch { std.sys.IoError { kind, .. } => fail fault(failure_text(kind, v.full_path(path))) }
     let parts = v.scene.state.parts.len()
     if extension_of(path) == "png" {
         let start = std.perf.now_ns()
         let shot = Shot { unit: v.scene.state.unit.symbol(), ..o.shot.clone() }
         let bytes = v.scene.preview(shot, o.part, o.whole_scene)?
-        v.write(path, bytes) catch { std.sys.IoError { kind, .. } => fail fault(kind.message()) }
+        v.write(path, bytes) catch { std.sys.IoError { kind, .. } => fail fault(failure_text(kind, v.full_path(path))) }
         v.scene.drawn = .Some(v.scene.revision)
         let side = preview_size(shot.size)
         let look = if shot.look == Look.Shaded { "" } else { " [${shot.look.name()}]" }
@@ -167,7 +167,7 @@ fn Server.export_one(mut v: Server, path: str, o: Order) -> (str, Option<std.byt
         return (line, .Some(bytes))
     }
     let bytes = v.scene.file_for(path, o.part, o.whole_scene)?
-    v.write(path, bytes) catch { std.sys.IoError { kind, .. } => fail fault("operation failed: ${if o.whole_scene { "" } else { "create $path: " }}${kind.message()}") }
+    v.write(path, bytes) catch { std.sys.IoError { kind, .. } => fail fault("operation failed: ${if o.whole_scene { "" } else { "create $path: " }}${failure_text(kind, v.full_path(path))}") }
     v.scene.exported = .Some(v.scene.revision)
     if o.whole_scene { return ("OK exported multi-node scene '$path' (${bytes.len()} bytes, parts=$parts)", .None) }
     let (id, name) = v.scene.single(o.part)?
@@ -263,8 +263,10 @@ fn Server.travel(mut v: Server, args: Json) -> Answer needs { Libm } fails { Ref
         }
         "reset" => {
             let max_faces = v.scene.max_faces
+            let disk = v.scene.disk.clone()
             v.scene = Scene.new()
             v.scene.max_faces = max_faces
+            v.scene.disk = disk
             answer_of("OK scene reset")
         }
         _ => fail refuse("unknown tx action '$action' (valid: checkpoint, rollback, undo, reset)")

@@ -1,14 +1,14 @@
 namespace sculta
 
 /// The findings and contacts of a script.
-fn lint_of(src: str, o: LintOptions) -> str needs { Libm } {
+fn lint_of(src: str, o: LintOptions) -> str needs { Libm, std.sys.Fs } {
     let s = Scene.new()
     let _ = s.eval(src) catch { Fault { msg, .. } => return msg }
     s.lint(o).text()
 }
 
 test "lint tells how parts are placed to each other" {
-    provide { Libm } {
+    provide { Libm, std.sys.MemFs } {
         let two = "a = box(1, 1, 1)\nb = box(1, 1, 1, at="
         assert lint_of("$two(3, 0, 0))", LintOptions {}) == "OK lint: 0 findings"
         assert lint_of("$two(3, 0, 0))", LintOptions { lists_apart: true }).ends_with("contacts: a<->b=DISJOINT(2.0000)")
@@ -20,7 +20,7 @@ test "lint tells how parts are placed to each other" {
 }
 
 test "lint finds shapes that are probably mistakes" {
-    provide { Libm } {
+    provide { Libm, std.sys.MemFs } {
         assert lint_of("a = box(1, 1, 0.001)", LintOptions {}).contains("[WARN|THIN_WALL] a: paper-thin geometry")
         assert lint_of("a = box(1, 1, 60)", LintOptions {}).contains("[WARN|EXTREME_ASPECT] a: extreme aspect ratio (60.0:1 > 45.0:1)")
         assert lint_of("a = box(1, 1, 1) | array(2, (3, 0, 0), union=false) | cut(box(9, 0.2, 0.2))", LintOptions {}).contains("[WARN|FLOATING_SHELL] a: 2 disconnected shells")
@@ -30,14 +30,14 @@ test "lint finds shapes that are probably mistakes" {
 }
 
 /// The message of a script that fails.
-fn advice(src: str) -> str needs { Libm } {
+fn advice(src: str) -> str needs { Libm, std.sys.Fs } {
     let s = Scene.new()
     let _ = s.eval(src) catch { Fault { msg, .. } => return msg }
     ""
 }
 
 test "errors end with a corrected line that works" {
-    provide { Libm } {
+    provide { Libm, std.sys.MemFs } {
         assert advice("a = bx(1, 1, 1)").ends_with("fix: a = box(1, 1, 1)")
         assert advice("a = cube(2)").ends_with("fix: a = box(2)")
         assert advice("a = cyl(1, 1, sgs=8)").ends_with("fix: a = cyl(1, 1, segs=8)")
@@ -47,7 +47,7 @@ test "errors end with a corrected line that works" {
 }
 
 test "one script is one step for undo" {
-    provide { Libm } {
+    provide { Libm, std.sys.MemFs } {
         let s = Scene.new()
         let run = ["a = box(1, 1, 1)\nb = a | move(5, 0, 0)\nk = 3", "c = box(k, 1, 1)\nd = c", "e = box(1, 1, 1)\nf = nothing"]
         assert (try s.eval(run[0])).is_ok()

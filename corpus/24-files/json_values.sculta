@@ -1,0 +1,10 @@
+s = load_json("shape.json")
+d = load_json("shape.json", "size")
+a = box(d[0], d[1], d[2])
+assert len(s) == 9
+assert s[0][0] == "big"
+assert load_json("shape.json", key="parts.b.r") == 0.4
+assert load_json("shape.json", "deep.0.x.1") == 6
+assert load_json("number.json") == 4.5
+assert load_json("shape.json", "ok")
+assert load_json("shape.json", "n") == 0

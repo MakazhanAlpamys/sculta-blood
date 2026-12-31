@@ -134,10 +134,21 @@ pub fn Bounds.include(mut b: Bounds, p: V3) {
     b.max = v3(if p.x >= b.max.x { p.x } else { b.max.x }, if p.y >= b.max.y { p.y } else { b.max.y }, if p.z >= b.max.z { p.z } else { b.max.z })
 }
 
+/// Of 0 and -0 the last one wins among points at even places, and the first one against one at an odd
+/// place: upstream's compiler unrolled the loop, and its two halves differ in this.
 pub fn Bounds.of(points: [V3]) -> Bounds {
     let b = Bounds.empty()
-    for p in points { b.include(p) }
+    for i in 0..points.len() {
+        let p = points[i]
+        if i % 2 == 0 { b.include(p) } else { b.include_unless_equal(p) }
+    }
     b
+}
+
+@inline
+fn Bounds.include_unless_equal(mut b: Bounds, p: V3) {
+    b.min = v3(if p.x < b.min.x { p.x } else { b.min.x }, if p.y < b.min.y { p.y } else { b.min.y }, if p.z < b.min.z { p.z } else { b.min.z })
+    b.max = v3(if p.x > b.max.x { p.x } else { b.max.x }, if p.y > b.max.y { p.y } else { b.max.y }, if p.z > b.max.z { p.z } else { b.max.z })
 }
 
 pub fn Bounds.is_valid(b: Bounds) -> bool { b.min.x <= b.max.x && b.min.y <= b.max.y && b.min.z <= b.max.z }

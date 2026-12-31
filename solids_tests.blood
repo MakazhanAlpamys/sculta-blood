@@ -1,7 +1,7 @@
 namespace sculta
 
 /// Run a script and answer the statistics of part `a`.
-fn stats_of(src: str) -> Stats needs { Libm } {
+fn stats_of(src: str) -> Stats needs { Libm, std.sys.Fs } {
     let e = Eval.new()
     e.run(src) catch { Fault { .. } => return Mesh.new().stats() }
     e.scene.meshes.at(e.scene.find("a") ?? 0).stats()
@@ -10,13 +10,13 @@ fn stats_of(src: str) -> Stats needs { Libm } {
 fn is_near(x: f64, want: f64) -> bool { (x - want).abs() <= want.abs() * 1e-9 + 1e-12 }
 
 /// The volume of `a`, if it is a closed solid.
-fn volume_of(src: str) -> f64 needs { Libm } {
+fn volume_of(src: str) -> f64 needs { Libm, std.sys.Fs } {
     let s = stats_of(src)
     if s.watertight && s.consistent_winding && s.non_manifold_edges == 0 { s.signed_volume } else { -1.0 }
 }
 
 test "booleans of boxes have exact volumes" {
-    provide { Libm } {
+    provide { Libm, std.sys.MemFs } {
         assert is_near(volume_of("a = box(2, 2, 2) | cut(box(1, 1, 3))"), 6.0)
         assert is_near(volume_of("a = box(2, 2, 2) | add(box(1, 1, 3))"), 9.0)
         assert is_near(volume_of("a = box(2, 2, 2) | intersect(box(1, 1, 3))"), 2.0)
@@ -26,7 +26,7 @@ test "booleans of boxes have exact volumes" {
 }
 
 test "adding and cutting the same tool balances" {
-    provide { Libm } {
+    provide { Libm, std.sys.MemFs } {
         let tool = "(cyl(0.7, 3, segs=24) | rot(20, 35, 10) | move(0.3, 0.2, 0.1))"
         let whole = volume_of("a = sphere(1, segs=24)") + volume_of("a = $tool")
         let sum = volume_of("a = sphere(1, segs=24) | add($tool)") + volume_of("a = sphere(1, segs=24) | intersect($tool)")
@@ -35,14 +35,14 @@ test "adding and cutting the same tool balances" {
 }
 
 test "faces in one plane join without a gap" {
-    provide { Libm } {
+    provide { Libm, std.sys.MemFs } {
         assert is_near(volume_of("a = box(1, 1, 1) | add(box(1, 1, 1, at=(1, 0, 0))) | add(box(2, 1, 1, at=(0.5, 0, 1)))"), 4.0)
         assert is_near(volume_of("a = box(1, 1, 1) | add(box(1, 1, 1))"), 1.0)
     }
 }
 
 test "a result that is no solid is refused" {
-    provide { Libm } {
+    provide { Libm, std.sys.MemFs } {
         let (gone, strict) = error_of("a = box(1, 1, 1) | cut(box(2, 2, 2))")
         assert strict && gone.contains("empty result")
         let (edge, _) = error_of("a = box(1, 1, 1) | add(box(1, 1, 1, at=(1, 1, 0)))")
@@ -53,7 +53,7 @@ test "a result that is no solid is refused" {
 }
 
 test "shells, bevels and pockets have the expected volume" {
-    provide { Libm } {
+    provide { Libm, std.sys.MemFs } {
         assert is_near(volume_of("a = box(2, 2, 2) | shell(0.5, open_top=true)"), 8.0 - 1.5)
         assert is_near(volume_of("a = box(2, 2, 2) | bevel(vertical, 0.5)"), 8.0 - 4.0 * 0.25)
         assert is_near(volume_of("a = box(2, 2, 1) | extrude(top, 0.5)"), 6.0)
@@ -62,7 +62,7 @@ test "shells, bevels and pockets have the expected volume" {
 }
 
 test "forms are closed" {
-    provide { Libm } {
+    provide { Libm, std.sys.MemFs } {
         for src in [
             "a = tube([(0, 0, 0), (2, 0, 0), (2, 2, 0)], r=0.2)"
             "a = loft([(0, [(-1, -1), (1, -1), (1, 1), (-1, 1)]), (2, [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)])])"
@@ -77,7 +77,7 @@ test "forms are closed" {
 }
 
 test "queries answer with numbers" {
-    provide { Libm } {
+    provide { Libm, std.sys.MemFs } {
         assert size_after("a = box(1, 1, 1)\nd = clearance(a, box(1, 1, 1, at=(3, 0, 0)))\nb = box(d, 1, 1)") == "2 1 1"
         assert size_after("a = box(2, 3, 1)\nd = section(a, 0)\nb = box(d, 1, 1)") == "6 1 1"
         assert size_after("a = box(2, 3, 1) | cut(cyl(0.5, 2))\nd = features(a)\nb = box(d, 1, 1)") == "7 1 1"

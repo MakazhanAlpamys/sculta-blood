@@ -1,0 +1,3 @@
+wall = box(6, 0.3, 3)
+bars = wall | grid_on(front, du=1.5, dv=1, w=0.1, d=0.2)
+both = wall | add(wall | grid_on(back, dv=0.75, w=0.05)) | move(0, 5, 0)

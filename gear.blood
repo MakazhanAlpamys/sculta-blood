@@ -116,6 +116,69 @@ pub fn make_gear(teeth: u64, size: f64, height: f64, pressure_angle: f64, bore: 
     m
 }
 
+/// A ring with teeth on the inside. The outer edge is `rim` away from the roots of the teeth.
+fn make_ring_gear(teeth: u64, size: f64, height: f64, pressure_angle: f64, rim: f64, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    if teeth < 8 || teeth > 200 { fail BadShape { why: "internal gear: teeth must be in 8..=200 (got $teeth)" } }
+    if !size.is_finite() || size <= 1e-6 || !height.is_finite() || height <= 1e-6 { fail BadShape { why: "internal gear: module and height must be finite and > 0" } }
+    if !rim.is_finite() || rim <= 1e-4 { fail BadShape { why: "internal gear: rim thickness must be > 0 (got ${num(rim)})" } }
+    let z = teeth.to_f64()
+    let pitch_r = size * z * 0.5
+    let tip_r = (pitch_r - size).max(0.2 * pitch_r)
+    let root_r = pitch_r + 1.25 * size
+    let alpha = to_radians(pressure_angle.max(5.0).min(45.0))
+    let base_r = pitch_r * Libm.cos(alpha)
+    let start = Libm.tan(alpha) - alpha
+    let half_gap = PI / (2.0 * z) + (0.04 * size) / (2.0 * pitch_r)
+    let flank = Vec.new<(f64, f64)>()
+    for j in 0..3 {
+        let r = tip_r + j.to_f64() / 2.0 * (root_r - tip_r)
+        flank.push((r, (half_gap - start + involute(base_r, r)).max(0.005).min(PI / z * 0.92)))
+    }
+    let hole = Vec.with_capacity<P2>(teeth * 6)
+    for k in 0..teeth {
+        let a = 2.0 * PI * k.to_f64() / z
+        for f in flank { hole.push(on_circle(f.0, a - f.1)) }
+        for j in 0..3 { hole.push(on_circle(flank[2 - j].0, a + flank[2 - j].1)) }
+    }
+    let n = std.num.clamp(teeth * 2, 32, 128)
+    let edge = Vec.with_capacity<P2>(n)
+    for i in 0..n { edge.push(on_circle(root_r + rim, 2.0 * PI * i.to_f64() / n.to_f64())) }
+    make_extrusion_with_holes(edge, [hole], -(height * 0.5), height * 0.5, op)?
+}
+
+/// A bevel gear: a spur gear that gets smaller to the top. `cone` is the angle of its pitch cone.
+fn make_bevel_gear(teeth: u64, size: f64, cone: f64, width: f64, pressure_angle: f64, bore: f64, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    if teeth < 6 || teeth > 120 { fail BadShape { why: "bevel_gear: teeth must be in 6..=120 (got $teeth)" } }
+    if !cone.is_finite() || cone < 10.0 || cone > 80.0 { fail BadShape { why: "bevel_gear: cone angle must be in 10..=80 deg (got ${num(cone)})" } }
+    if !size.is_finite() || size <= 1e-6 { fail BadShape { why: "bevel_gear: module must be > 0" } }
+    let angle = to_radians(cone)
+    let slant = size * teeth.to_f64() * 0.5 / Libm.sin(angle)
+    let along = width.max(0.1 * slant).min(0.45 * slant)
+    let end = ((slant - along) / slant).max(0.35).min(0.98)
+    let height = along * Libm.cos(angle)
+    let m = make_gear(teeth, size, height, pressure_angle, bore, 0.0, .None, op)?
+    for v in mut m.verts {
+        // The bore stays straight.
+        if bore > 0.0 && Libm.hypot(v.x, v.y) <= bore + 1e-4 { continue }
+        let s = 1.0 + (end - 1.0) * ((v.z + height * 0.5) / height).max(0.0).min(1.0)
+        v = v3(v.x * s, v.y * s, v.z)
+    }
+    m.drop_surfaces()
+    m.is_clear = false
+    m.ensure_outward()
+    m
+}
+
+/// A worm that drives gears of the same module. `pitch_r` 0 stands for five times the module.
+fn make_worm(size: f64, starts: u64, length: f64, pitch_r: f64, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    if !size.is_finite() || size <= 1e-6 { fail BadShape { why: "worm: module must be finite and > 0 (got ${num(size)})" } }
+    if starts < 1 || starts > 4 { fail BadShape { why: "worm: starts must be in 1..=4 (got $starts)" } }
+    if !length.is_finite() || length <= 1e-4 { fail BadShape { why: "worm: length must be finite and > 0 (got ${num(length)})" } }
+    let r = if pitch_r > 0.0 { pitch_r } else { 5.0 * size }
+    let step = PI * size * starts.to_f64()
+    make_thread((r - 1.2 * size).max(0.25 * r), r + size, step, (length / step).max(0.5), 24, op)?
+}
+
 /// Add copies of an outline from the bottom to the top, each turned a little further.
 fn Mesh.add_twisted(mut m: Mesh, p: [P2], half: f64, height: f64, twist: f64, steps: u64) needs { Libm } {
     for k in 0..=steps {
