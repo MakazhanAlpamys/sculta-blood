@@ -93,6 +93,8 @@ pub struct Part {
 pub struct State {
     /// Sorted by name.
     pub parts: Vec<Part>
+    /// Sorted by name.
+    pub sets: Vec<InstanceSet>
     /// Part names, the newest assignment last.
     pub order: Vec<str>
     pub scalars: Map<str, f64>
@@ -116,6 +118,7 @@ pub struct Scene {
     pub strict: bool
     pub warnings: Vec<str>
     pub notes: Vec<str>
+    pub sections: Vec<Section>
     pub ops: u32
 }
 
@@ -125,6 +128,7 @@ pub const MAX_STATEMENTS: u64 = 4096
 pub fn Scene.new() -> Scene {
     let state = State {
         parts: []
+        sets: []
         order: []
         scalars: Map.new()
         unit: .Meter
@@ -144,6 +148,7 @@ pub fn Scene.new() -> Scene {
         strict: true
         warnings: []
         notes: []
+        sections: []
         ops: 0
     }
 }
@@ -154,6 +159,13 @@ pub fn Scene.next_op(mut s: Scene) -> u32 {
 }
 
 pub fn Scene.warn(mut s: Scene, text: str) { s.warnings.push(text.clone()) }
+
+/// Drop warnings and the answers to queries.
+fn Scene.forget_messages(mut s: Scene) {
+    s.warnings.clear()
+    s.notes.clear()
+    s.sections.clear()
+}
 
 /// Where `name` is in the sorted parts, or where it would go.
 fn Scene.slot(s: Scene, name: str) -> (u64, bool) {
@@ -172,7 +184,7 @@ pub fn Scene.find(s: Scene, name: str) -> Option<u32> {
 fn unknown_part(s: Scene, name: str) -> Fault {
     let names = Vec.new<str>()
     for p in s.state.parts { names.push(p.name.clone()) }
-    fault("unknown part '$name' (existing parts: ${if names.is_empty() { "none" } else { std.text.join(names, ", ") }})")
+    fault("unknown part '$name' (existing parts: ${if names.is_empty() { s.no_parts_text() } else { std.text.join(names, ", ") }})")
 }
 
 pub fn Scene.last_part(s: Scene) -> Option<str> { s.state.order.get_cloned(s.state.order.len().wrapping_sub(1)) }
@@ -181,23 +193,14 @@ fn drop_name(mut names: Vec<str>, name: str) { names.retain { n => n != name } }
 
 /// Check a mesh and store it as part `name`, the newest one.
 pub fn Scene.set_part(mut s: Scene, name: str, id: u32) needs { Libm } fails { Fault } {
+    if s.set_with_node(name) is .Some(set) {
+        fail fault("operation failed: part '$name' has the name of a node of instance set '$set'. Pick another part name or another inst(..., name=)")
+    }
     let faces = s.meshes.at(id).faces.len()
     if faces > MAX_FACES {
         fail fault("operation failed: part '$name' has $faces faces, exceeding safety budget ($MAX_FACES). Lower segs/subsurf levels, decimate(), or split into separate parts / inst()")
     }
-    let stats = s.meshes.at(id).stats()
-    let place = id
-    if stats.boundary_edges == 0 && stats.signed_volume < 0.0 {
-        let m = s.meshes.take(id)
-        m.flip()
-        stats = m.stats()
-        place = s.meshes.put(move m)
-    }
-    if s.strict {
-        if flaw_of(s.meshes.at(place), stats) is .Some(why) { fail Fault { msg: broken_promise(name, why), strict: true } }
-        s.meshes.items[place.to_u64()].is_clear = true
-    }
-    s.meshes.named[place.to_u64()] = true
+    let (place, stats) = s.admit(name, id, "result")?
     let _ = s.state.scalars.shift_remove(name)
     drop_name(mut s.state.consumed, name)
     drop_name(mut s.state.order, name)
@@ -210,39 +213,58 @@ pub fn Scene.set_part(mut s: Scene, name: str, id: u32) needs { Libm } fails { F
     }
 }
 
+/// Turn a mesh right side out, check it, and keep it. `what` names it in messages.
+fn Scene.admit(mut s: Scene, name: str, id: u32, what: str) -> (u32, Stats) needs { Libm } fails { Fault } {
+    let stats = s.meshes.at(id).stats()
+    let place = id
+    if stats.boundary_edges == 0 && stats.signed_volume < 0.0 {
+        let m = s.meshes.take(id)
+        m.flip()
+        stats = m.stats()
+        place = s.meshes.put(move m)
+    }
+    if s.strict {
+        if flaw_of(s.meshes.at(place), stats, what) is .Some(why) { fail Fault { msg: broken_promise(name, why), strict: true } }
+        s.meshes.items[place.to_u64()].is_clear = true
+    }
+    s.meshes.named[place.to_u64()] = true
+    (place, move stats)
+}
+
 /// What keeps a mesh from being the sound solid that strict mode promises every part to be.
-fn flaw_of(m: Mesh, s: Stats) -> Option<str> needs { Libm } {
+fn flaw_of(m: Mesh, s: Stats, what: str) -> Option<str> needs { Libm } {
     if m.faces.is_empty() {
+        if what != "result" { return .Some("empty $what") }
         return .Some("empty result: no geometry is left (for cut/intersect the tool contains the part, the operands do not overlap, or what remains is thinner than the boolean tolerance)")
     }
     if !s.watertight {
         let has_bad_edges = s.boundary_edges > 0 || s.non_manifold_edges > 0 || !s.consistent_winding
         let more = ""
         if has_bad_edges && m.describe_flaws() is .Some(text) { more = "; $text" }
-        return .Some("non-manifold result (WT=${s.watertight}, CW=${s.consistent_winding}, NM=${s.non_manifold_edges}, NMV=${s.non_manifold_verts}, B=${s.boundary_edges}, NaN=${s.nan_verts})$more")
+        return .Some("non-manifold $what (WT=${s.watertight}, CW=${s.consistent_winding}, NM=${s.non_manifold_edges}, NMV=${s.non_manifold_verts}, B=${s.boundary_edges}, NaN=${s.nan_verts})$more")
     }
     if s.has_no_volume() {
-        return .Some("zero or negligible volume result (vol=${sci(s.signed_volume, 3)}, vol/area^1.5=${sci(s.compactness(), 1)}, minimum ${sci(MIN_COMPACTNESS, 0)})")
+        return .Some("zero or negligible volume $what (vol=${sci(s.signed_volume, 3)}, vol/area^1.5=${sci(s.compactness(), 1)}, minimum ${sci(MIN_COMPACTNESS, 0)})")
     }
     if s.components > 1 {
         if m.has_loose_hollow() {
-            return .Some("inverted (inside-out) outer shell in multi-shell result (${s.components} components); split shells or ensure outward winding")
+            return .Some("inverted (inside-out) outer shell in multi-shell $what (${s.components} components); split shells or ensure outward winding")
         }
         let check = m.find_overlap()
         if check == .Overlap {
-            return .Some("overlapping/self-intersecting multi-shell result (${s.components} components overlap). Split the shells into separate parts or use union=true with mirror, array or radial.")
+            return .Some("overlapping/self-intersecting multi-shell $what (${s.components} components overlap). Split the shells into separate parts or use union=true with mirror, array or radial.")
         }
         if check == .Unknown {
-            return .Some("shell overlap check on result ran out of its work budget (${s.components} shells). Union them, split the part, or use non-strict mode")
+            return .Some("shell overlap check on $what ran out of its work budget (${s.components} shells). Union them, split the part, or use non-strict mode")
         }
     }
     let (check, p) = m.find_crossing(FULL_BUDGET)
     match check {
         .Clear => .None
-        .Unknown => .Some("self-intersection check on result exceeded its work budget")
+        .Unknown => .Some("self-intersection check on $what exceeded its work budget")
         .Overlap => {
             let near = if p.is_finite() { " near (${fixed(p.x, 3)}, ${fixed(p.y, 3)}, ${fixed(p.z, 3)}); reduce bevel/shell/solidify thickness or widen overlap/clearance" } else { "" }
-            .Some("self-intersecting surface on result (faces of one shell pass through each other)$near")
+            .Some("self-intersecting surface on $what (faces of one shell pass through each other)$near")
         }
     }
 }
@@ -262,9 +284,11 @@ pub fn Scene.overlaps(s: Scene, a: str, b: str) -> bool {
 
 pub fn Scene.remove_part(mut s: Scene, name: str) fails { Fault } {
     let (i, found) = s.slot(name)
-    if !found { fail unknown_part(s, name) }
-    let _ = s.state.parts.remove(i) catch { NotFound => fail unknown_part(s, name) }
+    let sets = s.state.sets.len()
+    s.state.sets.retain { x => x.name != name }
+    if !found && s.state.sets.len() == sets { fail unknown_part(s, name) }
     let _ = s.state.groups.shift_remove(name)
+    if found { let _ = s.state.parts.remove(i) catch { NotFound => fail unknown_part(s, name) } }
     drop_name(mut s.state.consumed, name)
     drop_name(mut s.state.order, name)
 }
@@ -279,9 +303,18 @@ fn clean_path(path: str) -> str {
 }
 
 pub fn Scene.set_group(mut s: Scene, name: str, path: str) fails { Fault } {
-    if s.find(name) is .None { fail unknown_part(s, name) }
-    drop_name(mut s.state.consumed, name)
     let clean = clean_path(path)
+    let is_set = false
+    for i in 0..s.state.sets.len() {
+        if s.state.sets[i].name != name { continue }
+        s.state.sets[i].group = clean.clone()
+        is_set = true
+    }
+    if s.find(name) is .None {
+        if is_set { return }
+        fail unknown_part(s, name)
+    }
+    drop_name(mut s.state.consumed, name)
     if clean.is_empty() {
         let _ = s.state.groups.shift_remove(name)
     } else {
@@ -315,16 +348,14 @@ pub fn Scene.rollback(mut s: Scene, tag: str) fails { Fault } {
         fail fault("unknown checkpoint '$tag'${if tags.is_empty() { "" } else { " (existing checkpoints: ${std.text.join(tags, ", ")})" }}")
     }
     s.undo.push(std.mem.replace(mut s.state, move saved))
-    s.warnings.clear()
-    s.notes.clear()
+    s.forget_messages()
 }
 
 /// Return to the state before the last evaluation. Answers whether there was one.
 pub fn Scene.undo_last(mut s: Scene) -> bool {
     let saved = s.undo.pop() catch { NotFound => return false }
     s.state = move saved
-    s.warnings.clear()
-    s.notes.clear()
+    s.forget_messages()
     true
 }
 
@@ -467,7 +498,9 @@ pub fn Scene.observe(s: Scene, elapsed_ms: f64, before: [Mark]) -> Report {
         if count > 12 { body.push(", +${count - 12} more") }
         body.push(" (all WT=ok)")
     }
+    body.push(s.sets_text())
     let text = "${if sound { "OK" } else { "ERR" }} [${fixed(elapsed_ms, 2)}ms] parts=$parts"
+    if !s.state.sets.is_empty() { text.push(" insts=${s.count_instances()}") }
     if s.state.unit != Unit.Meter { text.push(" unit=${s.state.unit.symbol()}") }
     text.push(body)
     if !diff.is_empty() { text.push("\ndiff: $diff") }
@@ -533,6 +566,12 @@ pub fn Scene.json(s: Scene, r: Report) -> str {
     w.begin_array()
     for text in r.warnings { w.str(text) }
     w.end_array()
+    if !s.sections.is_empty() {
+        w.key("sections")
+        w.begin_array()
+        for x in s.sections { x.put(mut w) }
+        w.end_array()
+    }
     w.field_str("text", r.text)
     w.end_object()
     w.finish()

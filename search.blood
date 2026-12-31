@@ -1,0 +1,153 @@
+namespace sculta
+
+/// `v` as the nearest f32 that is not below it.
+@inline
+fn up32(v: f64) -> f32 {
+    let f = v.to_f32()
+    if !(f.to_f64() < v) { return f }
+    let bits = f.to_bits()
+    std.f32.from_bits(if bits >> 31 != 0 { bits - 1 } else { bits + 1 })
+}
+
+@inline
+fn down32(v: f64) -> f32 { -up32(-v) }
+
+/// What a walk through a tree compares the boxes with. The numbers are rounded outward.
+enum Query {
+    /// The low corner, then the high one.
+    Box([f32; 6])
+    Ray([Slope; 3])
+}
+
+/// One axis of a ray: the line `o + t * d`.
+@derive(Copy)
+struct Slope {
+    /// 0 for a ray at a right angle to the axis, else the sign of `d`.
+    sign: i32
+    near: f32
+    far: f32
+    /// Bounds of `1 / |d|`.
+    lo: f32
+    hi: f32
+}
+
+fn Slope.of(o: f64, d: f64) -> Slope {
+    if d.abs() < 1e-15 { return Slope { sign: 0, near: down32(o), far: up32(o), lo: 0.0, hi: 0.0 } }
+    let inv = 1.0 / d.abs()
+    let lo = down32(inv * (1.0 - 2.0e-6))
+    let hi = up32(inv * (1.0 + 2.0e-6))
+    if d > 0.0 { Slope { sign: 1, near: up32(o), far: down32(o), lo, hi } } else { Slope { sign: -1, near: down32(o), far: up32(o), lo, hi } }
+}
+
+fn Query.box(b: Bounds) -> Query {
+    .Box([down32(b.min.x), down32(b.min.y), down32(b.min.z), up32(b.max.x), up32(b.max.y), up32(b.max.z)])
+}
+
+fn Query.ray(from: V3, dir: V3) -> Query {
+    .Ray([Slope.of(from.x, dir.x), Slope.of(from.y, dir.y), Slope.of(from.z, dir.z)])
+}
+
+/// A node still to visit, and the least distance to it.
+@derive(Copy)
+struct Stop {
+    node: u32
+    least: f64
+}
+
+/// Leaves of a tree in the order in which upstream meets them, the closest first. Which of several
+/// equally close things a search finds depends on that order.
+struct Search {
+    probe: Query
+    /// Whether to visit boxes that are exactly as far as the best result so far.
+    keeps_equal: bool
+    stack: Vec<Stop>
+    /// Inner nodes among the children of the current node.
+    inner: Vec<Stop>
+    node: u64
+    lane: u64
+    least: [f64; 4]
+}
+
+fn Search.new(t: Bvh, move probe: Query, least: f64, keeps_equal: bool) -> Search {
+    let stack = Vec.new<Stop>()
+    if !t.nodes.is_empty() { stack.push(Stop { node: 0, least }) }
+    Search { probe: move probe, keeps_equal, stack: move stack, inner: [], node: 0, lane: 4, least: [0.0; 4] }
+}
+
+/// The squared distance between two boxes.
+fn Bounds.gap_sq(a: Bounds, b: Bounds) -> f64 {
+    let x = (a.min.x - b.max.x).max(b.min.x - a.max.x).max(0.0)
+    let y = (a.min.y - b.max.y).max(b.min.y - a.max.y).max(0.0)
+    let z = (a.min.z - b.max.z).max(b.min.z - a.max.z).max(0.0)
+    x * x + y * y + z * z
+}
+
+/// A lower bound on the distance to child `k`: squared for a box, along the ray for a ray, which
+/// may miss the child.
+fn BvhNode.least(n: BvhNode, k: u64, p: Query) -> Option<f64> {
+    let lo = [down32(n.lo_x[k]), down32(n.lo_y[k]), down32(n.lo_z[k])]
+    let hi = [up32(n.hi_x[k]), up32(n.hi_y[k]), up32(n.hi_z[k])]
+    match p {
+        .Box(q) => {
+            let x = (lo[0] - q[3]).max(q[0] - hi[0]).max(0.0)
+            let y = (lo[1] - q[4]).max(q[1] - hi[1]).max(0.0)
+            let z = (lo[2] - q[5]).max(q[2] - hi[2]).max(0.0)
+            .Some(((x * x + y * y + z * z) * (1.0 - 8.0 * std.f32.EPSILON)).to_f64())
+        }
+        .Ray(axes) => {
+            let enter: f32 = 0.0
+            let leave = std.f32.INFINITY
+            for i in 0..3 {
+                let a = axes[i]
+                if a.sign == 0 {
+                    if !(hi[i] >= a.near && a.far >= lo[i]) { return .None }
+                } else if a.sign > 0 {
+                    enter = enter.max((lo[i] - a.near).max(0.0) * a.lo)
+                    leave = leave.min((hi[i] - a.far) * a.hi)
+                } else {
+                    enter = enter.max((a.near - hi[i]).max(0.0) * a.lo)
+                    leave = leave.min((a.far - lo[i]) * a.hi)
+                }
+            }
+            if leave >= enter { .Some(enter.to_f64()) } else { .None }
+        }
+    }
+}
+
+fn Search.is_out(w: Search, least: f64, best: f64) -> bool { least == INF || least > best || (least == best && !w.keeps_equal) }
+
+/// The place of the next leaf in `t.order`, as its first entry and the end. `best` is the distance
+/// of the best result so far.
+fn Search.next(mut w: Search, t: Bvh, best: f64) -> Option<(u64, u64)> {
+    loop () {
+        while w.lane < 4 {
+            let k = w.lane
+            w.lane += 1
+            let first = t.nodes[w.node].first[k]
+            if first == NONE || w.is_out(w.least[k], best) { continue }
+            let count = t.nodes[w.node].count[k]
+            if count > 0 { return .Some((first.to_u64(), (first + count).to_u64())) }
+            w.inner.push(Stop { node: first, least: w.least[k] })
+        }
+        // The closest child goes on top.
+        for end in 1..w.inner.len() {
+            let i = end
+            while i > 0 && w.inner[i - 1].least < w.inner[i].least {
+                let x = w.inner[i]
+                w.inner[i] = w.inner[i - 1]
+                w.inner[i - 1] = x
+                i -= 1
+            }
+        }
+        for i in 0..w.inner.len() {
+            if !w.is_out(w.inner[i].least, best) { w.stack.push(w.inner[i]) }
+        }
+        w.inner.clear()
+        let stop = w.stack.pop() catch { NotFound => return .None }
+        if w.is_out(stop.least, best) { continue() }
+        w.node = stop.node.to_u64()
+        w.lane = 0
+        for k in 0..4 { w.least[k] = t.nodes[w.node].least(k, w.probe) ?? INF }
+        continue()
+    }
+}

@@ -345,7 +345,7 @@ fn bent(y0: f64, y1: f64, c0: f64, c1: f64, h: f64, t: f64) -> f64 {
 
 /// A plate of even thickness through a grid of points; without one, a surface with open edges.
 /// `wraps` joins the last column to the first.
-pub fn make_sheet(grid: [Vec<V3>], t: f64, wraps: bool, is_open: bool, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+pub fn make_sheet(grid: [Vec<V3>], thickness: Option<f64>, wraps: bool, op: u32) -> Mesh needs { Libm } fails { BadShape } {
     let rows = grid.len()
     if rows < 2 { fail BadShape { why: "sheet requires at least 2 rows of 3D points" } }
     let cols = grid[0].len()
@@ -360,7 +360,7 @@ pub fn make_sheet(grid: [Vec<V3>], t: f64, wraps: bool, is_open: bool, op: u32) 
             p.push(q)
         }
     }
-    if is_open { return open_sheet(p, rows, cols, wraps, op)? }
+    let .Some(t) = thickness else { return open_sheet(p, rows, cols, wraps, op)? }
     if !t.is_finite() || t <= 1e-6 { fail BadShape { why: "sheet thickness must be finite and > 0 (got ${num(t)})" } }
     let normals = grid_normals(p, rows, cols, wraps)
     let any = Z_AXIS

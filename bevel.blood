@@ -65,7 +65,7 @@ fn Mesh.bevel_unchecked(m: Mesh, sel: EdgeSel, width: f64, asked: u64, shape: f6
         out.mesh = r.0.clone()
         return out
     }
-    if sel is .TopRim | .BottomRim | .OuterRim && m.bevel_rims(width, segs, shape, !(sel is .BottomRim), !(sel is .TopRim), op) is .Some(r) {
+    if sel is .TopRim | .BottomRim | .OuterRim && m.bevel_rims(width, segs, shape, if sel is .TopRim { .Top } else if sel is .BottomRim { .Bottom } else { .Both }, op) is .Some(r) {
         out.note_width(width, r.used)
         if r.skipped > 0 {
             let advice = match sel {

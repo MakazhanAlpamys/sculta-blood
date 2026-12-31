@@ -1,0 +1,532 @@
+namespace sculta
+
+/// Neighbours of numbered things: those of `i` are `to[ends[i - 1]..ends[i]]`, in order.
+struct Web {
+    ends: Vec<u32>
+    to: Vec<u32>
+}
+
+/// `pairs` holds every link as `from << 32 | to`, possibly more than once.
+fn Web.of(mut pairs: Vec<u64>, count: u64) -> Web {
+    pairs.sort()
+    let l = Web { ends: Vec.filled(count, 0), to: Vec.with_capacity<u32>(pairs.len()) }
+    let last = std.u64.MAX
+    for p in pairs {
+        if p == last { continue }
+        last = p
+        l.to.push((p & 0xFFFF_FFFF).to_u32())
+        l.ends[p >> 32] = l.to.len().to_u32()
+    }
+    for i in 1..count { l.ends[i] = std.num.max(l.ends[i], l.ends[i - 1]) }
+    l
+}
+
+fn Web.at(l: Web, i: u64) -> [u32] { l.to.view_of()[if i == 0 { 0 } else { l.ends[i - 1].to_u64() }..l.ends[i].to_u64()] }
+
+/// Faces that share an edge.
+fn Mesh.neighbours(m: Mesh, is_valid: [bool]) -> Web {
+    let table = m.edge_table()
+    let face_of = m.corner_faces()
+    let pairs = Vec.new<u64>()
+    let i: u64 = 0
+    for v in 0..m.verts.len() {
+        let end = table.ends[v].to_u64()
+        while i < end {
+            let j = i + 1
+            while j < end && table.items[j] >> 32 == table.items[i] >> 32 { j += 1 }
+            for p in i..j {
+                for q in p + 1..j {
+                    let a = face_of[table.corner(p)].to_u64()
+                    let b = face_of[table.corner(q)].to_u64()
+                    if a == b || !is_valid[a] || !is_valid[b] { continue }
+                    pairs.push(a << 32 | b)
+                    pairs.push(b << 32 | a)
+                }
+            }
+            i = j
+        }
+    }
+    Web.of(mut pairs, m.faces.len())
+}
+
+/// Normal, area and middle of every face. A face with a bad vertex has area 0.
+struct Faces {
+    is_valid: Vec<bool>
+    normal: Vec<V3>
+    area: Vec<f64>
+    middle: Vec<V3>
+}
+
+fn Mesh.face_facts(m: Mesh) -> Faces {
+    let out = Faces { is_valid: [], normal: [], area: [], middle: [] }
+    for f in 0..m.faces.len() {
+        let c = m.corners(f)
+        let ok = c.len() >= 3
+        for v in c { ok = ok && m.at(v).is_finite() }
+        out.is_valid.push(ok)
+        out.normal.push(if ok { m.normal(f) } else { ZERO })
+        out.area.push(if ok { m.area_vector(f).length() * 0.5 } else { 0.0 })
+        out.middle.push(if ok { m.centroid(f) } else { ZERO })
+    }
+    out
+}
+
+/// Faces that are connected and lie in one plane.
+struct Flat {
+    faces: Vec<u32>
+    normal: V3
+    middle: V3
+    area: f64
+    box: Bounds
+    /// The faces belong to a round wall.
+    is_taken: bool = false
+}
+
+/// Split a mesh into flat areas. Also gives the area of each face, or `NONE`.
+fn Mesh.flats(m: Mesh, facts: Faces, links: Web, diag: f64) -> (Vec<Flat>, Vec<u32>) needs { Libm } {
+    let flat_of = Vec.filled<u32>(m.faces.len(), NONE)
+    let out = Vec.new<Flat>()
+    let least_cos = Libm.cos(to_radians(1.5))
+    let tol = (1e-4 * diag).max(1e-6)
+    for seed in 0..m.faces.len() {
+        if flat_of[seed] != NONE || facts.area[seed] <= 1e-12 || facts.normal[seed].len_sq() < 0.5 { continue }
+        let id = out.len().to_u32()
+        let n0 = facts.normal[seed]
+        let c0 = facts.middle[seed]
+        let faces = Vec.new<u32>()
+        faces.push(seed.to_u32())
+        flat_of[seed] = id
+        let area: f64 = 0.0
+        let normal = ZERO
+        let middle = ZERO
+        let box = Bounds.empty()
+        let next: u64 = 0
+        while next < faces.len() {
+            let f = faces[next].to_u64()
+            next += 1
+            let a = facts.area[f]
+            area += a
+            normal = normal.add(facts.normal[f].mul(a))
+            middle = middle.add(facts.middle[f].mul(a))
+            for v in m.corners(f) { box.include(m.at(v)) }
+            for g in links.at(f) {
+                let k = g.to_u64()
+                if flat_of[k] != NONE || facts.area[k] <= 1e-12 || facts.normal[k].len_sq() < 0.5 { continue }
+                if n0.dot(facts.normal[k]) < least_cos || facts.middle[k].sub(c0).dot(n0).abs() > tol { continue }
+                let is_flat = true
+                for v in m.corners(k) { is_flat = is_flat && m.at(v).sub(c0).dot(n0).abs() <= 2.5 * tol }
+                if !is_flat { continue }
+                flat_of[k] = id
+                faces.push(g)
+            }
+        }
+        out.push(Flat {
+            faces: move faces
+            normal: if normal.len_sq() > 1e-18 { normal.normalized() } else { n0 }
+            middle: if area > 1e-18 { middle.div(area) } else { c0 }
+            area
+            box
+        })
+    }
+    (move out, move flat_of)
+}
+
+/// A round hole or a round shaft.
+struct Round {
+    is_bore: bool
+    axis: V3
+    middle: V3
+    radius: f64
+    height: f64
+    /// How much of the full turn there is, in degrees.
+    arc: f64
+}
+
+/// The direction of `a` with its largest component positive.
+fn main_direction(a: V3) -> V3 {
+    let u = a.normalized()
+    if u.len_sq() < 0.5 { return Z_AXIS }
+    let x = u.x.abs()
+    let y = u.y.abs()
+    let z = u.z.abs()
+    let lead = if z >= y && z >= x { u.z } else if y >= x { u.y } else { u.x }
+    u.mul(if lead < 0.0 { -1.0 } else { 1.0 })
+}
+
+/// Two unit vectors at right angles to `axis` and to each other.
+fn across(axis: V3) -> (V3, V3) {
+    let u = (if axis.z.abs() < 0.9 { Z_AXIS } else { X_AXIS }).cross(axis).normalized()
+    (u, axis.cross(u))
+}
+
+/// Solve `m * x = b`.
+fn solve3(m: [[f64; 3]; 3], b: [f64; 3]) -> Option<[f64; 3]> {
+    let a = m
+    let r = b
+    for col in 0..3 {
+        let pivot = col
+        for k in col + 1..3 {
+            if a[k][col].abs() > a[pivot][col].abs() { pivot = k }
+        }
+        if a[pivot][col].abs() < 1e-14 { return .None }
+        let row = a[pivot]
+        a[pivot] = a[col]
+        a[col] = row
+        let x = r[pivot]
+        r[pivot] = r[col]
+        r[col] = x
+        for k in col + 1..3 {
+            let factor = a[k][col] / row[col]
+            for c in col..3 { a[k][c] -= factor * row[c] }
+            r[k] -= factor * r[col]
+        }
+    }
+    let x = [0.0f64, 0.0, 0.0]
+    for back in 0..3 {
+        let i = 2 - back
+        let sum = r[i]
+        for j in i + 1..3 { sum -= a[i][j] * x[j] }
+        x[i] = sum / a[i][i]
+    }
+    if x[0].is_finite() && x[1].is_finite() && x[2].is_finite() { .Some(x) } else { .None }
+}
+
+/// The centre and radius of the circle that fits the points best.
+fn fit_circle(points: [P2]) -> Option<(P2, f64)> {
+    if points.len() < 3 { return .None }
+    let n = points.len().to_f64()
+    let inv = 1.0 / n
+    let mx: f64 = 0.0
+    let my: f64 = 0.0
+    for p in points {
+        mx += p.x
+        my += p.y
+    }
+    mx *= inv
+    my *= inv
+    let xx: f64 = 0.0
+    let xy: f64 = 0.0
+    let yy: f64 = 0.0
+    let sx: f64 = 0.0
+    let sy: f64 = 0.0
+    let bx: f64 = 0.0
+    let by: f64 = 0.0
+    let b1: f64 = 0.0
+    for p in points {
+        let x = p.x - mx
+        let y = p.y - my
+        let z = x * x + y * y
+        xx += x * x
+        xy += x * y
+        yy += y * y
+        sx += x
+        sy += y
+        bx += x * z
+        by += y * z
+        b1 += z
+    }
+    let .Some(s) = solve3([[2.0 * xx, 2.0 * xy, sx], [2.0 * xy, 2.0 * yy, sy], [2.0 * sx, 2.0 * sy, n]], [bx, by, b1]) else { return .None }
+    let sq = s[0] * s[0] + s[1] * s[1] + s[2]
+    if sq.is_finite() && sq > 0.0 { .Some((P2 { x: s[0] + mx, y: s[1] + my }, sq.sqrt())) } else { .None }
+}
+
+fn sort_numbers(mut xs: Vec<f64>) { xs.sort_by { a, b => if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal } } }
+
+/// How much of a turn walls in these directions cover, in degrees, and whether that is all of it.
+fn covered_arc(mut angles: Vec<f64>) -> (f64, bool) {
+    sort_numbers(mut angles)
+    let gaps = Vec.with_capacity<f64>(angles.len())
+    for i in 0..angles.len() {
+        gaps.push((if i + 1 < angles.len() { angles[i + 1] - angles[i] } else { 2.0 * PI + angles[0] - angles[i] }).max(0.0))
+    }
+    sort_numbers(mut gaps)
+    let widest = gaps[gaps.len() - 1]
+    let usual = gaps[gaps.len() / 2]
+    if widest <= to_radians(52.0) && widest <= (1.6 * usual).max(1e-6) { return (360.0, true) }
+    ((360.0 - to_degrees(widest) + to_degrees(usual)).max(0.0).min(360.0), false)
+}
+
+fn Mesh.verts_of(m: Mesh, faces: [u32]) -> Vec<u32> {
+    let out = Vec.new<u32>()
+    for f in faces {
+        for v in m.corners(f.to_u64()) { out.push(v) }
+    }
+    out.sort()
+    out.dedup()
+    out
+}
+
+/// Faces cut from one cylinder.
+struct RoundWall {
+    surf: Surface
+    same_sense: bool
+    faces: Vec<u32>
+}
+
+fn Mesh.round_walls(m: Mesh, is_valid: [bool], tol: f64) -> Vec<RoundWall> {
+    let out = Vec.new<RoundWall>()
+    let known = Map.new<u64, u64>()
+    for f in 0..m.faces.len() {
+        let face = m.faces[f]
+        if face.surf == NO_SURFACE || !is_valid[f] { continue }
+        let key = face.surf.to_u64() << 1 | (if face.same_sense { 1 } else { 0 })
+        let at = known.lookup(key) ?? std.u64.MAX
+        if at == std.u64.MAX {
+            let s = m.surfaces[face.surf.to_u64()]
+            if s.kind != SurfaceKind.Cylinder || !s.is_valid() { continue }
+            at = out.len()
+            for i in 0..out.len() {
+                let t = out[i].surf
+                if out[i].same_sense != face.same_sense { continue }
+                let d = s.origin.sub(t.origin)
+                let off = d.sub(t.axis.mul(d.dot(t.axis))).length()
+                if t.axis.dot(s.axis).abs() > 1.0 - 1e-8 && (t.radius - s.radius).abs() <= tol && off <= tol {
+                    at = i
+                    break
+                }
+            }
+            if at == out.len() { out.push(RoundWall { surf: s, same_sense: face.same_sense, faces: [] }) }
+            known.insert(key, at)
+        }
+        out[at].faces.push(f.to_u32())
+    }
+    out
+}
+
+/// Holes and shafts whose faces know the cylinder they came from.
+fn Mesh.known_rounds(m: Mesh, facts: Faces, flat_of: [u32], diag: f64, mut flats: Vec<Flat>) -> Vec<Round> needs { Libm } {
+    let out = Vec.new<Round>()
+    for w in m.round_walls(facts.is_valid, (1e-4 * diag).max(1e-7)) {
+        let s = w.surf
+        if s.radius <= 1e-5 * diag || s.radius > 100.0 * diag { continue }
+        let axis = main_direction(s.axis)
+        let (u, v) = across(axis)
+        let verts = m.verts_of(w.faces)
+        if verts.len() < 6 { continue }
+        let tol = (0.04 * s.radius).max(1e-4 * diag)
+        let lo = INF
+        let hi = NEG_INF
+        let is_round = true
+        for i in verts {
+            let p = m.at(i)
+            let d = p.sub(s.origin)
+            if (d.sub(axis.mul(d.dot(axis))).length() - s.radius).abs() > tol { is_round = false }
+            lo = lo.min(p.dot(axis))
+            hi = hi.max(p.dot(axis))
+        }
+        if !is_round || !(hi - lo > 1e-5 * diag) { continue }
+        let angles = Vec.with_capacity<f64>(w.faces.len())
+        for f in w.faces {
+            let d = facts.middle[f.to_u64()].sub(s.origin)
+            angles.push(Libm.atan2(d.dot(v), d.dot(u)))
+        }
+        let (arc, _) = covered_arc(mut angles)
+        if arc < 175.0 { continue }
+        for f in w.faces {
+            let at = flat_of[f.to_u64()]
+            if at != NONE { flats[at.to_u64()].is_taken = true }
+        }
+        let middle = s.origin.add(axis.mul(0.5 * (lo + hi) - s.origin.dot(axis)))
+        out.push(Round { is_bore: !w.same_sense, axis, middle, radius: s.radius, height: hi - lo, arc })
+    }
+    out
+}
+
+/// Looks for cylinders among flat areas that meet at small angles.
+struct Finder {
+    links: Web
+    /// The search that reached each flat area last.
+    seen: Vec<u32>
+    turn: u32 = 0
+    least_cos: f64
+    most_cos: f64
+    tilt_cos: f64
+}
+
+/// Whether two directions differ by an angle that a round wall has between its sides.
+fn Finder.is_bend(s: Finder, a: V3, b: V3) -> bool { a.dot(b) >= s.least_cos && a.dot(b) <= s.most_cos }
+
+/// The flat areas around `start` that stand along `axis`.
+fn Finder.grow(mut s: Finder, flats: [Flat], start: u64, axis: V3) -> Vec<u32> {
+    s.turn += 1
+    s.seen[start] = s.turn
+    let out = Vec.new<u32>()
+    out.push(start.to_u32())
+    let next: u64 = 0
+    while next < out.len() {
+        let at = out[next].to_u64()
+        next += 1
+        for k in s.links.at(at) {
+            let n = flats[k.to_u64()].normal
+            if flats[k.to_u64()].is_taken || s.seen[k.to_u64()] == s.turn || n.dot(axis).abs() > 0.05 { continue }
+            if flats[at].normal.dot(n) >= s.least_cos {
+                s.seen[k.to_u64()] = s.turn
+                out.push(k)
+            }
+        }
+    }
+    out
+}
+
+/// The cylinder that the walls `group` form, if they do.
+fn Finder.fit(s: Finder, m: Mesh, flats: [Flat], group: [u32], first: V3, diag: f64) -> Option<Round> needs { Libm } {
+    if group.len() < 5 { return .None }
+    let sum = ZERO
+    for a in group {
+        for b in s.links.at(a.to_u64()) {
+            if b <= a || s.seen[b.to_u64()] != s.turn { continue }
+            let c = flats[a.to_u64()].normal.cross(flats[b.to_u64()].normal)
+            if c.len_sq() > 1e-10 { sum = sum.add(if c.dot(first) < 0.0 { c.neg() } else { c }) }
+        }
+    }
+    let axis = if sum.len_sq() > 1e-12 { main_direction(sum) } else { first }
+    // On a ball or a ring the areas next to the band lean over smoothly.
+    let leaning: u64 = 0
+    let outward: u64 = 0
+    let inward: u64 = 0
+    for at in group {
+        let p = flats[at.to_u64()]
+        if p.normal.dot(axis).abs() > 0.06 { return .None }
+        let is_leaning = false
+        for k in s.links.at(at.to_u64()) {
+            if s.seen[k.to_u64()] == s.turn { continue }
+            let q = flats[k.to_u64()]
+            let lean = q.normal.dot(axis)
+            if lean.abs() <= 0.06 || p.normal.dot(q.normal) < s.tilt_cos { continue }
+            is_leaning = true
+            let bend = if q.middle.sub(p.middle).dot(axis) >= 0.0 { lean } else { -lean }
+            if bend > 0.06 { outward += 1 }
+            if bend < -0.06 { inward += 1 }
+        }
+        if is_leaning { leaning += 1 }
+    }
+    if outward >= 2 && inward >= 2 { return .None }
+    let (u, v) = across(axis)
+    let faces = Vec.new<u32>()
+    for at in group {
+        for f in flats[at.to_u64()].faces { faces.push(f) }
+    }
+    let verts = m.verts_of(faces)
+    if verts.len() < 6 { return .None }
+    let lo = INF
+    let hi = NEG_INF
+    let points = Vec.with_capacity<P2>(verts.len())
+    for i in verts {
+        let p = m.at(i)
+        points.push(P2 { x: p.dot(u), y: p.dot(v) })
+        lo = lo.min(p.dot(axis))
+        hi = hi.max(p.dot(axis))
+    }
+    let height = hi - lo
+    if !(height.is_finite() && height > 1e-5 * diag) { return .None }
+    let .Some((c, radius)) = fit_circle(points) else { return .None }
+    if radius <= 1e-5 * diag || radius > 100.0 * diag { return .None }
+    if leaning * 2 >= group.len() && height < 0.35 * radius { return .None }
+    let tol = (0.04 * radius).max(1e-4 * diag)
+    let sum_sq: f64 = 0.0
+    let worst: f64 = 0.0
+    for p in points {
+        let miss = (Libm.hypot(p.x - c.x, p.y - c.y) - radius).abs()
+        worst = worst.max(miss)
+        sum_sq += miss * miss
+    }
+    if worst > tol || (sum_sq / points.len().to_f64()).sqrt() > (0.02 * radius).max(5e-5 * diag) { return .None }
+    let angles = Vec.with_capacity<f64>(group.len())
+    for at in group {
+        let p = flats[at.to_u64()].middle
+        angles.push(Libm.atan2(p.dot(v) - c.y, p.dot(u) - c.x))
+    }
+    let (arc, is_full) = covered_arc(mut angles)
+    // The middles of a few wide sides are well inside the circle.
+    let most = if is_full { tol.max(radius * (1.0 - Libm.cos(PI / group.len().to_f64())) + 1e-4 * diag) } else { tol }
+    let sign: f64 = 0.0
+    for at in group {
+        let p = flats[at.to_u64()]
+        let x = p.middle.dot(u) - c.x
+        let y = p.middle.dot(v) - c.y
+        if (Libm.hypot(x, y) - radius).abs() > most { return .None }
+        sign += p.area * (x * p.normal.dot(u) + y * p.normal.dot(v))
+    }
+    if arc < 175.0 { return .None }
+    .Some(Round { is_bore: sign < 0.0, axis, middle: u.mul(c.x).add(v.mul(c.y)).add(axis.mul(0.5 * (lo + hi))), radius, height, arc })
+}
+
+/// Whether all of the flat area `p` lies on the wall of `r`.
+fn Round.carries(r: Round, m: Mesh, p: Flat, diag: f64) -> bool {
+    if p.normal.dot(r.axis).abs() > 0.06 { return false }
+    let half = 0.5 * r.height + (1e-3 * diag).max(1e-5)
+    let tol = (0.04 * r.radius).max(1e-4 * diag)
+    for f in p.faces {
+        for i in m.corners(f.to_u64()) {
+            let d = m.at(i).sub(r.middle)
+            let t = d.dot(r.axis)
+            if !(t.abs() <= half && (d.sub(r.axis.mul(t)).length() - r.radius).abs() <= tol) { return false }
+        }
+    }
+    let d = p.middle.sub(r.middle)
+    let sign = d.sub(r.axis.mul(d.dot(r.axis))).dot(p.normal)
+    if r.is_bore { sign < 0.0 } else { sign > 0.0 }
+}
+
+/// Holes, then shafts, each from the widest.
+fn Round.goes_before(a: Round, b: Round) -> bool {
+    if a.is_bore != b.is_bore { return a.is_bore }
+    let p = [order_key(b.radius), order_key(a.middle.x), order_key(a.middle.y), order_key(a.middle.z)]
+    let q = [order_key(a.radius), order_key(b.middle.x), order_key(b.middle.y), order_key(b.middle.z)]
+    for i in 0..4 {
+        if p[i] != q[i] { return p[i] < q[i] }
+    }
+    false
+}
+
+/// Every hole and shaft. Marks the flat areas that belong to them.
+fn Mesh.rounds(m: Mesh, facts: Faces, links: Web, flat_of: [u32], diag: f64, mut flats: Vec<Flat>) -> Vec<Round> needs { Libm } {
+    let pairs = Vec.new<u64>()
+    for f in 0..m.faces.len() {
+        if flat_of[f] == NONE { continue }
+        for g in links.at(f) {
+            let to = flat_of[g.to_u64()]
+            if to != NONE && to != flat_of[f] { pairs.push(flat_of[f].to_u64() << 32 | to.to_u64()) }
+        }
+    }
+    let s = Finder {
+        links: Web.of(mut pairs, flats.len())
+        seen: Vec.filled(flats.len(), 0)
+        least_cos: Libm.cos(to_radians(50.0))
+        most_cos: Libm.cos(to_radians(1.5))
+        tilt_cos: Libm.cos(to_radians(25.0))
+    }
+    let out = m.known_rounds(facts, flat_of, diag, mut flats)
+    for start in 0..flats.len() {
+        if flats[start].is_taken { continue }
+        let axis = Option<V3>.None
+        for k in s.links.at(start) {
+            if flats[k.to_u64()].is_taken || !s.is_bend(flats[start].normal, flats[k.to_u64()].normal) { continue }
+            let c = flats[start].normal.cross(flats[k.to_u64()].normal)
+            if c.len_sq() > 1e-10 {
+                axis = .Some(main_direction(c))
+                break
+            }
+        }
+        let .Some(axis) = axis else { continue }
+        let group = s.grow(flats, start, axis)
+        let .Some(r) = s.fit(m, flats, group, axis, diag) else { continue }
+        for at in group { flats[at.to_u64()].is_taken = true }
+        out.push(move r)
+    }
+    // Slivers that a boolean left on a round wall.
+    for i in 0..flats.len() {
+        if flats[i].is_taken { continue }
+        if out.any({ r => r.carries(m, flats[i], diag) }) { flats[i].is_taken = true }
+    }
+    // An insertion sort, as equal ones have to stay in order.
+    for end in 1..out.len() {
+        let i = end
+        while i > 0 && out[i].goes_before(out[i - 1]) {
+            out.swap(i, i - 1)
+            i -= 1
+        }
+    }
+    out.truncate(32)
+    out
+}

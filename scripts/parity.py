@@ -23,6 +23,10 @@ def run(binary, script, text=False):
     except ValueError:
         data = {}
     out = {"exit": p.returncode, "ok": data.get("ok"), "parts": data.get("parts", {})}
+    if data.get("sections"):
+        out["sections"] = data["sections"]
+    if instances := re.findall(r"^instances: .*", data.get("text") or "", re.M):
+        out["instances"] = instances[0]
     if text:
         for key in ("text", "diff", "warnings", "error"):
             out[key] = data.get(key)

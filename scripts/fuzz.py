@@ -158,12 +158,31 @@ def forms(r):
     if r.random() < 0.2: text += f'\n  | bevel("{r.choice(EDGES)}", {small * 0.3})'
     return text + "\n"
 
+def queries(r):
+    """Instances, sections, distances between parts, and lists of features."""
+    size = r.choice([1.0, 1.0, 1.0, 0.05, 40.0])
+    text = start(r, size) + "\n" + start(r, size * r.choice([1, 0.5])).replace("a =", "b =", 1) + f"\n  | move{point(r, 2 * size)}\n"
+    if r.random() < 0.3: text += f"c = b | bevel(\"{r.choice(EDGES)}\", {round(size * r.uniform(0.01, 0.1), 4)}, segs={r.randint(1, 4)})\n"
+    names = ["a", "b"]
+    for i in range(r.randint(1, 4)):
+        p = r.choice(names)
+        spots = r.choice([point(r, size), "[" + ", ".join(point(r, 3 * size) for _ in range(r.randint(1, 5))) + "]"])
+        call = r.choice([
+            f"d{i} = clearance(a, b)", f"d{i} = clearance(b, a)", f"d{i} = clearance({p}, {solid(r, size)})", f"clearance(a, a | move{point(r, size)})",
+            f"d{i} = section({p}, {num(r, -size, size)})", f"d{i} = section({p}, [{', '.join(str(num(r, -size, size)) for _ in range(r.randint(1, 5)))}])",
+            f"d{i} = features({p})", f"features({p})", f"features({solid(r, size)} | array(3, ({size * 3}, 0, 0)))",
+            f"n{i} = inst({p}, at={spots}{r.choice(['', f', rot={point(r, 90)}', ', scale=2', ', scale=[2]', ', scale=(1, 2, 3)', ', scale=[(1, 1, 2)]'])}"
+            f"{r.choice(['', ', group=' + chr(34) + 'x/y' + chr(34), ', name=' + chr(34) + r.choice(['a', 'k', 'k_1', 'a_0']) + chr(34)])})",
+            f'del("{p}")', 'group("g/h", ["a"])', 'units("mm")'])
+        text += call + "\n"
+    return text
+
 def check(script):
     """The exit code of the reference, and what our result has different."""
     want = run(ORACLE, script, TEXT)
     return want["exit"], diff(want, run(OURS, script, TEXT))
 
-KINDS = {"booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms}
+KINDS = {"booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "queries": queries}
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]

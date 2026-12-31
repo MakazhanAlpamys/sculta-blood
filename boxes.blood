@@ -123,8 +123,8 @@ fn combine_boxes(a: Mesh, b: Mesh, ba: Bounds, bb: Bounds, op: BoolOp, tag: str,
                     let hi = corner_at(k, p, x1, y1)
                     let (a0, a1) = cells_beside(ba, lo, hi, axis)
                     let (b0, b1) = cells_beside(bb, lo, hi, axis)
-                    let below = op.fills(a0, b0)
-                    if below == op.fills(a1, b1) { continue }
+                    let below = is_filled(op, a0, b0)
+                    if below == is_filled(op, a1, b1) { continue }
                     let source = if a0 != a1 { sides_a[k][if a0 { 1 } else { 0 }] } else { 6 + sides_b[k][if b0 { 1 } else { 0 }] }
                     let c: [u32; 4] = [out.vert_at(lo), out.vert_at(corner_at(k, p, x1, y0)), out.vert_at(hi), out.vert_at(corner_at(k, p, x0, y1))]
                     for n in 0..4 { out.loops.push(c[if below { n } else { 3 - n }]) }
@@ -139,7 +139,7 @@ fn combine_boxes(a: Mesh, b: Mesh, ba: Bounds, bb: Bounds, op: BoolOp, tag: str,
     .Some(move out)
 }
 
-fn BoolOp.fills(op: BoolOp, in_a: bool, in_b: bool) -> bool {
+priv fn is_filled(op: BoolOp, in_a: bool, in_b: bool) -> bool {
     match op {
         .Union => in_a || in_b
         .Difference => in_a && !in_b

@@ -1,0 +1,148 @@
+namespace sculta
+
+/// What a horizontal plane cuts out of a mesh.
+pub struct Section {
+    pub part: str
+    pub z: f64
+    pub area: f64 = 0.0
+    pub perimeter: f64 = 0.0
+    pub loops: u64 = 0
+    pub min: P2 = P2 { x: 0.0, y: 0.0 }
+    pub max: P2 = P2 { x: 0.0, y: 0.0 }
+}
+
+fn P2.gap(a: P2, b: P2) -> f64 needs { Libm } { Libm.hypot(b.x - a.x, b.y - a.y) }
+
+fn P2.gap_sq(a: P2, b: P2) -> f64 { (b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y) }
+
+/// Cut a mesh at height `z`. A vertex at exactly `z` counts as above, so flat faces there do not
+/// add edges twice.
+fn Mesh.section(m: Mesh, part: str, z: f64) -> Section needs { Libm } {
+    let out = Section { part: part.clone(), z }
+    let box = m.bounds()
+    let size = if box.is_valid() { Libm.hypot(box.max.x - box.min.x, box.max.y - box.min.y).max(1e-12) } else { 1.0 }
+    let least = (size * 1e-9).max(std.f64.EPSILON * 1e3)
+    let lo = P2 { x: INF, y: INF }
+    let hi = P2 { x: NEG_INF, y: NEG_INF }
+    // Edges with the solid on their left.
+    let edges = Vec.new<(P2, P2)>()
+    let tris = Vec.new<Tri>()
+    for f in 0..m.faces.len() {
+        let c = m.corners(f)
+        let above = false
+        let below = false
+        for v in c { if m.at(v).z >= z { above = true } else { below = true } }
+        if !above || !below { continue }
+        tris.clear()
+        m.triangulate(f, mut tris)
+        for t in tris {
+            let v = [m.at(t.a), m.at(t.b), m.at(t.c)]
+            let ends = [P2 { x: 0.0, y: 0.0 }, P2 { x: 0.0, y: 0.0 }]
+            let n: u64 = 0
+            for i in 0..3 {
+                let j = (i + 1) % 3
+                let di = v[i].z - z
+                let dj = v[j].z - z
+                if (di >= 0.0) == (dj >= 0.0) { continue }
+                let p = v[i].lerp(v[j], di / (di - dj))
+                ends[n] = P2 { x: p.x, y: p.y }
+                n += 1
+            }
+            if n != 2 || !(ends[0].gap(ends[1]) > least) { continue }
+            let normal = v[1].sub(v[0]).cross(v[2].sub(v[0]))
+            let is_ahead = (ends[1].y - ends[0].y) * normal.x - (ends[1].x - ends[0].x) * normal.y >= 0.0
+            for p in ends {
+                lo = P2 { x: lo.x.min(p.x), y: lo.y.min(p.y) }
+                hi = P2 { x: hi.x.max(p.x), y: hi.y.max(p.y) }
+            }
+            edges.push(if is_ahead { (ends[0], ends[1]) } else { (ends[1], ends[0]) })
+        }
+    }
+    if edges.is_empty() { return out }
+    let area2: f64 = 0.0
+    let shortest = INF
+    for e in edges {
+        area2 += e.0.x * e.1.y - e.1.x * e.0.y
+        let l = e.0.gap(e.1)
+        out.perimeter += l
+        shortest = shortest.min(l)
+    }
+    let diag = lo.gap(hi).max(size)
+    out.area = 0.5 * area2.abs()
+    out.loops = count_loops(edges, (diag * 1e-5).min(shortest * 0.25).max(diag * 1e-9), diag)
+    out.min = lo
+    out.max = hi
+    out
+}
+
+/// How many chains the edges form. An edge follows the one that ends closest to its start; a chain
+/// ends within `tol` of where it began.
+fn count_loops(edges: [(P2, P2)], tol: f64, diag: f64) -> u64 {
+    let reach = (diag * 1e-4).max(tol * 4.0)
+    let by_x = Vec.with_capacity<(f64, u32)>(edges.len())
+    for i in 0..edges.len() { by_x.push((edges[i].0.x, i.to_u32())) }
+    by_x.sort_by { a, b => if a.0 < b.0 || (a.0 == b.0 && a.1 < b.1) { Ordering.Less } else { Ordering.Greater } }
+    let used = Vec.filled<bool>(edges.len(), false)
+    let loops: u64 = 0
+    for start in 0..edges.len() {
+        if used[start] { continue }
+        loops += 1
+        used[start] = true
+        let from = edges[start].0
+        let at = edges[start].1
+        let steps: u64 = 1
+        while steps < 2 || at.gap_sq(from) >= tol * tol {
+            // The first edge that starts at `at.x - reach` or later.
+            let lo: u64 = 0
+            let hi = by_x.len()
+            while lo < hi {
+                let mid = (lo + hi) / 2
+                if by_x[mid].0 < at.x - reach { lo = mid + 1 } else { hi = mid }
+            }
+            let next = NONE
+            let best = reach * reach
+            for i in lo..by_x.len() {
+                let (x, j) = by_x[i]
+                if x > at.x + reach { break }
+                if used[j.to_u64()] { continue }
+                let sq = at.gap_sq(edges[j.to_u64()].0)
+                if sq < best || (sq == best && next != NONE && j < next) {
+                    best = sq
+                    next = j
+                }
+            }
+            if next == NONE { break }
+            used[next.to_u64()] = true
+            at = edges[next.to_u64()].1
+            steps += 1
+        }
+    }
+    loops
+}
+
+fn Section.text(s: Section) -> str {
+    let xy = "xy=[${fixed(s.min.x, 3)},${fixed(s.min.y, 3)}]..[${fixed(s.max.x, 3)},${fixed(s.max.y, 3)}]"
+    let size = "size=[${fixed(s.max.x - s.min.x, 3)},${fixed(s.max.y - s.min.y, 3)}]"
+    "section(${s.part}, z=${fixed(s.z, 3)}): loops=${s.loops} area=${fixed(s.area, 4)} perim=${fixed(s.perimeter, 4)} $xy $size"
+}
+
+fn put_pair(mut w: std.json.Writer, name: str, x: f64, y: f64) {
+    w.key(name)
+    w.begin_array()
+    w.f64(x)
+    w.f64(y)
+    w.end_array()
+}
+
+fn Section.put(s: Section, mut w: std.json.Writer) {
+    w.begin_object()
+    w.field_str("part", s.part)
+    w.field_f64("z", s.z)
+    w.field_f64("area", s.area)
+    w.field_f64("perimeter", s.perimeter)
+    w.field_u64("loops", s.loops)
+    put_pair(mut w, "bbox_min", s.min.x, s.min.y)
+    put_pair(mut w, "bbox_max", s.max.x, s.max.y)
+    put_pair(mut w, "size", s.max.x - s.min.x, s.max.y - s.min.y)
+    w.end_object()
+}

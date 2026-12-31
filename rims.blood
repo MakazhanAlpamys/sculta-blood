@@ -377,6 +377,14 @@ fn Mesh.add_end(mut m: Mesh, first: u32, n: u32, is_top: bool, op: u32) {
     m.end_face(m.tag_set([if is_top { "top" } else { "bottom" }]), op, NO_SURFACE)
 }
 
+/// Which ends of a prism to bevel.
+@derive(Copy, Eq)
+enum Ends {
+    Top
+    Bottom
+    Both
+}
+
 /// A prism with a bevel around its top, its bottom or both.
 struct Rimmed {
     mesh: Mesh
@@ -386,7 +394,9 @@ struct Rimmed {
     skipped: u64
 }
 
-fn Mesh.bevel_rims(m: Mesh, width: f64, segs: u64, shape: f64, top: bool, bottom: bool, op: u32) -> Option<Rimmed> needs { Libm } {
+fn Mesh.bevel_rims(m: Mesh, width: f64, segs: u64, shape: f64, ends: Ends, op: u32) -> Option<Rimmed> needs { Libm } {
+    let top = ends != .Bottom
+    let bottom = ends != .Top
     let b = m.bounds()
     let h = b.max.z - b.min.z
     if h < 1e-9 { return .None }
@@ -398,8 +408,8 @@ fn Mesh.bevel_rims(m: Mesh, width: f64, segs: u64, shape: f64, top: bool, bottom
         if n.z > 0.99 && (m.centroid(f).z - b.max.z).abs() < tol { lids.push(f) }
         if n.z < -0.99 && (m.centroid(f).z - b.min.z).abs() < tol { floors.push(f) }
     }
-    if lids.len() != 1 || floors.len() != 1 { return m.bevel_rims_around_holes(width, segs, shape, top, bottom, op) }
-    let .Some(old) = m.levels(floors[0], lids[0], tol) else { return m.bevel_rims_around_holes(width, segs, shape, top, bottom, op) }
+    if lids.len() != 1 || floors.len() != 1 { return m.bevel_rims_around_holes(width, segs, shape, ends, op) }
+    let .Some(old) = m.levels(floors[0], lids[0], tol) else { return m.bevel_rims_around_holes(width, segs, shape, ends, op) }
     let size = b.size()
     let near = (1e-5 * size.x.max(size.y)).max(1e-9)
     let k = old.len()
@@ -471,7 +481,9 @@ fn Mesh.find_planes(mut m: Mesh, tol: f64) {
 }
 
 /// The same for a prism with holes or with triangulated ends. The rims of holes stay sharp.
-fn Mesh.bevel_rims_around_holes(m: Mesh, width: f64, segs: u64, shape: f64, top: bool, bottom: bool, op: u32) -> Option<Rimmed> needs { Libm } {
+fn Mesh.bevel_rims_around_holes(m: Mesh, width: f64, segs: u64, shape: f64, ends: Ends, op: u32) -> Option<Rimmed> needs { Libm } {
+    let top = ends != .Bottom
+    let bottom = ends != .Top
     let .Some(print) = m.footprint() else { return .None }
     let h = print.z1 - print.z0
     let most = most_shrink(print.outer)

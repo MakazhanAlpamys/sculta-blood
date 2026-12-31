@@ -271,10 +271,17 @@ enum Refusal {
     Inside
 }
 
+/// How to cut the patch: with more faces around it, and with exact planes.
+@derive(Copy)
+struct Way {
+    is_wide: bool
+    is_exact: bool
+}
+
 /// The boolean of a patch of `a` and a tool in working space. `b` has the surfaces of the tool in
 /// model space.
-fn Mesh.try_patch(a: Mesh, b: Mesh, tool: Mesh, job: Job, tag: str, frame: Frame, wide: bool, exact: bool) -> Result<Made, Refusal> needs { Libm } {
-    let .Some(p) = Patch.select(a, tool, frame, wide) else { return .Err(.Unfit) }
+fn Mesh.try_patch(a: Mesh, b: Mesh, tool: Mesh, job: Job, tag: str, frame: Frame, way: Way) -> Result<Made, Refusal> needs { Libm } {
+    let .Some(p) = Patch.select(a, tool, frame, way.is_wide) else { return .Err(.Unfit) }
     let body = Body.of_patch(a, b, frame, p)
     let part = Mesh.new()
     if body.solid.tris.is_empty() {
@@ -284,7 +291,7 @@ fn Mesh.try_patch(a: Mesh, b: Mesh, tool: Mesh, job: Job, tag: str, frame: Frame
             if !part.is_closed() { return .Err(.Seam) }
         }
     } else {
-        let t = body.run(tool, job, tag, exact)
+        let t = body.run(tool, job, tag, way.is_exact)
         if t.is_unsure { return .Err(.Seam) }
         if t.flaws != 0 { return .Err(if t.shell.is_flawed_near(body.seam) { .Seam } else { .Inside }) }
         for v in t.shell.verts { part.verts.push(v) }

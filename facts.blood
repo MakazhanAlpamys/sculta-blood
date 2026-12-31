@@ -1,0 +1,316 @@
+namespace sculta
+
+/// A flat area as the report shows it.
+struct Plane {
+    label: str
+    normal: V3
+    offset: f64
+    area: f64
+    middle: V3
+    span: V3
+}
+
+/// How thick the walls of a solid are.
+@derive(Copy)
+struct WallSizes {
+    least: f64
+    p01: f64
+    median: f64
+}
+
+/// What `features(part)` finds out about a mesh.
+struct Facts {
+    box: Bounds
+    symmetry: [bool; 3]
+    walls: Option<WallSizes>
+    planes: Vec<Plane>
+    rounds: Vec<Round>
+}
+
+/// The axis that `n` points along within 5 degrees.
+fn direction_name(n: V3) -> str {
+    if n.z.abs() >= 0.996 { return if n.z > 0.0 { "+z" } else { "-z" } }
+    if n.x.abs() >= 0.996 { return if n.x > 0.0 { "+x" } else { "-x" } }
+    if n.y.abs() >= 0.996 { return if n.y > 0.0 { "+y" } else { "-y" } }
+    "oblique"
+}
+
+/// The exact plane that all faces of `p` were cut from: its normal and distance from the origin.
+fn Flat.exact(p: Flat, m: Mesh, diag: f64) -> Option<(V3, f64)> {
+    let first = m.faces[p.faces[0].to_u64()]
+    if first.surf == NO_SURFACE { return .None }
+    let s = m.surfaces[first.surf.to_u64()]
+    if s.kind != SurfaceKind.Plane { return .None }
+    let tol = (1e-4 * diag).max(1e-7)
+    let n = if first.same_sense { s.axis } else { s.axis.neg() }
+    if n.dot(p.normal) < 0.999 { return .None }
+    for f in p.faces {
+        let face = m.faces[f.to_u64()]
+        if face.surf == NO_SURFACE { return .None }
+        let t = m.surfaces[face.surf.to_u64()]
+        let k = if face.same_sense { t.axis } else { t.axis.neg() }
+        if t.kind != SurfaceKind.Plane || !(n.dot(k) > 1.0 - 1e-8 && t.origin.sub(s.origin).dot(n).abs() <= tol) { return .None }
+        for v in m.corners(f.to_u64()) {
+            if m.at(v).sub(s.origin).dot(n).abs() > tol { return .None }
+        }
+    }
+    .Some((n, n.dot(s.origin)))
+}
+
+fn Plane.goes_before(a: Plane, b: Plane) -> bool {
+    if order_key(a.area) != order_key(b.area) { return order_key(a.area) > order_key(b.area) }
+    if a.label != b.label { return a.label < b.label }
+    order_key(a.offset) < order_key(b.offset)
+}
+
+/// The largest flat areas that are not part of a round wall.
+fn Mesh.planes(m: Mesh, flats: [Flat], least: f64, diag: f64) -> Vec<Plane> {
+    let out = Vec.new<Plane>()
+    for p in flats {
+        if p.is_taken || !(p.area >= least) { continue }
+        let (normal, offset) = p.exact(m, diag) ?? (p.normal, p.normal.dot(p.middle))
+        out.push(Plane { label: direction_name(normal), normal, offset, area: p.area, middle: p.middle, span: p.box.size() })
+    }
+    out.sort_by { a, b => if a.goes_before(b) { Ordering.Less } else if b.goes_before(a) { Ordering.Greater } else { Ordering.Equal } }
+    out.truncate(16)
+    out
+}
+
+/// A point on face `f`: its middle, or for a hollow outline the middle of its largest triangle.
+fn Mesh.point_on(m: Mesh, f: u64, middle: V3, tol: f64) -> V3 {
+    let tris = Vec.new<Tri>()
+    m.triangulate(f, mut tris)
+    let best = middle
+    let largest: f64 = -1.0
+    for t in tris {
+        let a = m.at(t.a)
+        let b = m.at(t.b)
+        let c = m.at(t.c)
+        let n = b.sub(a).cross(c.sub(a))
+        if n.normalized().len_sq() < 0.5 { continue }
+        if closest_on(middle, a, b, c).sub(middle).length() <= tol { return middle }
+        if n.length() > largest {
+            largest = n.length()
+            best = a.add(b).add(c).div(3.0)
+        }
+    }
+    best
+}
+
+/// Whether the mesh is its own mirror image along `axis`, allowing for 1% of misses.
+fn Block.is_mirrored(mut h: Block, m: Mesh, facts: Faces, axis: u64, tol: f64) -> bool {
+    let c = h.box.center()
+    let flip = v3(if axis == 0 { -1.0 } else { 1.0 }, if axis == 1 { -1.0 } else { 1.0 }, if axis == 2 { -1.0 } else { 1.0 })
+    let shift = v3(if axis == 0 { 2.0 * c.x } else { 0.0 }, if axis == 1 { 2.0 * c.y } else { 0.0 }, if axis == 2 { 2.0 * c.z } else { 0.0 })
+    let step = std.num.max(m.verts.len() / 2048, 1)
+    let most = std.num.max(m.verts.len() / step / 100, 2)
+    let tried: u64 = 0
+    let missed: u64 = 0
+    let i: u64 = 0
+    while i < m.verts.len() {
+        let p = m.verts[i]
+        i += step
+        if !p.is_finite() { continue }
+        tried += 1
+        if h.is_near(shift.add(p.scaled(flip)), tol) { continue }
+        missed += 1
+        if missed > most { return false }
+    }
+    if tried == 0 || (tried - missed).to_f64() / tried.to_f64() < 0.99 { return false }
+    // A hole can be off centre with all its corners on symmetric faces; the middles of its walls
+    // give it away.
+    step = std.num.max(m.faces.len() / 1024, 1)
+    most = std.num.max(m.faces.len() / step / 100, 1)
+    tried = 0
+    missed = 0
+    i = 0
+    while i < m.faces.len() {
+        let f = i
+        i += step
+        if !facts.is_valid[f] || facts.area[f] <= 1e-10 { continue }
+        tried += 1
+        if h.is_near(shift.add(facts.middle[f].scaled(flip)), tol) { continue }
+        missed += 1
+        if missed > most { return false }
+    }
+    tried == 0 || (tried - missed).to_f64() / tried.to_f64() >= 0.99
+}
+
+/// Where the ray from `o` along `d` goes through `t`, between `lo` and `hi`.
+fn ray_meets(o: V3, d: V3, t: [V3; 3], lo: f64, hi: f64) -> Option<f64> {
+    let e1 = t[1].sub(t[0])
+    let e2 = t[2].sub(t[0])
+    let p = d.cross(e2)
+    let det = e1.dot(p)
+    if det.abs() < 1e-12 { return .None }
+    let inv = 1.0 / det
+    let s = o.sub(t[0])
+    let u = s.dot(p) * inv
+    if !(u >= 0.0 && u <= 1.0) { return .None }
+    let q = s.cross(e1)
+    let v = d.dot(q) * inv
+    if v < 0.0 || u + v > 1.0 { return .None }
+    let at = e2.dot(q) * inv
+    if at > lo && at < hi { .Some(at) } else { .None }
+}
+
+/// How far the box is along a ray, if it is hit.
+fn Bounds.ray_enters(b: Bounds, o: V3, d: V3) -> Option<f64> {
+    let enter: f64 = 0.0
+    let leave = INF
+    for a in [(o.x, d.x, b.min.x, b.max.x), (o.y, d.y, b.min.y, b.max.y), (o.z, d.z, b.min.z, b.max.z)] {
+        if a.1.abs() < 1e-15 {
+            if a.0 < a.2 || a.0 > a.3 { return .None }
+            continue
+        }
+        let inv = 1.0 / a.1
+        let t0 = (a.2 - a.0) * inv
+        let t1 = (a.3 - a.0) * inv
+        enter = enter.max(t0.min(t1))
+        leave = leave.min(t0.max(t1))
+        if enter > leave { return .None }
+    }
+    .Some(enter)
+}
+
+/// The faces to measure from: the largest ones, and some of the rest.
+fn sample_faces(facts: Faces, least: f64, most: u64) -> Vec<u32> {
+    let all = Vec.new<u32>()
+    for f in 0..facts.area.len() {
+        if facts.area[f] >= least && facts.normal[f].len_sq() > 0.5 { all.push(f.to_u32()) }
+    }
+    if all.is_empty() {
+        for f in 0..facts.area.len() {
+            if facts.area[f] > 0.0 && facts.normal[f].len_sq() > 0.5 { all.push(f.to_u32()) }
+        }
+    }
+    all.sort_by { a, b =>
+        let x = facts.area[a.to_u64()]
+        let y = facts.area[b.to_u64()]
+        if x > y || (x == y && a < b) { Ordering.Less } else { Ordering.Greater }
+    }
+    if all.len() <= most { return all }
+    let top = most / 3
+    let step = std.num.max((all.len() - top) / (most - top), 1)
+    let out = all.slice(0, top)
+    let i = top
+    while i < all.len() && out.len() < most {
+        out.push(all[i])
+        i += step
+    }
+    out
+}
+
+/// Measure walls with rays from faces to the opposite side.
+fn Block.thickness(h: Block, facts: Faces, total: f64, diag: f64) -> Option<WallSizes> {
+    let normals = Vec.with_capacity<V3>(h.panels.len())
+    let sound: u64 = 0
+    for t in h.panels {
+        let n = t.v[1].sub(t.v[0]).cross(t.v[2].sub(t.v[0])).normalized()
+        if n.len_sq() >= 0.5 { sound += 1 }
+        normals.push(n)
+    }
+    if sound == 0 { return .None }
+    let eps = (1e-5 * diag).max(1e-7)
+    let found = Vec.new<f64>()
+    for f in sample_faces(facts, (total * 1e-7).max(1e-12), if sound > 20000 { 64 } else { 128 }) {
+        let n = facts.normal[f.to_u64()]
+        let dir = n.neg()
+        let from = facts.middle[f.to_u64()].add(dir.mul(eps))
+        let .Some(start) = h.tree.root.ray_enters(from, dir) else { continue }
+        let best = INF
+        let turn: f64 = 0.0
+        let walk = Search.new(h.tree, Query.ray(from, dir), start, true)
+        while walk.next(h.tree, best) is .Some(leaf) {
+            for i in leaf.0..leaf.1 {
+                let k = h.tree.order[i].to_u64()
+                if normals[k].len_sq() < 0.5 { continue }
+                if ray_meets(from, dir, h.panels[k].v, eps, best) is .Some(at) {
+                    best = at
+                    turn = normals[k].dot(n)
+                }
+            }
+        }
+        if best.is_finite() && turn < -0.5 { found.push(best + eps) }
+    }
+    if found.is_empty() { return .None }
+    sort_numbers(mut found)
+    .Some(WallSizes { least: found[0], p01: quantile(found, 0.01), median: quantile(found, 0.5) })
+}
+
+fn quantile(sorted: [f64], q: f64) -> f64 {
+    let at = q * (sorted.len() - 1).to_f64()
+    let lo = sorted[at.floor().to_u64()]
+    let hi = sorted[at.ceil().to_u64()]
+    lo + (hi - lo) * (at - at.floor())
+}
+
+/// Find the planes, round walls, symmetry and wall thickness of a mesh.
+fn Mesh.features(m: Mesh) -> Facts needs { Libm } {
+    let out = Facts { box: Bounds { min: ZERO, max: ZERO }, symmetry: [false; 3], walls: .None, planes: [], rounds: [] }
+    let facts = m.face_facts()
+    let box = Bounds.empty()
+    for f in 0..m.faces.len() {
+        if !facts.is_valid[f] { continue }
+        for v in m.corners(f) { box.include(m.at(v)) }
+    }
+    if !box.is_valid() { return out }
+    let diag = box.size().length()
+    if !diag.is_finite() || diag <= 1e-12 { return out }
+    out.box = box
+    let total: f64 = 0.0
+    for a in facts.area {
+        if a.is_finite() { total += a }
+    }
+    let links = m.neighbours(facts.is_valid)
+    let (flats, flat_of) = m.flats(facts, links, diag)
+    out.rounds = m.rounds(facts, links, flat_of, diag, mut flats)
+    out.planes = m.planes(flats, (total * 1e-5).max(1e-10), diag)
+    for f in 0..m.faces.len() {
+        if facts.is_valid[f] && m.corners(f).len() > 3 { facts.middle[f] = m.point_on(f, facts.middle[f], (1e-9 * diag).max(1e-12)) }
+    }
+    let body = Block.new(m.panels(), box)
+    for axis in 0..3 { out.symmetry[axis] = body.is_mirrored(m, facts, axis, (1e-3 * diag).max(1e-5)) }
+    out.walls = body.thickness(facts, total, diag)
+    out
+}
+
+/// `x` with 3 digits, without a sign on zero.
+fn tidy(x: f64) -> str { fixed(if x.abs() < 5e-4 { 0.0 } else { x }, 3) }
+
+fn tidy3(p: V3) -> str { "[${tidy(p.x)},${tidy(p.y)},${tidy(p.z)}]" }
+
+fn tidy2(x: f64) -> str { fixed(if x.abs() < 5e-4 { 0.0 } else { x }, 2) }
+
+fn Plane.text(p: Plane) -> str {
+    let place = match p.label {
+        "+x" | "+y" | "+z" => "${p.label[1..]}=${tidy(p.offset)}"
+        "-x" | "-y" | "-z" => "${p.label[1..]}=${tidy(-p.offset)}"
+        _ => "n=[${tidy2(p.normal.x)},${tidy2(p.normal.y)},${tidy2(p.normal.z)}] d=${tidy(p.offset)}"
+    }
+    "    ${p.label} @ $place area=${tidy(p.area)} center=${tidy3(p.middle)} span=${tidy3(p.span)}"
+}
+
+fn Round.text(r: Round) -> str {
+    let name = direction_name(r.axis)
+    let axis = if name == "oblique" { "[${tidy2(r.axis.x)},${tidy2(r.axis.y)},${tidy2(r.axis.z)}]" } else { "+${name[1..]}" }
+    "    ${if r.is_bore { "bore" } else { "boss" }} axis=$axis r=${tidy(r.radius)} d=${tidy(2.0 * r.radius)} h=${tidy(r.height)} center=${tidy3(r.middle)} arc=${fixed(r.arc, 0)}deg"
+}
+
+fn Facts.text(f: Facts, name: str, unit: Unit) -> str {
+    let sym = "${if f.symmetry[0] { "X" } else { "" }}${if f.symmetry[1] { "Y" } else { "" }}${if f.symmetry[2] { "Z" } else { "" }}"
+    let out = "features($name): size=${tidy3(f.box.size())} center=${tidy3(f.box.center())} sym=${if sym.is_empty() { "none" } else { sym }}"
+    if f.walls is .Some(w) { out.push(" wall_min=${tidy(w.least)} wall_p01=${tidy(w.p01)} wall_med=${tidy(w.median)}") }
+    if unit != Unit.Meter { out.push(" unit=${unit.symbol()}") }
+    if !f.planes.is_empty() {
+        let n = f.planes.len()
+        out.push("\n  planes($n)${if n > 6 { " (top 6 of $n)" } else { "" }}:")
+        for i in 0..std.num.min(n, 6) { out.push("\n${f.planes[i].text()}") }
+    }
+    if !f.rounds.is_empty() {
+        let n = f.rounds.len()
+        out.push("\n  cylinders($n)${if n > 12 { " (top 12 of $n)" } else { "" }}:")
+        for i in 0..std.num.min(n, 12) { out.push("\n${f.rounds[i].text()}") }
+    }
+    out
+}

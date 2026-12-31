@@ -1,0 +1,402 @@
+namespace sculta
+
+/// A triangle with its box.
+@derive(Copy)
+struct Panel {
+    v: [V3; 3]
+    box: Bounds
+}
+
+fn Mesh.panels(m: Mesh) -> Vec<Panel> {
+    let out = Vec.with_capacity<Panel>(m.faces.len() * 2)
+    let tris = Vec.new<Tri>()
+    for f in 0..m.faces.len() {
+        tris.clear()
+        m.triangulate(f, mut tris)
+        for t in tris {
+            let v = [m.at(t.a), m.at(t.b), m.at(t.c)]
+            out.push(Panel { v, box: Bounds.of(v) })
+        }
+    }
+    out
+}
+
+fn tree_of(panels: [Panel]) -> Bvh {
+    let boxes = Vec.with_capacity<Bounds>(panels.len())
+    let centers = Vec.with_capacity<V3>(panels.len())
+    for p in panels {
+        boxes.push(p.box)
+        centers.push(p.box.min.add(p.box.max))
+    }
+    Bvh.build(boxes, centers)
+}
+
+/// Two points of two surfaces and the square of their distance.
+@derive(Copy)
+struct Closest {
+    sq: f64
+    a: V3
+    b: V3
+}
+
+fn clamp01(x: f64) -> f64 { x.max(0.0).min(1.0) }
+
+/// The closest points of segments `p1 q1` and `p2 q2`.
+fn closest_on_edges(p1: V3, q1: V3, p2: V3, q2: V3) -> (V3, V3) {
+    let d1 = q1.sub(p1)
+    let d2 = q2.sub(p2)
+    let r = p1.sub(p2)
+    let a = d1.len_sq()
+    let e = d2.len_sq()
+    let f = d2.dot(r)
+    let s: f64 = 0.0
+    let t: f64 = 0.0
+    if a > 1e-14 {
+        let c = d1.dot(r)
+        if e <= 1e-14 {
+            s = clamp01(-c / a)
+        } else {
+            let b = d1.dot(d2)
+            let det = a * e - b * b
+            if det.abs() > 1e-14 { s = clamp01((b * f - c * e) / det) }
+            t = (b * s + f) / e
+            if t < 0.0 {
+                t = 0.0
+                s = clamp01(-c / a)
+            } else if t > 1.0 {
+                t = 1.0
+                s = clamp01((b - c) / a)
+            }
+        }
+    } else if e > 1e-14 {
+        t = clamp01(f / e)
+    }
+    (p1.add(d1.mul(s)), p2.add(d2.mul(t)))
+}
+
+/// Where an edge of `s` goes through `t`. Corners and edges of both can still be apart then.
+fn pierced_at(s: [V3; 3], t: [V3; 3]) -> Option<V3> {
+    let e0 = t[1].sub(t[0])
+    let n = e0.cross(t[2].sub(t[0]))
+    let h = [s[0].sub(t[0]).dot(n), s[1].sub(t[0]).dot(n), s[2].sub(t[0]).dot(n)]
+    if h[0].min(h[1]).min(h[2]) > 0.0 || h[0].max(h[1]).max(h[2]) < 0.0 { return .None }
+    let e1 = t[2].sub(t[1])
+    let e2 = t[0].sub(t[2])
+    for i in 0..3 {
+        let j = (i + 1) % 3
+        let a = h[i]
+        let b = h[j]
+        if a == b || a.min(b) > 0.0 || a.max(b) < 0.0 { continue }
+        let p = s[i].lerp(s[j], a / (a - b))
+        if e0.cross(p.sub(t[0])).dot(n) >= 0.0 && e1.cross(p.sub(t[1])).dot(n) >= 0.0 && e2.cross(p.sub(t[2])).dot(n) >= 0.0 { return .Some(p) }
+    }
+    .None
+}
+
+/// Lower `best` to the gap between `s` and `t` if that is smaller. Answers whether they touch.
+fn Closest.lower(mut best: Closest, s: Panel, t: Panel) -> bool {
+    let apart = s.box.gap_sq(t.box)
+    if apart >= best.sq { return false }
+    if apart == 0.0 {
+        let at = pierced_at(s.v, t.v)
+        if at is .None { at = pierced_at(t.v, s.v) }
+        if at is .Some(p) {
+            best = Closest { sq: 0.0, a: p, b: p }
+            return true
+        }
+    }
+    best.lower_apart(s, t)
+}
+
+/// `lower` for triangles that do not go through each other.
+fn Closest.lower_apart(mut best: Closest, s: Panel, t: Panel) -> bool {
+    for p in s.v {
+        if (Bounds { min: p, max: p }).gap_sq(t.box) >= best.sq { continue }
+        let q = closest_on(p, t.v[0], t.v[1], t.v[2])
+        let sq = p.sub(q).len_sq()
+        if sq < best.sq {
+            best = Closest { sq, a: p, b: q }
+            if sq == 0.0 { return true }
+        }
+    }
+    for q in t.v {
+        if (Bounds { min: q, max: q }).gap_sq(s.box) >= best.sq { continue }
+        let p = closest_on(q, s.v[0], s.v[1], s.v[2])
+        let sq = p.sub(q).len_sq()
+        if sq < best.sq {
+            best = Closest { sq, a: p, b: q }
+            if sq == 0.0 { return true }
+        }
+    }
+    for i in 0..3 {
+        let a0 = s.v[i]
+        let a1 = s.v[(i + 1) % 3]
+        let edge = Bounds.of([a0, a1])
+        if edge.gap_sq(t.box) >= best.sq { continue }
+        for j in 0..3 {
+            let b0 = t.v[j]
+            let b1 = t.v[(j + 1) % 3]
+            if edge.gap_sq(Bounds.of([b0, b1])) >= best.sq { continue }
+            let (p, q) = closest_on_edges(a0, a1, b0, b1)
+            let sq = p.sub(q).len_sq()
+            if sq < best.sq {
+                best = Closest { sq, a: p, b: q }
+                if sq == 0.0 { return true }
+            }
+        }
+    }
+    false
+}
+
+/// The smallest gap between two sets of triangles. `index` is over `b`, whose box is `box`.
+fn smallest_gap(a: [Panel], b: [Panel], index: Option<Bvh>, box: Bounds) -> Closest {
+    let best = Closest { sq: INF, a: ZERO, b: ZERO }
+    if a.is_empty() || b.is_empty() { return best }
+    let .Some(tree) = index else {
+        for s in a {
+            if s.box.gap_sq(box) >= best.sq { continue }
+            for t in b {
+                if best.lower(s, t) { return best }
+            }
+        }
+        return best
+    }
+    let order = Vec.with_capacity<(f64, u32)>(a.len())
+    for i in 0..a.len() { order.push((a[i].box.gap_sq(box), i.to_u32())) }
+    order.sort_by { x, y => if x.0 < y.0 || (x.0 == y.0 && x.1 < y.1) { Ordering.Less } else { Ordering.Greater } }
+    for at in order {
+        if at.0 >= best.sq { break }
+        let s = a[at.1.to_u64()]
+        let walk = Search.new(tree, Query.box(s.box), s.box.gap_sq(tree.root), false)
+        while walk.next(tree, best.sq) is .Some(leaf) {
+            for i in leaf.0..leaf.1 {
+                if best.lower(s, b[tree.order[i].to_u64()]) { return best }
+            }
+        }
+    }
+    best
+}
+
+/// Whether `p` is inside a closed surface.
+fn has_inside(panels: [Panel], p: V3) -> bool needs { Libm } {
+    let sum: f64 = 0.0
+    for t in panels {
+        let a = t.v[0].sub(p)
+        let b = t.v[1].sub(p)
+        let c = t.v[2].sub(p)
+        let la = a.length()
+        let lb = b.length()
+        let lc = c.length()
+        sum += 2.0 * Libm.atan2(a.dot(b.cross(c)), la * lb * lc + a.dot(b) * lc + b.dot(c) * la + c.dot(a) * lb)
+    }
+    (sum / (4.0 * PI)).abs() > 0.5
+}
+
+/// Whether a piece of `m` that is not connected to the rest starts inside the surface `other`.
+/// Where surfaces do not meet, the whole piece is then inside.
+fn Mesh.has_piece_within(m: Mesh, other: [Panel], box: Bounds) -> bool needs { Libm } {
+    let sets = Sets.new(m.verts.len())
+    for f in 0..m.faces.len() {
+        let c = m.corners(f)
+        for i in 1..c.len() { sets.join(c[i - 1], c[i]) }
+    }
+    let seen = Vec.filled<bool>(m.verts.len(), false)
+    for f in 0..m.faces.len() {
+        let v = m.corners(f)[0]
+        let root = sets.find(v).to_u64()
+        if seen[root] { continue }
+        seen[root] = true
+        let p = m.at(v)
+        if box.overlaps(Bounds { min: p, max: p }, 0.0) && has_inside(other, p) { return true }
+    }
+    false
+}
+
+/// A point just behind the face `t` on an edge of `s` that clearly goes through it.
+fn behind_piercing(s: [V3; 3], t: [V3; 3], eps: f64, nudge: f64) -> Option<V3> {
+    let normal = t[1].sub(t[0]).cross(t[2].sub(t[0]))
+    let l = normal.length()
+    if l < 1e-14 { return .None }
+    let n = normal.mul(1.0 / l)
+    let h = [s[0].sub(t[0]).dot(n), s[1].sub(t[0]).dot(n), s[2].sub(t[0]).dot(n)]
+    for i in 0..3 {
+        let j = (i + 1) % 3
+        let a = h[i]
+        let b = h[j]
+        if a.min(b) > -eps || a.max(b) < eps { continue }
+        let p = s[i].lerp(s[j], a / (a - b))
+        let is_inner = true
+        for k in 0..3 {
+            let e = t[(k + 1) % 3].sub(t[k])
+            let len = e.length()
+            if !(len > 1e-14 && e.cross(p.sub(t[k])).dot(n) > eps * len) { is_inner = false }
+        }
+        if !is_inner { continue }
+        let dir = (if a < 0.0 { s[i] } else { s[j] }).sub(p)
+        let reach = dir.length()
+        if reach > 1e-12 { return .Some(p.add(dir.mul(nudge.min(0.5 * reach) / reach))) }
+    }
+    .None
+}
+
+/// A closed surface that can tell what is well inside it.
+struct Block {
+    panels: Vec<Panel>
+    tree: Bvh
+    box: Bounds
+    stack: Vec<u32>
+    near: Vec<u32>
+}
+
+fn Block.new(move panels: Vec<Panel>, box: Bounds) -> Block {
+    let tree = tree_of(panels)
+    Block { panels: move panels, tree: move tree, box, stack: [], near: [] }
+}
+
+/// Whether some triangle is within `reach` of `p`.
+fn Block.is_near(mut h: Block, p: V3, reach: f64) -> bool {
+    h.tree.near(Bounds { min: p, max: p }, reach * 1.000001, mut h.stack, mut h.near)
+    for i in h.near {
+        let t = h.panels[i.to_u64()]
+        if closest_on(p, t.v[0], t.v[1], t.v[2]).sub(p).len_sq() <= reach * reach { return true }
+    }
+    false
+}
+
+fn Block.holds(mut h: Block, p: V3, margin: f64) -> bool needs { Libm } {
+    h.box.overlaps(Bounds { min: p, max: p }, 0.0) && !h.is_near(p, margin) && has_inside(h.panels, p)
+}
+
+/// Whether a face of `a` lies inside `b`, judged by a point just behind the middle of the face.
+fn Block.has_face_of(mut h: Block, a: [Panel], nudge: f64, margin: f64) -> bool needs { Libm } {
+    for t in a {
+        if t.box.gap_sq(h.box) > 0.0 { continue }
+        let n = t.v[1].sub(t.v[0]).cross(t.v[2].sub(t.v[0]))
+        let l = n.length()
+        if l < 1e-14 { continue }
+        let c = t.v[0].add(t.v[1]).add(t.v[2]).mul(1.0 / 3.0)
+        if h.holds(c.sub(n.mul(nudge / l)), margin) { return true }
+    }
+    false
+}
+
+/// Whether two solids whose surfaces meet share a volume, and do not only touch.
+fn is_deep(mut a: Block, mut b: Block, scale: f64) -> bool needs { Libm } {
+    let eps = (1e-4 * scale).max(1e-9)
+    let nudge = (2e-4 * scale).max(1e-7)
+    let margin = eps * 0.25
+    let stack = Vec.new<u32>()
+    let near = Vec.new<u32>()
+    for i in 0..a.panels.len() {
+        let s = a.panels[i]
+        if s.box.gap_sq(b.box) > 0.0 { continue }
+        b.tree.near(s.box, 0.0, mut stack, mut near)
+        for k in near {
+            let t = b.panels[k.to_u64()]
+            if s.box.gap_sq(t.box) > 0.0 { continue }
+            if behind_piercing(s.v, t.v, eps, nudge) is .Some(p) {
+                if b.holds(p, margin) { return true }
+            }
+            if behind_piercing(t.v, s.v, eps, nudge) is .Some(p) {
+                if a.holds(p, margin) { return true }
+            }
+        }
+    }
+    b.has_face_of(a.panels, nudge, margin) || a.has_face_of(b.panels, nudge, margin)
+}
+
+@derive(Copy, Eq)
+enum Contact {
+    Clear
+    Touching
+    Crossing
+}
+
+struct Clearance {
+    contact: Contact
+    distance: f64
+    a: V3
+    b: V3
+    /// How far apart the boxes are along each axis; negative where they overlap.
+    boxes: V3
+}
+
+/// The triangle closest to `box`, and the square of its distance.
+fn closest_panel(panels: [Panel], box: Bounds) -> u64 {
+    let best: u64 = 0
+    let least = INF
+    for i in 0..panels.len() {
+        let sq = panels[i].box.gap_sq(box)
+        if sq < least {
+            least = sq
+            best = i
+        }
+    }
+    best
+}
+
+fn within_reach(panels: [Panel], box: Bounds, sq: f64) -> Vec<Panel> {
+    let out = Vec.new<Panel>()
+    for p in panels {
+        if p.box.gap_sq(box) <= sq { out.push(p) }
+    }
+    out
+}
+
+fn closest_pair(a: [Panel], b: [Panel], box_a: Bounds, box_b: Bounds) -> Closest {
+    if a.len() <= 24 || b.len() <= 24 {
+        return smallest_gap(a, b, if b.len() > 24 && a.len() > 8 { .Some(tree_of(b)) } else { .None }, box_b)
+    }
+    // The gap between the two triangles closest to the other box rules out most of the others.
+    let first = Closest { sq: INF, a: ZERO, b: ZERO }
+    let s = a[closest_panel(a, box_b)]
+    let t = b[closest_panel(b, box_a)]
+    let _ = first.lower_apart(s, t)
+    if first.sq > 0.0 && first.sq.is_finite() {
+        let some_b = within_reach(b, box_a, first.sq)
+        if !some_b.is_empty() && some_b.len() * 2 < b.len() {
+            let some_a = within_reach(a, box_b, first.sq)
+            let tree = if some_b.len() > 24 && some_a.len() > 8 { Option<Bvh>.Some(tree_of(some_b)) } else { Option<Bvh>.None }
+            return smallest_gap(some_a, some_b, tree, box_b)
+        }
+    }
+    smallest_gap(a, b, .Some(tree_of(b)), box_b)
+}
+
+/// The smallest distance between two solids, and whether they touch or cross.
+fn clearance(a: Mesh, b: Mesh) -> Clearance needs { Libm } {
+    let box_a = a.bounds()
+    let box_b = b.bounds()
+    let boxes = v3(
+        (box_a.min.x - box_b.max.x).max(box_b.min.x - box_a.max.x)
+        (box_a.min.y - box_b.max.y).max(box_b.min.y - box_a.max.y)
+        (box_a.min.z - box_b.max.z).max(box_b.min.z - box_a.max.z)
+    )
+    let tris_a = a.panels()
+    let tris_b = b.panels()
+    let gap = closest_pair(tris_a, tris_b, box_a, box_b)
+    let scale = box_a.size().length().max(box_b.size().length()).max(1e-12)
+    let shared = v3(
+        box_a.max.x.min(box_b.max.x) - box_a.min.x.max(box_b.min.x)
+        box_a.max.y.min(box_b.max.y) - box_a.min.y.max(box_b.min.y)
+        box_a.max.z.min(box_b.max.z) - box_a.min.z.max(box_b.min.z)
+    )
+    let least = 1e-4 * scale
+    let do_boxes_cross = shared.x > least && shared.y > least && shared.z > least
+    let touch = 1e-12 * scale
+    let contact = Contact.Clear
+    if gap.sq < touch * touch {
+        contact = .Touching
+        if do_boxes_cross && is_deep(mut Block.new(move tris_a, box_a), mut Block.new(move tris_b, box_b), scale) { contact = .Crossing }
+    } else if gap.sq.is_finite() && do_boxes_cross && (a.has_piece_within(tris_b, box_b) || b.has_piece_within(tris_a, box_a)) {
+        contact = .Crossing
+    }
+    Clearance { contact, distance: if contact == .Clear { gap.sq.sqrt() } else { 0.0 }, a: gap.a, b: gap.b, boxes }
+}
+
+fn list3(p: V3) -> str { "[${fixed(p.x, 3)},${fixed(p.y, 3)},${fixed(p.z, 3)}]" }
+
+fn Clearance.text(c: Clearance, a: str, b: str) -> str {
+    if c.contact == .Clear { return "clearance($a, $b): CLEAR min_dist=${fixed(c.distance, 4)} closest_a=${list3(c.a)} closest_b=${list3(c.b)}" }
+    "clearance($a, $b): ${if c.contact == .Crossing { "INTERSECTING" } else { "CONTACT" }} (min_dist=0.0000, aabb_gap=${list3(c.boxes)})"
+}

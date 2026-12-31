@@ -1,7 +1,6 @@
 namespace sculta
 
 /// What is known about booleans that only worked with a nudged tool.
-@derive(Copy)
 struct Shift {
     /// The largest move of a tool vertex in model units; infinite when unknown.
     far: f64

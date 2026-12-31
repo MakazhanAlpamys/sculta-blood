@@ -236,7 +236,7 @@ fn Eval.scene_call(mut e: Eval, name: str, a: Args) -> Option<Val> needs { Libm 
         "units" | "unit" => {
             let text = a.required_text(["unit", "name"], "unit name (m, cm, mm, um, in, ft)")?
             let unit = Unit.parse(text) catch { Fault { msg, .. } => fail fault("$ctx: $msg") }
-            if !e.scene.state.parts.is_empty() && e.scene.state.unit != unit {
+            if !(e.scene.state.parts.is_empty() && e.scene.state.sets.is_empty()) && e.scene.state.unit != unit {
                 e.scene.warn("units(\"$text\"): unit metadata changed after parts were created; existing geometry is not rescaled")
             }
             e.scene.state.unit = unit
@@ -255,6 +255,10 @@ fn Eval.scene_call(mut e: Eval, name: str, a: Args) -> Option<Val> needs { Libm 
         }
         "pivot" | "smooth" | "flat" if !(a.pos.get_view(0) is .Some(.Mesh(_))) => e.set_export_default(name, a)?
         "group" => return .Some(.Num(e.group_parts(a)?))
+        "inst" | "instance" => return .Some(.Num(e.add_instances(a)?))
+        "clearance" => return .Some(.Num(e.measure_clearance(a)?))
+        "section" => return .Some(e.cut_sections(a)?)
+        "features" | "facts" => return .Some(.Num(e.list_features(a)?))
         _ => return .None
     }
     .Some(.Bool(true))

@@ -453,14 +453,14 @@ fn Mesh.boolean(a: Mesh, b: Mesh, op: BoolOp, name: str, id: u32, exact: bool) -
 
 /// Try the boolean on a patch of `a`, in ways that depend on what goes wrong.
 fn Mesh.join_patch(a: Mesh, b: Mesh, tool: Mesh, job: Job, tag: str, frame: Frame, exact: bool) -> Result<Made, Refusal> needs { Libm } {
-    let first = a.try_patch(b, tool, job, tag, frame, false, exact)
+    let first = a.try_patch(b, tool, job, tag, frame, Way { is_wide: false, is_exact: exact })
     if first is .Err(.Seam) {
-        let wide = a.try_patch(b, tool, job, tag, frame, true, exact)
-        return if exact && wide is .Err(.Inside) { a.try_patch(b, tool, job, tag, frame, true, false) } else { wide }
+        let wide = a.try_patch(b, tool, job, tag, frame, Way { is_wide: true, is_exact: exact })
+        return if exact && wide is .Err(.Inside) { a.try_patch(b, tool, job, tag, frame, Way { is_wide: true, is_exact: false }) } else { wide }
     }
     if !exact || !(first is .Err(.Inside)) { return first }
-    let plain = a.try_patch(b, tool, job, tag, frame, false, false)
-    if plain is .Err(.Seam) { a.try_patch(b, tool, job, tag, frame, true, false) } else { plain }
+    let plain = a.try_patch(b, tool, job, tag, frame, Way { is_wide: false, is_exact: false })
+    if plain is .Err(.Seam) { a.try_patch(b, tool, job, tag, frame, Way { is_wide: true, is_exact: false }) } else { plain }
 }
 
 fn Mesh.has_area(m: Mesh, frame: Frame) -> bool {

@@ -13,7 +13,6 @@ pub struct Crease {
 }
 
 /// Sums over the neighbours of a vertex.
-@derive(Copy)
 struct Around {
     faces: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 }
     mids: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 }

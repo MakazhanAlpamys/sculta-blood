@@ -12,6 +12,7 @@ const ON_LINE_SQ: f64 = ON_LINE * ON_LINE
 const SMALLEST_NORMAL: f64 = 2.2250738585072014e-308
 
 /// The triangulation cannot be brought into the wanted form; the caller splits another way.
+@derive(Copy)
 pub struct Stuck {}
 
 /// A constrained Delaunay triangulation of one triangle, whose corners are the points 0, 1 and 2.
@@ -97,7 +98,7 @@ fn Cdt.pt(m: Cdt, v: u32) -> P2 { m.p[v.to_u64()] }
 fn Cdt.is_fixed(m: Cdt, t: u64, k: u64) -> bool { (m.fixed[t] >> k.to_u8()) & 1 != 0 }
 
 @inline
-fn mask_of(a: bool, b: bool, c: bool) -> u8 { (if a { 1 } else { 0 }) | (if b { 2 } else { 0 }) | (if c { 4 } else { 0 }) }
+priv fn mask_of(a: bool, b: bool, c: bool) -> u8 { (if a { 1 } else { 0 }) | (if b { 2 } else { 0 }) | (if c { 4 } else { 0 }) }
 
 /// The triangle that holds `q`, with a bit for every edge that `q` lies on.
 fn Cdt.locate(mut m: Cdt, q: P2) -> (u64, u8) fails { Stuck } {

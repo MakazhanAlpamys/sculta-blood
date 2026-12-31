@@ -958,7 +958,7 @@ fn Eval.call(mut e: Eval, word: u32, line: u64) -> Val needs { Libm } fails { Fa
         let part = e.names.text(args.words[0])
         if e.scene.find(part) is .Some(_) { e.refined.push(part) }
     }
-    e.builtin(name, args, line) catch { Fault { msg, strict } => fail Fault { msg: with_usage(name, msg), strict } }
+    e.builtin(name, args, line) catch { Fault { msg, strict } => fail Fault { msg: if strict { msg } else { with_usage(name, msg) }, strict } }
 }
 
 /// Add how to call an operation to its error, for the operations that have such a line.

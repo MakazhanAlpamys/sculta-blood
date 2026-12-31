@@ -1,0 +1,191 @@
+namespace sculta
+
+/// Where an instance stands: scaled, then turned by a unit quaternion (x, y, z, w), then moved.
+pub struct Placement {
+    pub at: V3
+    pub turn: [f64; 4]
+    pub scale: V3
+}
+
+/// The unit quaternion of a rotation, with `w >= 0`.
+fn Mat3.quaternion(m: Mat3) -> [f64; 4] {
+    let trace = m.r0.x + m.r1.y + m.r2.z
+    let q = [0.0f64, 0.0, 0.0, 0.0]
+    if trace > 0.0 {
+        let s = (trace + 1.0).sqrt() * 2.0
+        q = [(m.r2.y - m.r1.z) / s, (m.r0.z - m.r2.x) / s, (m.r1.x - m.r0.y) / s, 0.25 * s]
+    } else if m.r0.x > m.r1.y && m.r0.x > m.r2.z {
+        let s = (1.0 + m.r0.x - m.r1.y - m.r2.z).sqrt() * 2.0
+        q = [0.25 * s, (m.r0.y + m.r1.x) / s, (m.r0.z + m.r2.x) / s, (m.r2.y - m.r1.z) / s]
+    } else if m.r1.y > m.r2.z {
+        let s = (1.0 + m.r1.y - m.r0.x - m.r2.z).sqrt() * 2.0
+        q = [(m.r0.y + m.r1.x) / s, 0.25 * s, (m.r1.z + m.r2.y) / s, (m.r0.z - m.r2.x) / s]
+    } else {
+        let s = (1.0 + m.r2.z - m.r0.x - m.r1.y).sqrt() * 2.0
+        q = [(m.r0.z + m.r2.x) / s, (m.r1.z + m.r2.y) / s, 0.25 * s, (m.r1.x - m.r0.y) / s]
+    }
+    let l = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt()
+    if !(l > 1e-12) { return [0.0, 0.0, 0.0, 1.0] }
+    let k = if q[3] * (1.0 / l) < 0.0 { -1.0 / l } else { 1.0 / l }
+    [q[0] * k, q[1] * k, q[2] * k, q[3] * k]
+}
+
+/// Copies that share one mesh. One copy is a node called `name`, more are `name_0`, `name_1`, ...
+pub struct InstanceSet {
+    pub name: str
+    pub mesh: u32
+    pub places: Vec<Placement>
+    pub group: str
+}
+
+fn InstanceSet.node(s: InstanceSet, i: u64) -> str { if s.places.len() == 1 { s.name.clone() } else { "${s.name}_$i" } }
+
+/// The set that has a node called `name`.
+fn Scene.set_with_node(s: Scene, name: str) -> Option<str> {
+    for x in s.state.sets {
+        if x.places.len() == 1 {
+            if x.name == name { return .Some(x.name.clone()) }
+            continue
+        }
+        if !name.starts_with(x.name) || name.len() < x.name.len() + 2 || name.byte(x.name.len()) != '_' { continue }
+        let tail = name[x.name.len() + 1..].clone()
+        let i = std.num.parse_u64(tail) catch { std.Malformed { .. } | std.Overflow => continue }
+        if i < x.places.len() && x.node(i) == name { return .Some(x.name.clone()) }
+    }
+    .None
+}
+
+fn Scene.count_instances(s: Scene) -> u64 {
+    let n: u64 = 0
+    for x in s.state.sets { n += x.places.len() }
+    n
+}
+
+/// What an error lists when the scene has no parts.
+fn Scene.no_parts_text(s: Scene) -> str {
+    let names = Vec.new<str>()
+    for x in s.state.sets {
+        for i in 0..x.places.len() {
+            if names.len() < 8 { names.push(x.node(i)) }
+        }
+    }
+    if names.is_empty() { return "none" }
+    let count = s.count_instances()
+    "none; instances: ${std.text.join(names, ", ")}${if count > names.len() { ", ... ($count total)" } else { "" }}"
+}
+
+fn Scene.sets_text(s: Scene) -> str {
+    let sets = s.state.sets
+    if sets.is_empty() { return "" }
+    let out = "\ninstances: ${s.count_instances()} (${sets.len()} ${if sets.len() == 1 { "proto" } else { "protos" }}: "
+    for i in 0..sets.len() {
+        if i > 0 { out.push(", ") }
+        out.push("${sets[i].name} x${sets[i].places.len()}")
+        if !sets[i].group.is_empty() { out.push(" [${sets[i].group}]") }
+    }
+    out.push(")")
+    out
+}
+
+/// Store a set of copies of mesh `id`, in place of an older set with that name.
+fn Scene.put_instances(mut s: Scene, name: str, id: u32, move places: Vec<Placement>, group: str) needs { Libm } fails { Fault } {
+    let faces = s.meshes.at(id).faces.len()
+    if faces > MAX_FACES {
+        fail fault("operation failed: instance prototype '$name' has $faces faces, exceeding safety budget ($MAX_FACES). Lower prototype segs/subsurf levels or decimate() before inst()")
+    }
+    let (mesh, _) = s.admit(name, id, "instance prototype")?
+    let set = InstanceSet { name: name.clone(), mesh, places: move places, group: clean_path(group) }
+    for i in 0..set.places.len() {
+        let node = set.node(i)
+        if s.find(node) is .Some(_) {
+            fail fault("operation failed: inst '$name' would export a node '$node', which is already a part. Pick another name= or rename the part")
+        }
+        if s.set_with_node(node) is .Some(owner) {
+            if owner != name { fail fault("operation failed: inst '$name' would export a node '$node' already in instance set '$owner'") }
+        }
+    }
+    s.state.sets.retain { x => x.name != name }
+    let at: u64 = 0
+    while at < s.state.sets.len() && s.state.sets[at].name < name { at += 1 }
+    s.state.sets.insert(at, move set) ?? ()
+}
+
+fn as_scale(v: Val, ctx: str) -> V3 fails { Fault } {
+    if v is .Num(k) {
+        if !k.is_finite() || k <= 1e-9 { fail fault("$ctx: scale must be positive (got ${num(k)})") }
+        return v3(k, k, k)
+    }
+    let p = v.as_point(ctx)?
+    if p.x <= 1e-9 || p.y <= 1e-9 || p.z <= 1e-9 { fail fault("$ctx: scale components must be positive") }
+    p
+}
+
+/// One scale for all `n` instances or one for each.
+fn instance_scales(v: Val, n: u64, ctx: str) -> Vec<V3> fails { Fault } {
+    let shared = try { Option.Some(as_scale(v, ctx)?) } catch { Fault { .. } => .None }
+    if shared is .Some(one) {
+        if n == 3 && (one.x != one.y || one.y != one.z) {
+            fail fault("$ctx: three scale numbers for 3 instances are ambiguous. Use [(s, s, s), ...] for one scale per instance or [(sx, sy, sz)] for one shared scale")
+        }
+        return Vec.filled(n, one)
+    }
+    match v {
+        .Triple(p) => {
+            if n != 3 { fail fault("$ctx: scale list has 3 items for $n instances") }
+            [v3(p.x, p.x, p.x), v3(p.y, p.y, p.y), v3(p.z, p.z, p.z)]
+        }
+        .List(xs) => {
+            let out = Vec.with_capacity<V3>(xs.len())
+            for x in xs { out.push(as_scale(x, ctx)?) }
+            if out.len() == 1 { return Vec.filled(n, out[0]) }
+            if out.len() != n { fail fault("$ctx: scale list length (${out.len()}) must match at length ($n)") }
+            out
+        }
+        _ => fail fault("$ctx: invalid scale value")
+    }
+}
+
+/// The word an argument was written as.
+fn Args.word(a: Args, i: u64, keys: [str]) -> u32 {
+    if a.pos.len() > i { return a.words[i] }
+    for key in keys {
+        for k in a.kw {
+            if k.key == key { return k.word }
+        }
+    }
+    UNNAMED
+}
+
+/// `inst(part, at=, rot=, scale=, group=, name=)`; answers how many instances there are.
+fn Eval.add_instances(mut e: Eval, a: Args) -> f64 needs { Libm } fails { Fault } {
+    let ctx = a.ctx
+    let .Some(proto) = a.arg(0, ["part", "mesh", "proto"]) else { fail fault("$ctx: missing prototype mesh") }
+    let mesh = proto.as_mesh(ctx)?
+    let .Some(at) = a.arg(1, ["at", "pos"]) else { fail fault("$ctx: missing at=(x,y,z) or at=[(x,y,z), ...]") }
+    let spots = at.as_points(ctx)?
+    let n = spots.len()
+    if n == 0 { fail fault("$ctx: at list must not be empty") }
+    let turns = Vec.filled(n, ZERO)
+    if a.arg(2, ["rot", "rotate"]) is .Some(v) {
+        turns = v.as_points(ctx)?
+        if turns.len() == 1 { turns = Vec.filled(n, turns[0]) }
+        if turns.len() != n { fail fault("$ctx: rot list length (${turns.len()}) must match at length ($n)") }
+    }
+    let scales = if a.arg(3, ["scale"]) is .Some(v) { instance_scales(v, n, ctx)? } else { Vec.filled(n, v3(1.0, 1.0, 1.0)) }
+    let group = if a.key(["group", "parent"]) is .Some(v) { v.as_text(ctx)? } else { "" }
+    let name = ""
+    if a.key(["name"]) is .Some(v) {
+        name = v.as_text(ctx)?
+    } else {
+        let word = a.word(0, ["part", "proto"])
+        if word != UNNAMED { name = e.names.text(word) }
+        while name.starts_with("_") { name = name[1..].clone() }
+        if name.is_empty() { name = "inst" }
+    }
+    let places = Vec.with_capacity<Placement>(n)
+    for i in 0..n {
+        places.push(Placement { at: spots[i], turn: Mat3.euler_deg(turns[i].x, turns[i].y, turns[i].z).quaternion(), scale: scales[i] })
+    }
+    e.scene.put_instances(name, mesh, move places, group) catch { Fault { msg, strict } => fail Fault { msg: "$ctx: $msg", strict } }
+    n.to_f64()
+}
