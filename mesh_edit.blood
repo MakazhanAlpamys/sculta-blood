@@ -1,0 +1,363 @@
+namespace sculta
+
+pub fn Mesh.translate(mut m: Mesh, d: V3) {
+    if d == ZERO { return }
+    for v in mut m.verts { v = v.add(d) }
+    for s in mut m.surfaces { s.origin = s.origin.add(d) }
+}
+
+pub fn Mesh.rotate_deg(mut m: Mesh, rx: f64, ry: f64, rz: f64) needs { Libm } {
+    let r = Mat3.euler_deg(rx, ry, rz)
+    for v in mut m.verts { v = r.apply(v) }
+    for s in mut m.surfaces { s = s.rotated(r) }
+}
+
+/// Scale by `k`. A reflection reverses the corners so that faces keep pointing out.
+pub fn Mesh.scale(mut m: Mesh, k: V3) needs { Libm } {
+    for v in mut m.verts { v = v.scaled(k) }
+    let lost = Vec.filled(m.surfaces.len(), false)
+    for i in 0..m.surfaces.len() {
+        match m.surfaces[i].scaled(k) {
+            .Some(s) => { m.surfaces[i] = s }
+            .None => { lost[i] = true }
+        }
+    }
+    for f in mut m.faces {
+        if f.surf != NO_SURFACE && lost[f.surf.to_u64()] { f.surf = NO_SURFACE }
+    }
+    if k.x * k.y * k.z < 0.0 { m.reverse_corners() }
+}
+
+fn Mesh.reverse_corners(mut m: Mesh) {
+    let from: u64 = 0
+    for f in 0..m.faces.len() {
+        let to = m.faces[f].end.to_u64()
+        for i in 0..(to - from) / 2 {
+            let t = m.loops[from + i]
+            m.loops[from + i] = m.loops[to - 1 - i]
+            m.loops[to - 1 - i] = t
+        }
+        from = to
+    }
+}
+
+/// Turn the mesh inside out.
+pub fn Mesh.flip(mut m: Mesh) {
+    m.reverse_corners()
+    for f in mut m.faces { f.same_sense = !f.same_sense }
+}
+
+/// Six times the signed volume over the triangles of face `f`, seen from `origin`.
+fn Mesh.face_volume6(m: Mesh, f: u64, origin: V3, mut tris: Vec<Tri>) -> f64 {
+    tris.clear()
+    m.triangulate(f, mut tris)
+    let sum: f64 = 0.0
+    for t in tris {
+        let b = m.at(t.b).sub(origin)
+        let c = m.at(t.c).sub(origin)
+        sum += m.at(t.a).sub(origin).dot(b.cross(c))
+    }
+    sum
+}
+
+pub fn Mesh.signed_volume(m: Mesh) -> f64 {
+    if m.verts.is_empty() { return 0.0 }
+    let origin = m.verts[0]
+    let vol: f64 = 0.0
+    let tris = Vec.new<Tri>()
+    for f in 0..m.faces.len() {
+        tris.clear()
+        m.triangulate(f, mut tris)
+        for t in tris {
+            let b = m.at(t.b).sub(origin)
+            let c = m.at(t.c).sub(origin)
+            vol += m.at(t.a).sub(origin).dot(b.cross(c))
+        }
+    }
+    vol / 6.0
+}
+
+/// Flip the mesh if it is inside out. Polygons are summed as fans first; only when their warp could
+/// change the sign is the exact triangulation used.
+pub fn Mesh.ensure_outward(mut m: Mesh) {
+    if m.verts.is_empty() { return }
+    let origin = m.verts[0]
+    let vol: f64 = 0.0
+    let err: f64 = 0.0
+    let tris = Vec.new<Tri>()
+    for f in 0..m.faces.len() {
+        let c = m.corners(f)
+        if c.len() < 3 { continue }
+        let a = m.at(c[0]).sub(origin)
+        if c.len() <= 4 {
+            let b = m.at(c[1]).sub(origin)
+            let q = m.at(c[2]).sub(origin)
+            if c.len() == 3 {
+                vol += a.dot(b.cross(q))
+            } else {
+                let d = m.at(c[3]).sub(origin)
+                vol += a.dot(b.cross(q)) + a.dot(q.cross(d))
+                err += b.sub(a).dot(q.sub(a).cross(d.sub(a))).abs()
+            }
+            continue
+        }
+        let v0 = m.at(c[0])
+        let fan = ZERO
+        let area: f64 = 0.0
+        for k in 1..c.len() - 1 {
+            let n = m.at(c[k]).sub(v0).cross(m.at(c[k + 1]).sub(v0))
+            fan = fan.add(n)
+            area += n.length()
+        }
+        let warp = INF
+        if fan.len_sq() > 1e-24 {
+            let n = fan.div(fan.len_sq().sqrt())
+            warp = 0.0
+            for v in c { warp = warp.max(m.at(v).sub(v0).dot(n).abs()) }
+        }
+        if warp <= 1e-7 {
+            vol += a.dot(fan)
+            err += area * warp * 2.0
+        } else {
+            vol += m.face_volume6(f, origin, mut tris)
+        }
+    }
+    let sure = vol.is_finite() && err.is_finite() && vol.abs() > err * 1.0001 + 1e-9
+    if (if sure { vol } else { m.signed_volume() }) < 0.0 { m.flip() }
+}
+
+/// Keep the faces that `keep` marks and drop the others.
+fn Mesh.keep_faces(mut m: Mesh, keep: [bool]) {
+    let from: u64 = 0
+    let out: u64 = 0
+    let at: u64 = 0
+    for f in 0..m.faces.len() {
+        let to = m.faces[f].end.to_u64()
+        if keep[f] {
+            for i in from..to {
+                m.loops[at] = m.loops[i]
+                at += 1
+            }
+            let face = m.faces[f]
+            m.faces[out] = Face { end: at.to_u32(), ..face }
+            out += 1
+        }
+        from = to
+    }
+    m.loops.truncate(at)
+    m.faces.truncate(out)
+}
+
+/// Drop vertices no face uses.
+pub fn Mesh.compact(mut m: Mesh) {
+    let to = Vec.filled(m.verts.len(), NO_SURFACE)
+    for v in m.loops { to[v.to_u64()] = 0 }
+    let n: u64 = 0
+    for i in 0..m.verts.len() {
+        if to[i] == 0 {
+            to[i] = n.to_u32()
+            m.verts[n] = m.verts[i]
+            n += 1
+        }
+    }
+    if n == to.len() { return }
+    m.verts.truncate(n)
+    for v in mut m.loops { v = to[v.to_u64()] }
+}
+
+/// Merge vertices closer than `tol`, then drop the faces that lost their area.
+pub fn Mesh.weld(mut m: Mesh, tol: f64) {
+    if m.verts.is_empty() { return }
+    let (verts, to) = weld_points(m.verts, tol)
+    m.verts = move verts
+    let keep = Vec.filled(m.faces.len(), true)
+    let from: u64 = 0
+    let at: u64 = 0
+    for f in 0..m.faces.len() {
+        let end = m.faces[f].end.to_u64()
+        let start = at
+        for i in from..end {
+            let v = to[m.loops[i].to_u64()]
+            if at > start && m.loops[at - 1] == v { continue }
+            m.loops[at] = v
+            at += 1
+        }
+        if at - start > 1 && m.loops[start] == m.loops[at - 1] { at -= 1 }
+        from = end
+        m.faces[f].end = at.to_u32()
+        let area = ZERO
+        if at - start >= 3 {
+            let v0 = m.at(m.loops[start])
+            for k in start + 1..at - 1 {
+                area = area.add(m.at(m.loops[k]).sub(v0).cross(m.at(m.loops[k + 1]).sub(v0)))
+            }
+        }
+        keep[f] = area.len_sq() > 1e-24
+    }
+    m.loops.truncate(at)
+    m.keep_faces(keep)
+    m.compact()
+}
+
+/// An order-preserving integer for a float: -0 sorts before 0.
+@inline
+fn order_key(x: f64) -> u64 {
+    let bits = x.to_bits()
+    if (bits >> 63) != 0 { ~bits } else { bits | (1 << 63) }
+}
+
+/// Merge points closer than `tol`. Points are visited by x, then y, then z; each joins the latest
+/// kept point in reach. Returns the kept points and, for every input, the index of its point.
+pub fn weld_points(p: [V3], tol: f64) -> (Vec<V3>, Vec<u32>) {
+    let order = Vec.with_capacity<(u64, u32)>(p.len())
+    for i in 0..p.len() { order.push((order_key(p[i].x), i.to_u32())) }
+    order.sort_by { a, b =>
+        let u = p[a.1.to_u64()]
+        let v = p[b.1.to_u64()]
+        if a.0 != b.0 {
+            a.0.cmp(b.0)
+        } else if order_key(u.y) != order_key(v.y) {
+            order_key(u.y).cmp(order_key(v.y))
+        } else if order_key(u.z) != order_key(v.z) {
+            order_key(u.z).cmp(order_key(v.z))
+        } else {
+            a.1.cmp(b.1)
+        }
+    }
+    let reach = tol * tol
+    let kept = Vec.with_capacity<V3>(p.len())
+    let to = Vec.filled(p.len(), NO_SURFACE)
+    // While a plane of equal x has no kept point of another plane in reach, its points are sorted
+    // by y, and the search back can stop at the first y out of reach.
+    let plane: Option<u64> = .None
+    let plane_x: f64 = NEG_INF
+    let alone = true
+    for entry in order {
+        let q = p[entry.1.to_u64()]
+        if plane != .Some(entry.0) {
+            alone = plane is .None || q.x - plane_x > tol
+            plane = .Some(entry.0)
+            plane_x = q.x
+        }
+        let hit = NO_SURFACE
+        let k = kept.len()
+        while k > 0 {
+            k -= 1
+            let r = kept[k]
+            let dx = q.x - r.x
+            if dx > tol { break }
+            let dy = q.y - r.y
+            if dy * dy > reach {
+                if alone { break }
+                continue
+            }
+            let dz = q.z - r.z
+            if dx * dx + dy * dy + dz * dz <= reach {
+                hit = k.to_u32()
+                break
+            }
+        }
+        if hit == NO_SURFACE {
+            hit = kept.len().to_u32()
+            kept.push(q)
+        }
+        to[entry.1.to_u64()] = hit
+    }
+    (move kept, move to)
+}
+
+pub fn Mesh.add_material(mut m: Mesh, mat: Material) -> u16 {
+    for i in 0..m.materials.len() {
+        if m.materials[i] == mat { return i.to_u16() }
+    }
+    m.materials.push(mat.clone())
+    (m.materials.len() - 1).to_u16()
+}
+
+/// The shading rule of the whole mesh as spans, for merging with another mesh.
+fn Mesh.all_spans(m: Mesh) -> Vec<SmoothSpan> {
+    if !m.smooth_spans.is_empty() { return m.smooth_spans.clone() }
+    [SmoothSpan { face_end: m.faces.len(), angle: m.smooth_angle, weighted: m.weighted_normals }]
+}
+
+fn SmoothSpan.same_rule(a: SmoothSpan, b: SmoothSpan) -> bool {
+    if a.weighted != b.weighted { return false }
+    match a.angle {
+        .None => b.angle is .None
+        .Some(x) => if b.angle is .Some(y) { (x - y).abs() <= 1e-9 } else { false }
+    }
+}
+
+fn Mesh.join_spans(mut m: Mesh, other: Mesh) {
+    let base = m.faces.len()
+    if base == 0 {
+        m.smooth_angle = other.smooth_angle
+        m.weighted_normals = other.weighted_normals
+        m.smooth_spans = other.smooth_spans.clone()
+        return
+    }
+    let mine = m.all_spans()
+    let theirs = other.all_spans()
+    if mine.len() == 1 && theirs.len() == 1 && mine[0].same_rule(theirs[0]) { return }
+    for s in theirs {
+        let last = mine.len() - 1
+        if mine[last].same_rule(s) {
+            mine[last].face_end = base + s.face_end
+        } else {
+            mine.push(SmoothSpan { face_end: base + s.face_end, ..s })
+        }
+    }
+    m.smooth_spans = move mine
+}
+
+/// Add the faces of `other` as they are, without a boolean.
+pub fn Mesh.append(mut m: Mesh, other: Mesh) {
+    if !other.faces.is_empty() {
+        m.placements = 1
+        m.join_spans(other)
+    }
+    let base = m.verts.len().to_u32()
+    let surf_base = m.surfaces.len().to_u32()
+    m.verts.append_copy(other.verts)
+    m.surfaces.append_copy(other.surfaces)
+    let mats = Vec.new<u16>()
+    if !other.materials.is_empty() {
+        if m.materials.is_empty() && !m.faces.is_empty() { m.materials.push(Material {}) }
+        for mat in other.materials { mats.push(m.add_material(mat)) }
+    } else if !m.materials.is_empty() && !other.faces.is_empty() {
+        mats.push(m.add_material(Material {}))
+    }
+    let sets = Vec.with_capacity<u32>(other.tag_sets.len())
+    for s in other.tag_sets { sets.push(m.tag_set(s)) }
+    let loop_base = m.loops.len().to_u32()
+    for v in other.loops { m.loops.push(v + base) }
+    for f in other.faces {
+        let mat = f.mat.to_u64()
+        m.faces.push(Face {
+            end: f.end + loop_base
+            tags: sets[f.tags.to_u64()]
+            surf: if f.surf == NO_SURFACE { NO_SURFACE } else { f.surf + surf_base }
+            lineage: m.next_lineage
+            mat: if mats.is_empty() { f.mat } else if mat < mats.len() { mats[mat] } else { mats[0] }
+            ..f
+        })
+        m.next_lineage += 1
+    }
+}
+
+/// Tag counts, sorted by tag.
+pub fn Mesh.tag_counts(m: Mesh) -> Vec<(str, u64)> {
+    let per_set = Vec.filled<u64>(m.tag_sets.len(), 0)
+    for f in m.faces { per_set[f.tags.to_u64()] += 1 }
+    let counts = Map.new<str, u64>()
+    for i in 0..per_set.len() {
+        if per_set[i] == 0 { continue }
+        for t in m.tag_sets[i] {
+            let at = counts.ensure(t.clone(), 0)
+            counts.with_value_mut(at) { mut n => n += per_set[i] }
+        }
+    }
+    let out = counts.into_entries()
+    out.sort_by { a, b => a.0.cmp(b.0) }
+    out
+}

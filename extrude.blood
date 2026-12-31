@@ -1,0 +1,194 @@
+namespace sculta
+
+/// The plane a 2D sketch is drawn in. It is extruded along the third axis.
+@derive(Copy, Eq)
+pub enum SketchPlane {
+    Xy
+    Xz
+    Yz
+}
+
+fn outline_area2(p: [P2]) -> f64 {
+    let sum: f64 = 0.0
+    for i in 0..p.len() {
+        let q = p[(i + 1) % p.len()]
+        sum += p[i].x * q.y - q.x * p[i].y
+    }
+    sum
+}
+
+/// Extrude one simple outline from `z0` to `z1`.
+pub fn make_extrusion(outline: [P2], z0: f64, z1: f64, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    if outline.len() < 3 { fail BadShape { why: "extrude_2d requires at least 3 2D points" } }
+    if !z0.is_finite() || !z1.is_finite() || (z1 - z0).abs() <= 1e-9 {
+        fail BadShape { why: "extrude_2d requires |z1 - z0| > 0 (got z0=${num(z0)}, z1=${num(z1)})" }
+    }
+    let area = outline_area2(outline)
+    if !area.is_finite() || area.abs() <= 1e-12 {
+        fail BadShape { why: "extrude_2d requires non-degenerate 2D polygon with positive area" }
+    }
+    let pts = outline.to_vec()
+    if area < 0.0 { pts.reverse() }
+    let m = Mesh.new()
+    for p in pts {
+        m.verts.push(v3(p.x, p.y, z0))
+        m.verts.push(v3(p.x, p.y, z1))
+    }
+    let side = m.tag_set(["side"])
+    let bottom = m.tag_set(["bottom"])
+    let top = m.tag_set(["top"])
+    let n = pts.len().to_u32()
+    for i in 0..n {
+        let a = 2 * i
+        let b = 2 * ((i + 1) % n)
+        m.add_face([a, b, b + 1, a + 1], side, op, NO_SURFACE)
+    }
+    for i in 0..n { m.loops.push(2 * (n - 1 - i)) }
+    m.end_face(bottom, op, NO_SURFACE)
+    for i in 0..n { m.loops.push(2 * i + 1) }
+    m.end_face(top, op, NO_SURFACE)
+    m.ensure_outward()
+    m.set_wall_surfaces(pts, 0, 0.5 * (z0.min(z1) + z0.max(z1)))
+    m.set_plane(pts.len())
+    m.set_plane(pts.len() + 1)
+    m
+}
+
+/// The circle through three points, as centre and radius.
+fn circumcircle(a: P2, b: P2, c: P2) -> Option<(P2, f64)> needs { Libm } {
+    let ax = b.x - a.x
+    let ay = b.y - a.y
+    let bx = c.x - a.x
+    let by = c.y - a.y
+    let d = 2.0 * (ax * by - ay * bx)
+    if d.abs() <= 1e-12 { return .None }
+    let a2 = ax * ax + ay * ay
+    let b2 = bx * bx + by * by
+    let ux = (by * a2 - ay * b2) / d
+    let uy = (ax * b2 - bx * a2) / d
+    let r = Libm.hypot(ux, uy)
+    if !r.is_finite() || r <= 1e-6 { return .None }
+    .Some((P2 { x: a.x + ux, y: a.y + uy }, r))
+}
+
+/// Edge `i` of an outline as a unit direction and a length.
+fn edge_dir(p: [P2], i: u64) -> (f64, f64, f64) needs { Libm } {
+    let q = p[(i + 1) % p.len()]
+    let dx = q.x - p[i].x
+    let dy = q.y - p[i].y
+    let l = Libm.hypot(dx, dy)
+    if l > 1e-12 { (dx / l, dy / l, l) } else { (0.0, 0.0, 0.0) }
+}
+
+/// How far the outline turns at corner `v`, in radians.
+fn turn_at(p: [P2], v: u64) -> f64 needs { Libm } {
+    let (x0, y0, l0) = edge_dir(p, (v + p.len() - 1) % p.len())
+    let (x1, y1, l1) = edge_dir(p, v)
+    if l0 <= 1e-12 || l1 <= 1e-12 { return 0.0 }
+    Libm.atan2(x0 * y1 - y0 * x1, x0 * x1 + y0 * y1)
+}
+
+/// Record the exact surface of the walls over an outline, one face per edge from `first`: a
+/// cylinder over a circle or an arc of three or more even chords, a plane elsewhere.
+pub fn Mesh.set_wall_surfaces(mut m: Mesh, p: [P2], first: u64, z_mid: f64) needs { Libm } {
+    let k = p.len()
+    if k >= 8 && circumcircle(p[0], p[k / 3], p[2 * k / 3]) is .Some(c) {
+        let tol = 1e-5 * c.1.max(1.0)
+        let whole = true
+        for q in p {
+            if (gap(q, c.0) - c.1).abs() > tol { whole = false }
+        }
+        if whole {
+            let surf = m.add_surface(Surface.cylinder(v3(c.0.x, c.0.y, z_mid), Z_AXIS, c.1))
+            let sense = outline_area2(p) > 0.0
+            for f in first..first + k {
+                m.faces[f].surf = surf
+                m.faces[f].same_sense = sense
+            }
+            return
+        }
+    }
+    let done = Vec.filled(k, false)
+    for seed in 0..k {
+        if done[seed] { continue }
+        let mid = (seed + 1) % k
+        let ang = turn_at(p, mid)
+        if ang.abs() < to_radians(0.5) || ang.abs() > to_radians(30.0) { continue }
+        let la = edge_dir(p, seed).2
+        let lb = edge_dir(p, mid).2
+        if la <= 1e-12 || lb <= 1e-12 || la.max(lb) / la.min(lb) > 1.25 { continue }
+        let .Some(c) = circumcircle(p[seed], p[mid], p[(mid + 1) % k]) else { continue }
+        let arc = Arc { center: c.0, radius: c.1, tol: 1e-5 * c.1.max(1.0), chord: 0.5 * (la + lb), turn: ang }
+        // Grow the run both ways while chords and turns stay even.
+        let run: Vec<u64> = [seed]
+        let e = mid
+        while run.len() < k && !done[e] && arc.fits(p, e, (e + 1) % k, e) {
+            run.push(e)
+            e = (e + 1) % k
+        }
+        e = (seed + k - 1) % k
+        while run.len() < k && !done[e] && !run.contains(e) && arc.fits(p, e, e, (e + 1) % k) {
+            run.push(e)
+            e = (e + k - 1) % k
+        }
+        if run.len() < 3 { continue }
+        let surf = m.add_surface(Surface.cylinder(v3(c.0.x, c.0.y, z_mid), Z_AXIS, c.1))
+        for i in run {
+            done[i] = true
+            m.faces[first + i].surf = surf
+            m.faces[first + i].same_sense = ang > 0.0
+        }
+    }
+    for i in 0..k {
+        if !done[i] { m.set_plane(first + i) }
+    }
+}
+
+@derive(Copy)
+struct Arc {
+    center: P2
+    radius: f64
+    tol: f64
+    chord: f64
+    turn: f64
+}
+
+/// Whether edge `e` continues the arc: its far end is on the circle, and its chord and the turn at
+/// `corner` are close to the first ones.
+fn Arc.fits(a: Arc, p: [P2], e: u64, far: u64, corner: u64) -> bool needs { Libm } {
+    if (gap(p[far], a.center) - a.radius).abs() > a.tol { return false }
+    let l = edge_dir(p, e).2
+    if l < 0.75 * a.chord || l > 1.25 * a.chord { return false }
+    let t = turn_at(p, corner)
+    t * a.turn > 0.0 && t.abs() >= 0.75 * a.turn.abs() && t.abs() <= 1.25 * a.turn.abs()
+}
+
+/// Stand an extrusion made in XY up in another plane, and name its caps after the sides they face.
+pub fn Mesh.stand_up(mut m: Mesh, plane: SketchPlane) {
+    match plane {
+        .Xy => return
+        .Xz => {
+            for v in mut m.verts { v = v3(v.x, v.z, v.y) }
+            m.reverse_corners()
+        }
+        .Yz => {
+            for v in mut m.verts { v = v3(v.z, v.x, v.y) }
+        }
+    }
+    m.ensure_outward()
+    m.surfaces.clear()
+    for f in 0..m.faces.len() {
+        let n = m.normal(f)
+        if m.has_tag(f, "top") || m.has_tag(f, "bottom") {
+            let name = if plane == SketchPlane.Xz {
+                if n.y < 0.0 { "front" } else { "back" }
+            } else {
+                if n.x < 0.0 { "left" } else { "right" }
+            }
+            let set = m.tag_set([name])
+            m.faces[f].tags = set
+        }
+        m.faces[f].surf = NO_SURFACE
+        m.set_plane(f)
+    }
+}

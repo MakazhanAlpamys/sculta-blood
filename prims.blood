@@ -1,0 +1,274 @@
+namespace sculta
+
+/// A shape that cannot be built, in words for the user.
+pub struct BadShape { pub why: str }
+
+/// The most sides a round shape may get from a chord tolerance.
+pub const MAX_CHORD_SEGS: u64 = 1024
+
+pub fn make_box(sx: f64, sy: f64, sz: f64, op: u32) -> Mesh {
+    let m = Mesh.new()
+    let x = sx * 0.5
+    let y = sy * 0.5
+    let z = sz * 0.5
+    let low: [V3; 4] = [v3(-x, -y, -z), v3(x, -y, -z), v3(x, y, -z), v3(-x, y, -z)]
+    for p in low { m.verts.push(p) }
+    for p in low { m.verts.push(v3(p.x, p.y, z)) }
+    m.box_side("top", Z_AXIS, z, [4, 5, 6, 7], op)
+    m.box_side("bottom", Z_AXIS.neg(), z, [0, 3, 2, 1], op)
+    m.box_side("front", Y_AXIS.neg(), y, [0, 1, 5, 4], op)
+    m.box_side("back", Y_AXIS, y, [2, 3, 7, 6], op)
+    m.box_side("left", X_AXIS.neg(), x, [3, 0, 4, 7], op)
+    m.box_side("right", X_AXIS, x, [1, 2, 6, 5], op)
+    m
+}
+
+fn Mesh.box_side(mut m: Mesh, tag: str, normal: V3, at: f64, corners: [u32], op: u32) {
+    let set = m.tag_set([tag.clone()])
+    let surf = m.add_surface(Surface.plane(normal.mul(at), normal))
+    m.add_face(corners, set, op, surf)
+}
+
+/// `(sin, cos)` of the corners of a regular polygon, starting on +X.
+fn circle(segs: u64) -> Vec<(f64, f64)> needs { Libm } {
+    let out = Vec.with_capacity<(f64, f64)>(segs)
+    for i in 0..segs {
+        let a = 2.0 * PI * i.to_f64() / segs.to_f64()
+        out.push((Libm.sin(a), Libm.cos(a)))
+    }
+    out
+}
+
+/// Give a flat face its own plane.
+fn Mesh.set_plane(mut m: Mesh, f: u64) {
+    let n = m.normal(f)
+    if n.len_sq() <= 0.5 { return }
+    let surf = m.add_surface(Surface.plane(m.at(m.corners(f)[0]), n))
+    m.faces[f].surf = surf
+    m.faces[f].same_sense = true
+}
+
+/// A cone, frustum or cylinder around Z, centred on the origin. One radius may be zero.
+pub fn make_cone(r_low: f64, r_high: f64, height: f64, segs: u64, op: u32) -> Mesh needs { Libm } {
+    let z = height * 0.5
+    let m = Mesh.new()
+    let ring = circle(segs)
+    let n = segs.to_u32()
+    let round = segs >= MIN_CURVED_SEGS
+    let side = m.tag_set(["side"])
+    let bottom = m.tag_set(["bottom"])
+    let top = m.tag_set(["top"])
+    let low_plane = Surface.plane(v3(0.0, 0.0, -z), Z_AXIS.neg())
+    let high_plane = Surface.plane(v3(0.0, 0.0, z), Z_AXIS)
+    if r_high <= 1e-9 || r_low <= 1e-9 {
+        // Vertex 0 is the apex; the ring follows.
+        let up = r_high <= 1e-9
+        let r = if up { r_low } else { r_high }
+        let apex = v3(0.0, 0.0, if up { z } else { -z })
+        m.verts.push(apex)
+        for (s, c) in ring { m.verts.push(v3(r * c, r * s, -apex.z)) }
+        let wall = NO_SURFACE
+        if round { wall = m.add_surface(Surface.cone(apex, if up { Z_AXIS.neg() } else { Z_AXIS }, 0.0, Libm.atan(r / height))) }
+        for i in 0..n {
+            let j = if i + 1 < n { i + 1 } else { 0 }
+            m.add_face(if up { [1 + i, 1 + j, 0] } else { [0, 1 + j, 1 + i] }, side, op, wall)
+            if !round { m.set_plane(m.faces.len() - 1) }
+        }
+        let cap = m.add_surface(if up { low_plane } else { high_plane })
+        for i in 0..n { m.loops.push(if up { n - i } else { 1 + i }) }
+        m.end_face(if up { bottom } else { top }, op, cap)
+        return m
+    }
+    for (s, c) in ring {
+        m.verts.push(v3(r_low * c, r_low * s, -z))
+        m.verts.push(v3(r_high * c, r_high * s, z))
+    }
+    let wall = NO_SURFACE
+    if round {
+        wall = m.add_surface(if (r_high - r_low).abs() <= 1e-12 {
+            Surface.cylinder(ZERO, Z_AXIS, r_low)
+        } else if r_high > r_low {
+            Surface.cone(v3(0.0, 0.0, -z), Z_AXIS, r_low, Libm.atan((r_high - r_low) / height))
+        } else {
+            Surface.cone(v3(0.0, 0.0, z), Z_AXIS.neg(), r_high, Libm.atan((r_low - r_high) / height))
+        })
+    }
+    for i in 0..n {
+        let a = 2 * i
+        let b = if i + 1 < n { a + 2 } else { 0 }
+        m.add_face([a, b, b + 1, a + 1], side, op, wall)
+        if !round { m.set_plane(m.faces.len() - 1) }
+    }
+    let low = m.add_surface(low_plane)
+    for i in 0..n { m.loops.push(2 * (n - 1 - i)) }
+    m.end_face(bottom, op, low)
+    let high = m.add_surface(high_plane)
+    for i in 0..n { m.loops.push(2 * i + 1) }
+    m.end_face(top, op, high)
+    m
+}
+
+/// A sphere of `around` sectors and `rings` latitude bands. Vertex 0 is the south pole, 1 the north.
+pub fn make_sphere(radius: f64, around: u64, rings: u64, op: u32) -> Mesh needs { Libm } {
+    let m = Mesh.new()
+    m.verts.push(v3(0.0, 0.0, -radius))
+    m.verts.push(v3(0.0, 0.0, radius))
+    let ring = circle(around)
+    for k in 1..rings {
+        let phi = -PI * 0.5 + PI * k.to_f64() / rings.to_f64()
+        let r = radius * Libm.cos(phi)
+        let z = radius * Libm.sin(phi)
+        for (s, c) in ring { m.verts.push(v3(r * c, r * s, z)) }
+    }
+    let set = m.tag_set(["surface"])
+    let surf = NO_SURFACE
+    if around >= MIN_CURVED_SEGS && rings >= 8 { surf = m.add_surface(Surface.sphere(ZERO, radius)) }
+    let n = around.to_u32()
+    let last = 2 + (rings - 2).to_u32() * n
+    for i in 0..n {
+        let j = if i + 1 < n { i + 1 } else { 0 }
+        m.add_face([0, 2 + j, 2 + i], set, op, surf)
+    }
+    for k in 0..rings - 2 {
+        let a = 2 + k.to_u32() * n
+        for i in 0..n {
+            let j = if i + 1 < n { i + 1 } else { 0 }
+            m.add_face([a + i, a + j, a + n + j, a + n + i], set, op, surf)
+        }
+    }
+    for i in 0..n {
+        let j = if i + 1 < n { i + 1 } else { 0 }
+        m.add_face([1, last + i, last + j], set, op, surf)
+    }
+    m
+}
+
+/// An icosahedron whose triangles are split in four `level` times, with every vertex on the sphere.
+pub fn make_icosphere(radius: f64, level: u64, op: u32) -> Mesh {
+    let golden = 0.5 * (1.0 + (5.0f64).sqrt())
+    let c = Vec.with_capacity<V3>(12)
+    let signs: [(f64, f64); 4] = [(1.0, golden), (-1.0, golden), (1.0, -golden), (-1.0, -golden)]
+    for (s, t) in signs {
+        c.push(v3(0.0, s, t))
+        c.push(v3(s, t, 0.0))
+        c.push(v3(t, 0.0, s))
+    }
+    let tris = Vec.with_capacity<Tri>(20)
+    for i in 0..12 {
+        for j in i + 1..12 {
+            for k in j + 1..12 {
+                if !(near_edge(c[i], c[j]) && near_edge(c[j], c[k]) && near_edge(c[k], c[i])) { continue }
+                let a = i.to_u32()
+                let b = j.to_u32()
+                let d = k.to_u32()
+                let out = c[i].dot(c[j].cross(c[k])) > 0.0
+                tris.push(if out { Tri { a, b, c: d } } else { Tri { a, b: d, c: b } })
+            }
+        }
+    }
+    let m = Mesh.new()
+    for p in c { m.verts.push(p.normalized().mul(radius)) }
+    for _ in 0..level {
+        let mids = Map.new<(u32, u32), u32>()
+        let finer = Vec.with_capacity<Tri>(tris.len() * 4)
+        for t in tris {
+            let ab = m.midpoint(mut mids, t.a, t.b, radius)
+            let bc = m.midpoint(mut mids, t.b, t.c, radius)
+            let ca = m.midpoint(mut mids, t.c, t.a, radius)
+            finer.push(Tri { a: t.a, b: ab, c: ca })
+            finer.push(Tri { a: ab, b: t.b, c: bc })
+            finer.push(Tri { a: ca, b: bc, c: t.c })
+            finer.push(Tri { a: ab, b: bc, c: ca })
+        }
+        tris = move finer
+    }
+    let set = m.tag_set(["surface"])
+    let surf = NO_SURFACE
+    if level >= 2 { surf = m.add_surface(Surface.sphere(ZERO, radius)) }
+    for t in tris { m.add_face([t.a, t.b, t.c], set, op, surf) }
+    m.ensure_outward()
+    m
+}
+
+/// Corners of the icosahedron with edge length 2 are neighbours at distance 2.
+fn near_edge(a: V3, b: V3) -> bool { (a.sub(b).len_sq() - 4.0).abs() < 1e-6 }
+
+fn Mesh.midpoint(mut m: Mesh, mut mids: Map<(u32, u32), u32>, a: u32, b: u32, radius: f64) -> u32 {
+    let key = if a < b { (a, b) } else { (b, a) }
+    if mids.lookup(key) is .Some(v) { return v }
+    let v = m.add_vert(m.at(a).add(m.at(b)).mul(0.5).normalized().mul(radius))
+    mids.insert(key, v)
+    v
+}
+
+/// A ring around Z with `around` segments and `rings` segments around the tube.
+pub fn make_torus(major: f64, minor: f64, around: u64, rings: u64, op: u32) -> Mesh needs { Libm } {
+    let m = Mesh.new()
+    let tube = circle(rings)
+    for (su, cu) in circle(around) {
+        for (sv, cv) in tube {
+            let r = major + minor * cv
+            m.verts.push(v3(r * cu, r * su, minor * sv))
+        }
+    }
+    let set = m.tag_set(["surface"])
+    let surf = NO_SURFACE
+    if around >= MIN_CURVED_SEGS && rings >= 12 && major > minor + 1e-9 {
+        surf = m.add_surface(Surface.torus(ZERO, Z_AXIS, major, minor))
+    }
+    let n = around.to_u32()
+    let k = rings.to_u32()
+    for i in 0..n {
+        let a = i * k
+        let b = (i + 1) % n * k
+        for j in 0..k {
+            let next = (j + 1) % k
+            m.add_face([a + j, b + j, b + next, a + next], set, op, surf)
+        }
+    }
+    m.ensure_outward()
+    for f in mut m.faces { f.same_sense = true }
+    m
+}
+
+/// A hollow cylinder around Z, centred on the origin.
+pub fn make_pipe(r_out: f64, r_in: f64, height: f64, segs: u64, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    if r_out <= 1e-6 || r_in <= 1e-6 || r_in >= r_out - 1e-6 {
+        fail BadShape { why: "pipe requires 0 < r_in (${num(r_in)}) < r_out (${num(r_out)})" }
+    }
+    if height <= 1e-6 { fail BadShape { why: "pipe height must be positive" } }
+    let z = height * 0.5
+    let m = Mesh.new()
+    // Each spoke has four vertices: outer low, outer high, inner low, inner high.
+    for (s, c) in circle(segs) {
+        m.verts.push(v3(r_out * c, r_out * s, -z))
+        m.verts.push(v3(r_out * c, r_out * s, z))
+        m.verts.push(v3(r_in * c, r_in * s, -z))
+        m.verts.push(v3(r_in * c, r_in * s, z))
+    }
+    let side = m.tag_set(["side"])
+    let bore = m.tag_set(["bore"])
+    let top = m.tag_set(["top"])
+    let bottom = m.tag_set(["bottom"])
+    let high = m.add_surface(Surface.plane(v3(0.0, 0.0, z), Z_AXIS))
+    let low = m.add_surface(Surface.plane(v3(0.0, 0.0, -z), Z_AXIS.neg()))
+    let outer = NO_SURFACE
+    let inner = NO_SURFACE
+    if segs >= MIN_CURVED_SEGS {
+        outer = m.add_surface(Surface.cylinder(ZERO, Z_AXIS, r_out))
+        inner = m.add_surface(Surface.cylinder(ZERO, Z_AXIS, r_in))
+    }
+    let n = segs.to_u32()
+    for i in 0..n {
+        let a = i * 4
+        let b = (i + 1) % n * 4
+        m.add_face([a, b, b + 1, a + 1], side, op, outer)
+        if outer == NO_SURFACE { m.set_plane(m.faces.len() - 1) }
+        m.add_face([b + 2, a + 2, a + 3, b + 3], bore, op, inner)
+        if inner == NO_SURFACE { m.set_plane(m.faces.len() - 1) } else { m.faces[m.faces.len() - 1].same_sense = false }
+        m.add_face([a + 1, b + 1, b + 3, a + 3], top, op, high)
+        m.add_face([b, a, a + 2, b + 2], bottom, op, low)
+    }
+    m.ensure_outward()
+    m
+}

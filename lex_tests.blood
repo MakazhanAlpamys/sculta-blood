@@ -1,0 +1,28 @@
+namespace sculta
+
+fn shown(src: str) -> str {
+    let names = Names.new()
+    let toks = Vec.new<Token>()
+    tokenize(src, mut names, mut toks) catch { Fault { msg, .. } => return "ERR $msg" }
+    let out = ""
+    for t in toks { out.push("${t.tok.describe(names)} ") }
+    out
+}
+
+test "tokens" {
+    assert shown("a = 1.5e3 // 2") == "identifier 'a' '=' number '1500' '//' number '2' end of input "
+    assert shown("a\n  | b") == "identifier 'a' '|' identifier 'b' end of input "
+    assert shown("a # c\n\nb;c") == "identifier 'a' end of line identifier 'b' end of line identifier 'c' end of input "
+    assert shown("(a\nb)") == "'(' identifier 'a' identifier 'b' ')' end of input "
+    assert shown("x = 'a # b'") == "identifier 'x' '=' string \"a # b\" end of input "
+}
+
+test "lexical errors" {
+    assert shown("a = 1\n// note") == "ERR line 2: '//' is floor division, not a comment; start comments with '#'"
+    assert shown("a = \"x") == "ERR line 1: unterminated string literal"
+    assert shown("a = 1.2.3") == "ERR line 1: invalid number '1.2.3'"
+    assert shown("a = 1e999") == "ERR line 1: non-finite number '1e999' (out of range)"
+    assert shown("a = é") == "ERR line 1: unexpected character 'é'"
+    assert shown("if a:\n") == "ERR ${no_if_statement(1)}"
+    assert shown("for i in xs:\n") == "ERR ${no_for_statement(1)}"
+}

@@ -1,0 +1,332 @@
+namespace sculta
+
+pub struct Revolved {
+    pub mesh: Mesh
+    pub warning: Option<str>
+}
+
+/// Faces between two neighbouring points of the profile.
+@derive(Copy)
+struct Band {
+    from: u64
+    to: u64
+    first: u64
+    end: u64
+}
+
+fn gap(a: P2, b: P2) -> f64 needs { Libm } { Libm.hypot(a.x - b.x, a.y - b.y) }
+
+/// Turn a profile of `(radius, z)` points around Z. An open profile is closed along the axis; one
+/// that ends on its first point becomes a ring.
+pub fn make_revolve(profile: [P2], segs: u64, op: u32) -> Revolved needs { Libm } fails { BadShape } {
+    if profile.len() < 2 { fail BadShape { why: "revolve profile requires at least 2 (r, z) points" } }
+    for i in 0..profile.len() {
+        let p = profile[i]
+        if !p.x.is_finite() || !p.y.is_finite() {
+            fail BadShape { why: "revolve: profile point $i is not finite (r=${num(p.x)}, z=${num(p.y)})" }
+        }
+    }
+    for i in 0..profile.len() {
+        if profile[i].x < 0.0 {
+            fail BadShape { why: "revolve: profile point $i has a negative radius (${num(profile[i].x)}); keep the outline at r >= 0" }
+        }
+    }
+    let pts = Vec.with_capacity<P2>(profile.len() + 2)
+    for p in profile {
+        let q = P2 { x: p.x.max(0.0), y: p.y }
+        if !pts.is_empty() && gap(pts[pts.len() - 1], q) < 1e-9 { continue }
+        pts.push(q)
+    }
+    if pts.len() < 2 { fail BadShape { why: "revolve profile collapsed to fewer than 2 distinct points" } }
+    let ring = gap(pts[0], pts[pts.len() - 1]) < 1e-7
+    let warning: Option<str> = .None
+    if ring {
+        pts.truncate(pts.len() - 1)
+    } else {
+        warning = filled_centre_warning(pts)
+        if pts[0].x > 1e-7 { pts.insert(0, P2 { x: 0.0, y: pts[0].y }) ?? () }
+        let last = pts[pts.len() - 1]
+        if last.x > 1e-7 { pts.push(P2 { x: 0.0, y: last.y }) }
+    }
+
+    let m = Mesh.new()
+    let spokes = circle(segs)
+    // The first vertex of each profile point: one on the axis, a circle elsewhere.
+    let base = Vec.with_capacity<u32>(pts.len())
+    for p in pts {
+        base.push(m.verts.len().to_u32())
+        if p.x <= 1e-7 {
+            m.verts.push(v3(0.0, 0.0, p.y))
+        } else {
+            for (s, c) in spokes { m.verts.push(v3(p.x * c, p.x * s, p.y)) }
+        }
+    }
+    let cap = m.tag_set(["cap"])
+    let wall = m.tag_set(["profile"])
+    let bands = Vec.with_capacity<Band>(pts.len())
+    let n = segs.to_u32()
+    let steps = if ring { pts.len() } else { pts.len() - 1 }
+    for i in 0..steps {
+        let to = (i + 1) % pts.len()
+        let a = base[i]
+        let b = base[to]
+        let first = m.faces.len()
+        let a_pole = pts[i].x <= 1e-7
+        let b_pole = pts[to].x <= 1e-7
+        if a_pole && b_pole { continue }
+        for j in 0..n {
+            let k = (j + 1) % n
+            if a_pole {
+                m.add_face([a, b + k, b + j], cap, op, NO_SURFACE)
+            } else if b_pole {
+                m.add_face([a + j, a + k, b], cap, op, NO_SURFACE)
+            } else {
+                m.add_face([a + j, a + k, b + k, b + j], wall, op, NO_SURFACE)
+            }
+        }
+        bands.push(Band { from: i, to, first, end: m.faces.len() })
+    }
+    m.ensure_outward()
+    if segs >= MIN_CURVED_SEGS { m.set_band_surfaces(pts, bands) }
+    Revolved { mesh: m, warning }
+}
+
+/// Advice for an open outline that looks like the cross-section of a hollow ring.
+fn filled_centre_warning(pts: [P2]) -> Option<str> {
+    if pts.len() < 3 { return .None }
+    let a = pts[0]
+    let b = pts[pts.len() - 1]
+    if a.x <= 1e-7 || b.x <= 1e-7 || a.y == b.y { return .None }
+    // Closing the outline with a straight edge must not cut or touch it.
+    let side: Option<bool> = .None
+    for p in pts[1..pts.len() - 1] {
+        let t = (p.y - a.y) / (b.y - a.y)
+        if p.x <= 1e-7 || !(t >= 0.0 && t <= 1.0) { return .None }
+        let dr = p.x - a.x
+        let closing = (b.x - a.x) * t
+        let delta = dr - closing
+        if delta.abs() <= 1e-12 * dr.abs().max(closing.abs()) { return .None }
+        let right = delta > 0.0
+        if side is .Some(s) && s != right { return .None }
+        side = .Some(right)
+    }
+    .Some("The open revolve profile never reaches r=0, so both ends were joined to the axis. For a hollow ring, end the profile on its first point (${num(a.x)}, ${num(a.y)}).")
+}
+
+/// The centre and radius of a circle through a run of profile points, polished by least squares, as
+/// a sphere or torus; `None` when the run is not an evenly divided arc.
+fn arc_surface(poly: [P2]) -> Option<Surface> needs { Libm } {
+    let m = poly.len() - 1
+    let lo = poly[0]
+    let hi = poly[0]
+    for p in poly {
+        lo = P2 { x: lo.x.min(p.x), y: lo.y.min(p.y) }
+        hi = P2 { x: hi.x.max(p.x), y: hi.y.max(p.y) }
+    }
+    let span = Libm.hypot(hi.x - lo.x, hi.y - lo.y)
+    if !span.is_finite() || span <= 1e-7 { return .None }
+    let closed = gap(poly[m], poly[0]) <= 1e-5 * span
+    let p0 = poly[0]
+    let p1 = poly[if closed { m / 3 } else { m / 2 }]
+    let p2 = poly[if closed { 2 * m / 3 } else { m }]
+    let ar = p1.x - p0.x
+    let az = p1.y - p0.y
+    let br = p2.x - p0.x
+    let bz = p2.y - p0.y
+    let det = 2.0 * (ar * bz - az * br)
+    if !det.is_finite() || det.abs() <= 1e-12 * span * span { return .None }
+    let a2 = ar * ar + az * az
+    let b2 = br * br + bz * bz
+    let c = P2 { x: p0.x + (bz * a2 - az * b2) / det, y: p0.y + (ar * b2 - br * a2) / det }
+    let own = if closed { poly[..m] } else { poly[..] }
+    let count = own.len().to_f64()
+    for _ in 0..2 {
+        let sum: f64 = 0.0
+        for p in own { sum += gap(p, c) }
+        let mean = sum / count
+        if !mean.is_finite() || mean <= 1e-7 { return .None }
+        let j00: f64 = 0.0
+        let j01: f64 = 0.0
+        let j11: f64 = 0.0
+        let g0: f64 = 0.0
+        let g1: f64 = 0.0
+        for p in own {
+            let d = gap(c, p)
+            if d <= 1e-12 { return .None }
+            let jr = (c.x - p.x) / d
+            let jz = (c.y - p.y) / d
+            j00 += jr * jr
+            j01 += jr * jz
+            j11 += jz * jz
+            g0 += jr * (d - mean)
+            g1 += jz * (d - mean)
+        }
+        let dj = j00 * j11 - j01 * j01
+        if dj > 1e-9 { c = P2 { x: c.x - (j11 * g0 - j01 * g1) / dj, y: c.y - (j00 * g1 - j01 * g0) / dj } }
+    }
+    let radius: f64 = 0.0
+    for p in own { radius += gap(p, c) }
+    radius = radius / count
+    if !radius.is_finite() || radius <= 1e-7 || radius > 1e4 * span { return .None }
+    // A centre close to the axis means a sphere.
+    let ball = c.x.abs() <= 1.5e-3 * radius
+    if ball {
+        c.x = 0.0
+        for _ in 0..2 {
+            let sum: f64 = 0.0
+            for p in own { sum += Libm.hypot(p.x, p.y - c.y) }
+            let mean = sum / count
+            let jzz: f64 = 0.0
+            let gz: f64 = 0.0
+            for p in own {
+                let d = Libm.hypot(p.x, c.y - p.y)
+                if d <= 1e-12 { return .None }
+                let jz = (c.y - p.y) / d
+                jzz += jz * jz
+                gz += jz * (d - mean)
+            }
+            if jzz > 1e-9 { c.y -= gz / jzz }
+        }
+        radius = 0.0
+        for p in own { radius += Libm.hypot(p.x, p.y - c.y) }
+        radius = radius / count
+    }
+    for p in poly {
+        if (gap(p, c) - radius).abs() > 1.5e-3 * radius { return .None }
+    }
+    // The steps must turn one way, evenly enough.
+    let sign: f64 = 0.0
+    let total: f64 = 0.0
+    let before: f64 = 0.0
+    for i in 0..m {
+        let a0 = Libm.atan2(poly[i].y - c.y, poly[i].x - c.x)
+        let a1 = Libm.atan2(poly[i + 1].y - c.y, poly[i + 1].x - c.x)
+        let da = (a1 - a0 + PI).rem_euclid(std.f64.TAU) - PI
+        if da.abs() < 1e-3 || da.abs() > 1.40 { return .None }
+        if i == 0 {
+            sign = da.signum()
+        } else {
+            if da * sign <= 0.0 { return .None }
+            let ratio = da.abs() / before
+            if ratio < 0.15 || ratio > 6.5 { return .None }
+        }
+        before = da.abs()
+        total += before
+    }
+    if total < 0.20 || total > std.f64.TAU + 1e-3 { return .None }
+    let s = if ball {
+        Surface.sphere(v3(0.0, 0.0, c.y), radius)
+    } else if c.x > radius * (1.0 + 1e-4) {
+        Surface.torus(v3(0.0, 0.0, c.y), Z_AXIS, c.x, radius)
+    } else {
+        return .None
+    }
+    if s.is_valid() { .Some(s) } else { .None }
+}
+
+/// The longest arc of at least three bands from `start`, as its surface and end.
+fn longest_arc(pts: [P2], bands: [Band], start: u64, end: u64) -> Option<(u64, Surface)> needs { Libm } {
+    let to = end
+    while to >= start + 3 {
+        let poly: Vec<P2> = [pts[bands[start].from]]
+        for b in bands[start..to] { poly.push(pts[b.to]) }
+        if arc_surface(poly) is .Some(s) { return .Some((to, s)) }
+        to -= 1
+    }
+    .None
+}
+
+/// The plane, cylinder or cone of one straight band.
+fn Mesh.band_surface(m: Mesh, pts: [P2], b: Band) -> Option<Surface> needs { Libm } {
+    let p = pts[b.from]
+    let q = pts[b.to]
+    let dz = q.y - p.y
+    let dr = q.x - p.x
+    let s = if dz.abs() <= 1e-9 {
+        Surface.plane(v3(0.0, 0.0, p.y), if m.normal(b.first).z >= 0.0 { Z_AXIS } else { Z_AXIS.neg() })
+    } else if dr.abs() <= 1e-9 && p.x > 1e-7 {
+        Surface.cylinder(ZERO, Z_AXIS, p.x)
+    } else if dr.abs() > 1e-9 {
+        let half = Libm.atan(dr.abs() / dz.abs())
+        let up = if dz > 0.0 { Z_AXIS } else { Z_AXIS.neg() }
+        if q.x > p.x {
+            Surface.cone(v3(0.0, 0.0, p.y), up, p.x, half)
+        } else {
+            Surface.cone(v3(0.0, 0.0, q.y), up.neg(), q.x, half)
+        }
+    } else {
+        return .None
+    }
+    if s.is_valid() { .Some(s) } else { .None }
+}
+
+fn same_band_surface(a: Surface, b: Surface) -> bool needs { Libm } {
+    if a.kind != b.kind { return false }
+    match a.kind {
+        .Plane => a.axis.dot(b.axis) >= 1.0 - 1e-8 && b.origin.sub(a.origin).dot(a.axis).abs() <= 1e-6
+        .Cylinder => (a.radius - b.radius).abs() <= 1e-6
+        .Cone => {
+            if a.axis.dot(b.axis) < 1.0 - 1e-8 || (a.extra - b.extra).abs() > 1e-5 { return false }
+            let ta = Libm.tan(a.extra)
+            let tb = Libm.tan(b.extra)
+            if ta.abs() <= 1e-9 || tb.abs() <= 1e-9 { return false }
+            let apex_a = a.origin.sub(a.axis.mul(a.radius / ta))
+            let apex_b = b.origin.sub(b.axis.mul(b.radius / tb))
+            apex_a.sub(apex_b).length() <= 1e-5
+        }
+        _ => false
+    }
+}
+
+/// Whether the outward side of face `f` agrees with the normal of `s`.
+fn Mesh.agrees(m: Mesh, f: u64, s: Surface) -> bool needs { Libm } {
+    m.normal(f).dot(s.normal_at(m.centroid(f))) >= 0.0
+}
+
+fn Mesh.set_run(mut m: Mesh, bands: [Band], s: Surface) needs { Libm } {
+    let sense = m.agrees(bands[0].first, s)
+    let surf = m.add_surface(s)
+    for b in bands {
+        for f in b.first..b.end {
+            m.faces[f].surf = surf
+            m.faces[f].same_sense = sense
+        }
+    }
+}
+
+/// Record which exact surface each band of a revolved shape lies on: arcs first, then straight runs.
+fn Mesh.set_band_surfaces(mut m: Mesh, pts: [P2], bands: [Band]) needs { Libm } {
+    let start: u64 = 0
+    while start < bands.len() {
+        let end = start + 1
+        while end < bands.len() && bands[end - 1].to == bands[end].from { end += 1 }
+        // A straight run in progress: its surface, sense and first band.
+        let run: Option<(Surface, bool, u64)> = .None
+        let b = start
+        while b < end {
+            let arc = longest_arc(pts, bands, b, end)
+            if arc is .Some(now) && b + 1 < end {
+                if longest_arc(pts, bands, b + 1, end) is .Some(next) && next.0 - (b + 1) > now.0 - b { arc = .None }
+            }
+            if arc is .Some(found) {
+                if run is .Some(r) { m.set_run(bands[r.2..b], r.0) }
+                run = .None
+                m.set_run(bands[b..found.0], found.1)
+                b = found.0
+                continue
+            }
+            let s = m.band_surface(pts, bands[b])
+            let next: Option<(Surface, bool, u64)> = .None
+            if s is .Some(flat) {
+                let sense = m.agrees(bands[b].first, flat)
+                next = .Some((flat, sense, b))
+                if run is .Some(r) && r.1 == sense && same_band_surface(r.0, flat) { next = run }
+            }
+            if run is .Some(r) && !(next is .Some(k) && k.2 == r.2) { m.set_run(bands[r.2..b], r.0) }
+            run = next
+            b += 1
+        }
+        if run is .Some(r) { m.set_run(bands[r.2..end], r.0) }
+        start = end
+    }
+}

@@ -1,0 +1,138 @@
+namespace sculta
+
+/// Round primitives with fewer sides than this count as flat-sided prisms.
+pub const MIN_CURVED_SEGS: u64 = 16
+const HALF_PI: f64 = std.f64.HALF_PI
+
+@derive(Copy, Eq)
+pub enum SurfaceKind {
+    Plane
+    Cylinder
+    /// The radius grows along `axis` from `radius` at `origin`; `extra` is the half angle.
+    Cone
+    Sphere
+    /// `radius` is the major radius and `extra` the minor one.
+    Torus
+}
+
+/// The exact surface a face was cut from. Its canonical normal points away from the axis, or along
+/// `axis` for a plane.
+@derive(Copy, Eq)
+pub struct Surface {
+    pub kind: SurfaceKind
+    pub origin: V3
+    pub axis: V3
+    pub ref_dir: V3
+    pub radius: f64 = 0.0
+    pub extra: f64 = 0.0
+}
+
+/// A unit vector at a right angle to `axis`, near `preferred` when that is usable.
+pub fn ortho_dir(axis: V3, preferred: V3) -> V3 {
+    let flat = preferred.sub(axis.mul(preferred.dot(axis)))
+    if flat.len_sq() > 1e-18 { return flat.normalized() }
+    let fallback = if axis.x.abs() < 0.9 { X_AXIS } else { Y_AXIS }
+    fallback.cross(axis).normalized()
+}
+
+pub fn Surface.plane(origin: V3, normal: V3) -> Surface {
+    let n = normal.normalized()
+    Surface { kind: .Plane, origin, axis: n, ref_dir: ortho_dir(n, ZERO) }
+}
+
+pub fn Surface.cylinder(origin: V3, axis: V3, radius: f64) -> Surface {
+    let a = axis.normalized()
+    Surface { kind: .Cylinder, origin, axis: a, ref_dir: ortho_dir(a, X_AXIS), radius }
+}
+
+pub fn Surface.cone(origin: V3, axis: V3, radius: f64, half_angle: f64) -> Surface {
+    let a = axis.normalized()
+    let extra = half_angle.max(1e-7).min(HALF_PI - 1e-7)
+    Surface { kind: .Cone, origin, axis: a, ref_dir: ortho_dir(a, X_AXIS), radius: radius.max(0.0), extra }
+}
+
+pub fn Surface.sphere(origin: V3, radius: f64) -> Surface {
+    Surface { kind: .Sphere, origin, axis: Z_AXIS, ref_dir: X_AXIS, radius }
+}
+
+pub fn Surface.torus(origin: V3, axis: V3, major: f64, minor: f64) -> Surface {
+    let a = axis.normalized()
+    Surface { kind: .Torus, origin, axis: a, ref_dir: ortho_dir(a, X_AXIS), radius: major, extra: minor }
+}
+
+pub fn Surface.is_valid(s: Surface) -> bool {
+    if !(s.origin.is_finite() && s.axis.is_finite() && s.ref_dir.is_finite()) { return false }
+    if !(s.radius.is_finite() && s.extra.is_finite()) { return false }
+    match s.kind {
+        .Plane => s.axis.len_sq() > 0.5 && s.ref_dir.len_sq() > 0.5
+        .Cylinder => s.axis.len_sq() > 0.5 && s.radius > 1e-9
+        .Cone => s.axis.len_sq() > 0.5 && s.radius >= 0.0 && s.extra > 1e-7 && s.extra < HALF_PI - 1e-7
+        .Sphere => s.radius > 1e-9
+        .Torus => s.extra > 1e-9 && s.radius > s.extra + 1e-9
+    }
+}
+
+/// The canonical outward unit normal at `p`.
+pub fn Surface.normal_at(s: Surface, p: V3) -> V3 needs { Libm } {
+    let d = p.sub(s.origin)
+    let h = d.dot(s.axis)
+    let radial = d.sub(s.axis.mul(h))
+    let out = if radial.len_sq() > 1e-24 { radial.normalized() } else { s.ref_dir }
+    match s.kind {
+        .Plane => s.axis
+        .Cylinder => out
+        .Cone => out.mul(Libm.cos(s.extra)).sub(s.axis.mul(Libm.sin(s.extra))).normalized()
+        .Sphere => if d.len_sq() > 1e-24 { d.normalized() } else { s.axis }
+        .Torus => {
+            let from_tube = p.sub(s.origin.add(out.mul(s.radius)))
+            if from_tube.len_sq() > 1e-24 { from_tube.normalized() } else { out }
+        }
+    }
+}
+
+pub fn Surface.rotated(s: Surface, m: Mat3) -> Surface {
+    let axis = m.apply(s.axis).normalized()
+    Surface { origin: m.apply(s.origin), axis, ref_dir: ortho_dir(axis, m.apply(s.ref_dir)), ..s }
+}
+
+/// `None` when the scale turns a round surface into an elliptical one. The outward normal stays
+/// outward under reflection.
+pub fn Surface.scaled(s: Surface, k: V3) -> Option<Surface> needs { Libm } {
+    let ax = k.x.abs()
+    let ay = k.y.abs()
+    let az = k.z.abs()
+    let top = ax.max(ay).max(az)
+    if !top.is_finite() || ax < 1e-12 || ay < 1e-12 || az < 1e-12 { return .None }
+    let tol = 1e-9 * top
+    let uniform = (ax - ay).abs() <= tol && (ay - az).abs() <= tol
+    let origin = s.origin.scaled(k)
+    if s.kind == SurfaceKind.Plane {
+        let n = v3(s.axis.x / k.x, s.axis.y / k.y, s.axis.z / k.z)
+        if n.len_sq() < 1e-24 { return .None }
+        let axis = n.normalized()
+        return .Some(Surface { origin, axis, ref_dir: ortho_dir(axis, s.ref_dir.scaled(k)), ..s })
+    }
+    // Scale along the axis and across it. A cylinder or cone may stretch along its own axis.
+    let along = ax
+    let across = ax
+    if !uniform {
+        if s.kind == SurfaceKind.Sphere || s.kind == SurfaceKind.Torus { return .None }
+        if s.axis.x.abs() > 1.0 - 1e-9 && (ay - az).abs() <= tol {
+            across = ay
+        } else if s.axis.y.abs() > 1.0 - 1e-9 && (ax - az).abs() <= tol {
+            along = ay
+        } else if s.axis.z.abs() > 1.0 - 1e-9 && (ax - ay).abs() <= tol {
+            along = az
+        } else {
+            return .None
+        }
+    }
+    let extra = match s.kind {
+        .Cone => if uniform { s.extra } else { Libm.atan(Libm.tan(s.extra) * (across / along)) }
+        .Torus => s.extra * ax
+        _ => s.extra
+    }
+    if s.kind == SurfaceKind.Cone && !(extra >= 1e-7 && extra < HALF_PI - 1e-7) { return .None }
+    let axis = s.axis.scaled(k).normalized()
+    .Some(Surface { origin, axis, ref_dir: ortho_dir(axis, s.ref_dir.scaled(k)), radius: s.radius * across, extra, ..s })
+}

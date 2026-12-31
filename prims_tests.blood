@@ -1,0 +1,62 @@
+namespace sculta
+
+fn check_solid(m: Mesh, volume: f64, tol: f64) {
+    let s = m.stats()
+    assert s.watertight
+    assert s.components == 1
+    assert (s.signed_volume - volume).abs() <= tol
+}
+
+test "a box is six quads" {
+    let m = make_box(1.0, 2.0, 3.0, 1)
+    check_solid(m, 6.0, 1e-12)
+    let s = m.stats()
+    assert s.edges == 12
+    assert s.tris == 12
+    assert s.surface_area == 22.0
+    assert s.tags.len() == 6
+}
+
+test "round shapes are closed" {
+    provide { Libm } {
+        check_solid(make_cone(0.5, 0.5, 1.0, 32, 1), 0.7803612880645132, 1e-12)
+        check_solid(make_cone(0.6, 0.0, 1.0, 5, 1), 0.285316954888546, 1e-9)
+        check_solid(make_cone(0.0, 0.6, 1.0, 5, 1), 0.285316954888546, 1e-9)
+        check_solid(make_sphere(1.0, 32, 16, 1), 4.12, 0.01)
+        check_solid(make_icosphere(1.0, 3, 1), 4.15, 0.01)
+        let ring = make_torus(1.0, 0.25, 24, 12, 1)
+        assert ring.stats().genus == 1
+        assert (make_pipe(0.5, 0.3, 1.0, 32, 1)?).stats().genus == 1
+    }
+}
+
+test "transforms keep the outside out" {
+    provide { Libm } {
+        let m = make_box(1.0, 1.0, 1.0, 1)
+        m.scale(v3(-2.0, 1.0, 1.0))
+        check_solid(m, 2.0, 1e-12)
+        m.rotate_deg(10.0, 20.0, 30.0)
+        m.translate(v3(5.0, 0.0, 0.0))
+        check_solid(m, 2.0, 1e-12)
+        m.flip()
+        assert m.stats().signed_volume < 0.0
+        m.ensure_outward()
+        check_solid(m, 2.0, 1e-12)
+    }
+}
+
+test "welding joins loose triangles" {
+    let box = make_box(1.0, 1.0, 1.0, 1)
+    let loose = Mesh.new()
+    let set = loose.tag_set(["x"])
+    for f in 0..box.faces.len() {
+        let c = box.corners(f)
+        let base = loose.verts.len().to_u32()
+        for v in c { loose.verts.push(box.at(v).add(v3(f.to_f64() * 1e-9, 0.0, 0.0))) }
+        loose.add_face([base, base + 1, base + 2, base + 3], set, 1, NO_SURFACE)
+    }
+    assert loose.stats().boundary_edges == 24
+    loose.weld(1e-6)
+    assert loose.verts.len() == 8
+    check_solid(loose, 1.0, 1e-6)
+}

@@ -1,0 +1,323 @@
+namespace sculta
+
+/// `Face.surf` of a face without an exact surface.
+pub const NO_SURFACE: u32 = std.u32.MAX
+
+@derive(Copy, Eq, Hash)
+pub struct Tri {
+    pub a: u32
+    pub b: u32
+    pub c: u32
+}
+
+/// Everything about a face except its corners, which are `Mesh.loops[start..end]`.
+@derive(Copy)
+pub struct Face {
+    pub end: u32
+    /// Index into `Mesh.tag_sets`.
+    pub tags: u32
+    /// Index into `Mesh.surfaces`, or `NO_SURFACE`.
+    pub surf: u32
+    /// The operation that made the face.
+    pub op: u32
+    /// Pieces of one original face share a lineage.
+    pub lineage: u64
+    pub mat: u16
+    /// Whether the outward normal of the solid agrees with that of the surface.
+    pub same_sense: bool
+}
+
+/// Colours are display sRGB with linear alpha.
+@derive(Eq)
+pub struct Material {
+    pub name: str = "default"
+    pub color: [f32; 4] = [0.78, 0.80, 0.84, 1.0]
+    pub metallic: f32 = 0.0
+    pub roughness: f32 = 0.55
+    pub emissive: [f32; 3] = [0.0, 0.0, 0.0]
+    pub emissive_strength: f32 = 1.0
+    pub transmission: f32 = 0.0
+    pub ior: f32 = 1.5
+    pub double_sided: bool = false
+}
+
+/// Where the exported node of a part has its origin.
+@derive(Copy, Eq)
+pub enum Pivot {
+    Origin
+    Center
+    Base
+    Point(V3)
+}
+
+/// How faces up to `face_end` are shaded.
+@derive(Copy, Eq)
+pub struct SmoothSpan {
+    pub face_end: u64
+    pub angle: Option<f64>
+    pub weighted: bool
+}
+
+/// A polygon mesh. Faces are stored one after another in `loops`, counter-clockwise from outside.
+pub struct Mesh {
+    pub verts: Vec<V3>
+    pub loops: Vec<u32>
+    pub faces: Vec<Face>
+    pub tag_sets: Vec<Vec<str>>
+    pub surfaces: Vec<Surface>
+    pub materials: Vec<Material>
+    pub next_lineage: u64
+    pub smooth_angle: Option<f64>
+    pub weighted_normals: bool
+    pub smooth_spans: Vec<SmoothSpan>
+    pub pivot: Option<Pivot>
+    /// Copies that were placed apart on purpose; lint reads it.
+    pub placements: u64
+}
+
+pub fn Mesh.new() -> Mesh {
+    Mesh {
+        verts: []
+        loops: []
+        faces: []
+        tag_sets: []
+        surfaces: []
+        materials: []
+        next_lineage: 1
+        smooth_angle: .None
+        weighted_normals: false
+        smooth_spans: []
+        pivot: .None
+        placements: 1
+    }
+}
+
+pub fn Mesh.add_vert(mut m: Mesh, p: V3) -> u32 {
+    m.verts.push(p)
+    (m.verts.len() - 1).to_u32()
+}
+
+/// The index of the set holding exactly `tags`, in this order.
+pub fn Mesh.tag_set(mut m: Mesh, tags: [str]) -> u32 {
+    for i in 0..m.tag_sets.len() {
+        if m.tag_sets[i].view_of() == tags { return i.to_u32() }
+    }
+    m.tag_sets.push(tags.to_vec())
+    (m.tag_sets.len() - 1).to_u32()
+}
+
+pub fn Mesh.add_surface(mut m: Mesh, s: Surface) -> u32 {
+    m.surfaces.push(s)
+    (m.surfaces.len() - 1).to_u32()
+}
+
+pub fn Mesh.add_face(mut m: Mesh, corners: [u32], tags: u32, op: u32, surf: u32) {
+    for c in corners { m.loops.push(c) }
+    m.end_face(tags, op, surf)
+}
+
+/// Close the face whose corners were just pushed to `loops`.
+pub fn Mesh.end_face(mut m: Mesh, tags: u32, op: u32, surf: u32) {
+    let end = m.loops.len().to_u32()
+    m.faces.push(Face { end, tags, surf, op, lineage: m.next_lineage, mat: 0, same_sense: true })
+    m.next_lineage += 1
+}
+
+@inline
+pub fn Mesh.start(m: Mesh, f: u64) -> u64 { if f == 0 { 0 } else { m.faces[f - 1].end.to_u64() } }
+
+/// The vertex indices of face `f`.
+@inline
+pub fn Mesh.corners(m: Mesh, f: u64) -> [u32] { m.loops.view_of()[m.start(f)..m.faces[f].end.to_u64()] }
+
+@inline
+pub fn Mesh.at(m: Mesh, v: u32) -> V3 { m.verts[v.to_u64()] }
+
+pub fn Mesh.bounds(m: Mesh) -> Bounds { Bounds.of(m.verts) }
+
+pub fn Mesh.has_tag(m: Mesh, f: u64, tag: str) -> bool {
+    for t in m.tag_sets[m.faces[f].tags.to_u64()] {
+        if t == tag { return true }
+    }
+    false
+}
+
+@inline
+pub fn newell_edge(a: V3, b: V3) -> V3 {
+    V3 { x: (a.y - b.y) * (a.z + b.z), y: (a.z - b.z) * (a.x + b.x), z: (a.x - b.x) * (a.y + b.y) }
+}
+
+/// Unit normal of face `f`, or zero for a face without area.
+pub fn Mesh.normal(m: Mesh, f: u64) -> V3 {
+    let c = m.corners(f)
+    if c.len() < 3 { return ZERO }
+    let origin = m.at(c[0])
+    if c.len() == 3 { return m.at(c[1]).sub(origin).cross(m.at(c[2]).sub(origin)).normalized() }
+    let sum = ZERO
+    let prev = ZERO
+    for i in 1..c.len() {
+        let next = m.at(c[i]).sub(origin)
+        sum = sum.add(newell_edge(prev, next))
+        prev = next
+    }
+    sum.add(newell_edge(prev, ZERO)).normalized()
+}
+
+pub fn Mesh.centroid(m: Mesh, f: u64) -> V3 {
+    let c = m.corners(f)
+    if c.len() == 0 { return ZERO }
+    let sum = ZERO
+    for v in c { sum = sum.add(m.at(v)) }
+    sum.div(c.len().to_f64())
+}
+
+/// Whether a quad splits along its first diagonal (corners 0-2). A concave quad has only one
+/// diagonal inside; otherwise the shorter one wins.
+fn splits_first(v0: V3, v1: V3, v2: V3, v3: V3) -> bool {
+    let e1 = v1.sub(v0)
+    let e2 = v2.sub(v0)
+    let e3 = v3.sub(v0)
+    let sum = newell_edge(ZERO, e1).add(newell_edge(e1, e2)).add(newell_edge(e2, e3)).add(newell_edge(e3, ZERO))
+    let n = if sum.len_sq() > 1e-30 { sum } else { ZERO }
+    let first = e1.cross(e2).dot(n) >= 0.0 && e2.cross(e3).dot(n) >= 0.0
+    let second = v2.sub(v1).cross(v3.sub(v1)).dot(n) >= 0.0 && v3.sub(v1).cross(v0.sub(v1)).dot(n) >= 0.0
+    if first != second { first } else { e2.len_sq() <= v1.sub(v3).len_sq() }
+}
+
+/// Append the triangles of face `f`, as vertex indices, to `out`.
+pub fn Mesh.triangulate(m: Mesh, f: u64, mut out: Vec<Tri>) {
+    let c = m.corners(f)
+    if c.len() < 3 { return }
+    if c.len() == 3 {
+        out.push(Tri { a: c[0], b: c[1], c: c[2] })
+        return
+    }
+    if c.len() == 4 {
+        if splits_first(m.at(c[0]), m.at(c[1]), m.at(c[2]), m.at(c[3])) {
+            out.push(Tri { a: c[0], b: c[1], c: c[2] })
+            out.push(Tri { a: c[0], b: c[2], c: c[3] })
+        } else {
+            out.push(Tri { a: c[1], b: c[2], c: c[3] })
+            out.push(Tri { a: c[1], b: c[3], c: c[0] })
+        }
+        return
+    }
+    let first = out.len()
+    clip_ears(m, f, mut out)
+    for i in first..out.len() {
+        let t = out[i]
+        out[i] = Tri { a: c[t.a.to_u64()], b: c[t.b.to_u64()], c: c[t.c.to_u64()] }
+    }
+}
+
+@derive(Copy)
+pub struct P2 {
+    pub x: f64
+    pub y: f64
+}
+
+/// Twice the signed area of `a b c`.
+@inline
+pub fn turn(a: P2, b: P2, c: P2) -> f64 { (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) }
+
+/// The cross product with `c` as the origin of the edge `c -> a`; `turn` rounds differently.
+@inline
+fn beyond(a: P2, c: P2, p: P2) -> f64 { (a.x - c.x) * (p.y - c.y) - (a.y - c.y) * (p.x - c.x) }
+
+fn in_tri(p: P2, a: P2, b: P2, c: P2) -> bool {
+    turn(a, b, p) >= -1e-12 && turn(b, c, p) >= -1e-12 && beyond(a, c, p) >= -1e-12
+}
+
+/// Every turn goes left and the outline goes round once.
+fn is_strictly_convex(p: [P2]) -> bool {
+    let n = p.len()
+    let ex = p[0].x - p[n - 1].x
+    let ey = p[0].y - p[n - 1].y
+    let was_down = ey < 0.0 || (ey == 0.0 && ex < 0.0)
+    let wraps: u64 = 0
+    for i in 0..n {
+        let q = p[if i + 1 < n { i + 1 } else { 0 }]
+        let nx = q.x - p[i].x
+        let ny = q.y - p[i].y
+        if ex * ny - ey * nx <= 1e-12 { return false }
+        let down = ny < 0.0 || (ny == 0.0 && nx < 0.0)
+        if was_down && !down { wraps += 1 }
+        if wraps > 1 { return false }
+        ex = nx
+        ey = ny
+        was_down = down
+    }
+    wraps == 1
+}
+
+/// Append triangles of a face with five or more corners to `out`, as corner numbers of the face.
+fn clip_ears(m: Mesh, f: u64, mut out: Vec<Tri>) {
+    let c = m.corners(f)
+    let n = c.len()
+    let normal = m.normal(f)
+    if normal.len_sq() < 1e-18 { return }
+    let u = normal.cross(if normal.x.abs() < 0.9 { X_AXIS } else { Y_AXIS }).normalized()
+    let v = normal.cross(u).normalized()
+    let origin = m.at(c[0])
+    let p = Vec.with_capacity<P2>(n)
+    for vi in c {
+        let d = m.at(vi).sub(origin)
+        p.push(P2 { x: d.dot(u), y: d.dot(v) })
+    }
+    // Cut a fan from the last corner while no other corner can lie inside the ear.
+    let first: u64 = 0
+    let last = (n - 1).to_u32()
+    let a = p[n - 1]
+    let convex = is_strictly_convex(p)
+    while first + 3 < n {
+        let b = p[first]
+        let q = p[first + 1]
+        if turn(a, b, q) <= 1e-12 { break }
+        if convex {
+            if beyond(a, q, p[first + 2]) >= -1e-9 || beyond(a, q, p[n - 2]) >= -1e-9 { break }
+        } else if p.view_of()[first + 2..n - 1].any({ r => beyond(a, q, r) >= -1e-12 }) {
+            break
+        }
+        out.push(Tri { a: last, b: first.to_u32(), c: (first + 1).to_u32() })
+        first += 1
+    }
+    let left = Vec.with_capacity<u32>(n - first)
+    for i in first..n { left.push(i.to_u32()) }
+    while left.len() > 3 {
+        let ear = find_ear(c, p, left)
+        let k = left.len()
+        if ear == k {
+            // Nothing can be clipped: fan the rest.
+            for i in 1..k - 1 { out.push(Tri { a: left[0], b: left[i], c: left[i + 1] }) }
+            return
+        }
+        out.push(Tri { a: left[(ear + k - 1) % k], b: left[ear], c: left[(ear + 1) % k] })
+        let _ = left.remove_copy(ear) ?? 0
+    }
+    out.push(Tri { a: left[0], b: left[1], c: left[2] })
+}
+
+/// The first position in `left` that can be cut off, or `left.len()`.
+fn find_ear(c: [u32], p: [P2], left: [u32]) -> u64 {
+    let k = left.len()
+    for i in 0..k {
+        let ia = left[(i + k - 1) % k].to_u64()
+        let ib = left[i].to_u64()
+        let iq = left[(i + 1) % k].to_u64()
+        let a = p[ia]
+        let b = p[ib]
+        let q = p[iq]
+        if turn(a, b, q) <= 1e-12 { continue }
+        let blocked = false
+        for j in left {
+            let vj = c[j.to_u64()]
+            if vj == c[ia] || vj == c[ib] || vj == c[iq] { continue }
+            if in_tri(p[j.to_u64()], a, b, q) {
+                blocked = true
+                break
+            }
+        }
+        if !blocked { return i }
+    }
+    k
+}

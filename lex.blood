@@ -1,0 +1,293 @@
+namespace sculta
+
+/// A word or string literal, as an index into `Names`.
+@derive(Copy, Eq)
+pub enum Tok {
+    Word(u32)
+    Text(u32)
+    Num(f64)
+    LParen
+    RParen
+    LBracket
+    RBracket
+    Comma
+    Colon
+    Eq
+    EqEq
+    BangEq
+    Lt
+    Le
+    Gt
+    Ge
+    Pipe
+    Plus
+    Minus
+    Arrow
+    Star
+    StarStar
+    Percent
+    Slash
+    SlashSlash
+    Newline
+    Eof
+}
+
+@derive(Copy)
+pub struct Token {
+    pub tok: Tok
+    pub line: u64
+}
+
+/// Script text shared by tokens. Keywords come first, so their numbers are constants.
+pub struct Names {
+    list: Vec<str>
+    index: Map<str, u32>
+}
+
+pub const KW_FOR: u32 = 0
+pub const KW_IN: u32 = 1
+pub const KW_IF: u32 = 2
+pub const KW_ELSE: u32 = 3
+pub const KW_AND: u32 = 4
+pub const KW_OR: u32 = 5
+pub const KW_NOT: u32 = 6
+pub const KW_DEF: u32 = 7
+pub const KW_ASSERT: u32 = 8
+pub const KW_RANGE: u32 = 9
+const KEYWORDS: [str; 10] = ["for", "in", "if", "else", "and", "or", "not", "def", "assert", "range"]
+
+pub fn Names.new() -> Names {
+    let n = Names { list: [], index: Map.new() }
+    for k in KEYWORDS { let _ = n.id(k) }
+    n
+}
+
+pub fn Names.id(mut n: Names, s: view str) -> u32 {
+    if n.index.lookup_str(s) is .Some(i) { return i }
+    let i = n.list.len().to_u32()
+    n.list.push(s.to_owned())
+    n.index.insert(s.to_owned(), i)
+    i
+}
+
+pub fn Names.text(n: Names, id: u32) -> str { n.list[id.to_u64()].clone() }
+
+/// A script error in words for the user. `strict` marks a broken promise about a part, which has
+/// its own exit code.
+pub struct Fault {
+    pub msg: str
+    pub strict: bool = false
+}
+
+pub fn Tok.describe(t: Tok, names: Names) -> str {
+    match t {
+        .Word(w) => "identifier '${names.text(w)}'"
+        .Text(s) => "string \"${names.text(s)}\""
+        .Num(v) => "number '${num(v)}'"
+        .LParen => "'('"
+        .RParen => "')'"
+        .LBracket => "'['"
+        .RBracket => "']'"
+        .Comma => "','"
+        .Colon => "':'"
+        .Eq => "'='"
+        .EqEq => "'=='"
+        .BangEq => "'!='"
+        .Lt => "'<'"
+        .Le => "'<='"
+        .Gt => "'>'"
+        .Ge => "'>='"
+        .Pipe => "'|'"
+        .Plus => "'+'"
+        .Minus => "'-'"
+        .Arrow => "'->'"
+        .Star => "'*'"
+        .StarStar => "'**'"
+        .Percent => "'%'"
+        .Slash => "'/'"
+        .SlashSlash => "'//'"
+        .Newline => "end of line"
+        .Eof => "end of input"
+    }
+}
+
+/// The operator at the start of `s`, with its length. Brackets, `:` and `;` are not operators.
+fn operator_at(s: [u8]) -> Option<(Tok, u64)> {
+    let a = s[0]
+    let b: u8 = if s.len() > 1 { s[1] } else { 0 }
+    if b == '=' {
+        if a == '=' { return .Some((.EqEq, 2)) }
+        if a == '!' { return .Some((.BangEq, 2)) }
+        if a == '<' { return .Some((.Le, 2)) }
+        if a == '>' { return .Some((.Ge, 2)) }
+    }
+    if a == '-' && b == '>' { return .Some((.Arrow, 2)) }
+    if a == '*' && b == '*' { return .Some((.StarStar, 2)) }
+    if a == '/' && b == '/' { return .Some((.SlashSlash, 2)) }
+    let one: Tok = match a {
+        '=' => .Eq
+        '<' => .Lt
+        '>' => .Gt
+        '|' => .Pipe
+        '+' => .Plus
+        '-' => .Minus
+        '*' => .Star
+        '/' => .Slash
+        '%' => .Percent
+        ',' => .Comma
+        _ => return .None
+    }
+    .Some((one, 1))
+}
+
+fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+fn is_word_byte(c: u8) -> bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || is_digit(c) }
+
+fn is_blank(c: u8) -> bool { c == ' ' || c == '\t' || c == '\r' }
+
+/// The end of the comment that starts at `i`.
+fn skip_comment(s: [u8], i: u64) -> u64 {
+    let at = i
+    while at < s.len() && s[at] != '\n' { at += 1 }
+    at
+}
+
+/// Whether the tokens from `at` begin a loop header, `for NAME in`.
+pub fn starts_for(toks: [Token], at: u64) -> bool {
+    at + 2 < toks.len() && toks[at].tok == .Word(KW_FOR) && toks[at + 1].tok is .Word(_) && toks[at + 2].tok == .Word(KW_IN)
+}
+
+/// Split a script into tokens and append them to `out`, ending with `Eof`.
+pub fn tokenize(src: str, mut names: Names, mut out: Vec<Token>) fails { Fault } {
+    let s: [u8] = src
+    let base = out.len()
+    let i: u64 = 0
+    let line: u64 = 1
+    let depth: i64 = 0
+    while i < s.len() {
+        let c = s[i]
+        if is_blank(c) {
+            i += 1
+            continue
+        }
+        if c == '\\' {
+            let skip: u64 = 0
+            if i + 1 < s.len() && s[i + 1] == '\n' { skip = 2 }
+            if i + 2 < s.len() && s[i + 1] == '\r' && s[i + 2] == '\n' { skip = 3 }
+            if skip > 0 {
+                i += skip
+                line += 1
+                continue
+            }
+        }
+        if c == '#' {
+            i = skip_comment(s, i)
+            continue
+        }
+        let fresh = out.len() == base || out[out.len() - 1].tok == .Newline
+        if c == '\n' {
+            line += 1
+            i += 1
+            if depth != 0 { continue }
+            while i < s.len() {
+                if s[i] == '\n' {
+                    line += 1
+                    i += 1
+                } else if is_blank(s[i]) {
+                    i += 1
+                } else if s[i] == '#' {
+                    i = skip_comment(s, i)
+                } else {
+                    break
+                }
+            }
+            // A line that starts with `|` or `+`, or follows a `+`, continues the statement.
+            if i < s.len() && (s[i] == '|' || (s[i] == '+' && !fresh)) { continue }
+            if out.len() > base && out[out.len() - 1].tok == .Plus { continue }
+            out.push(Token { tok: .Newline, line })
+            continue
+        }
+        if operator_at(s[i..]) is .Some(op) {
+            if op.0 == .SlashSlash && depth == 0 && fresh {
+                fail Fault { msg: "line $line: '//' is floor division, not a comment; start comments with '#'" }
+            }
+            out.push(Token { tok: op.0, line })
+            i += op.1
+            continue
+        }
+        if c == '(' || c == '[' {
+            depth += 1
+            out.push(Token { tok: if c == '(' { .LParen } else { .LBracket }, line })
+            i += 1
+        } else if c == ')' || c == ']' {
+            depth -= 1
+            out.push(Token { tok: if c == ')' { .RParen } else { .RBracket }, line })
+            i += 1
+        } else if c == ':' && depth > 0 {
+            out.push(Token { tok: .Colon, line })
+            i += 1
+        } else if c == ';' {
+            out.push(Token { tok: .Newline, line })
+            i += 1
+        } else if c == '"' || c == '\'' {
+            let open = line
+            let from = i + 1
+            i = from
+            while i < s.len() && s[i] != c {
+                if s[i] == '\n' { line += 1 }
+                i += 1
+            }
+            if i >= s.len() { fail Fault { msg: "line $open: unterminated string literal" } }
+            let text = names.id(src[from..i])
+            out.push(Token { tok: .Text(text), line: open })
+            i += 1
+        } else if is_digit(c) || (c == '.' && i + 1 < s.len() && is_digit(s[i + 1])) {
+            let from = i
+            while i < s.len() {
+                let d = s[i]
+                let exponent = i > from && (s[i - 1] == 'e' || s[i - 1] == 'E')
+                if !(is_digit(d) || d == '.' || d == 'e' || d == 'E' || ((d == '+' || d == '-') && exponent)) { break }
+                i += 1
+            }
+            let text = src[from..i]
+            let v = std.num.parse_f64(text) catch { std.Malformed { .. } => fail Fault { msg: "line $line: invalid number '$text'" } }
+            if !v.is_finite() { fail Fault { msg: "line $line: non-finite number '$text' (out of range)" } }
+            out.push(Token { tok: .Num(v), line })
+        } else if is_word_byte(c) {
+            let from = i
+            while i < s.len() && is_word_byte(s[i]) { i += 1 }
+            let word = names.id(src[from..i])
+            out.push(Token { tok: .Word(word), line })
+        } else {
+            fail Fault { msg: bad_character(src, i, line, out.view_of()[base..]) }
+        }
+    }
+    out.push(Token { tok: .Eof, line })
+}
+
+fn bad_character(src: str, i: u64, line: u64, before: [Token]) -> str {
+    let c = src.byte(i)
+    if c == '!' { return "line $line: unexpected character '!' (use 'not' for negation or '!=' for inequality)" }
+    if c == '&' { return "line $line: unexpected character '&' (use 'and' for logical AND)" }
+    if c == ':' {
+        // Only a loop or `if` header puts a colon here.
+        let from = before.len()
+        while from > 0 && before[from - 1].tok != .Newline { from -= 1 }
+        if starts_for(before, from) { return no_for_statement(before[from].line) }
+        if from < before.len() && before[from].tok == .Word(KW_IF) && !(from + 1 < before.len() && before[from + 1].tok == .Eq) {
+            return no_if_statement(line)
+        }
+    }
+    let end = i + 1
+    while end < src.len() && !src.is_char_boundary(end) { end += 1 }
+    "line $line: unexpected character '${src[i..end]}'"
+}
+
+pub fn no_if_statement(line: u64) -> str {
+    "line $line: Sculta-Pipe has no imperative 'if' block; use a conditional expression (a if cond else b) or a comprehension filter ([expr for x in xs if cond])"
+}
+
+pub fn no_for_statement(line: u64) -> str {
+    "line $line: Sculta-Pipe has no 'for' statement. Build a list with [expr for x in range(n)] or [expr for x in list], e.g. row = union([box(1, 1, 1, at=(2*i, 0, 0)) for i in range(4)])"
+}
