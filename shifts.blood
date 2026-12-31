@@ -1,0 +1,161 @@
+namespace sculta
+
+/// What is known about booleans that only worked with a nudged tool.
+@derive(Copy)
+struct Shift {
+    /// The largest move of a tool vertex in model units; infinite when unknown.
+    far: f64
+    /// Whether a nudged tool shaped the result. It did not when only a sliver was dropped.
+    is_moved: bool
+    /// Results that were dropped as thinner than the nudge.
+    dropped: u64 = 0
+    hint: Option<Hint> = .None
+}
+
+/// Where a boolean failed without a nudge, and what may help.
+@derive(Copy)
+struct Hint {
+    near: V3
+    /// The axis and the place of a plane that both operands share.
+    plane: Option<(u8, f64)>
+    more: f64
+    op: BoolOp
+}
+
+fn merged(a: Option<Shift>, b: Option<Shift>) -> Option<Shift> {
+    let .Some(x) = a else { return b }
+    let .Some(y) = b else { return a }
+    .Some(Shift { far: x.far.max(y.far), is_moved: x.is_moved || y.is_moved, dropped: x.dropped + y.dropped, hint: if x.hint is .Some(_) { x.hint } else { y.hint } })
+}
+
+/// Look at the edges of the failed result, or at where the boxes of the operands meet.
+fn Hint.find(a: Mesh, b: Mesh, op: BoolOp, mut failed: Shell, frame: Frame) -> Hint {
+    let ba = a.bounds()
+    let bb = b.bounds()
+    let all = ba
+    all.join(bb)
+    let size = all.max.sub(all.min)
+    let scale = size.x.max(size.y).max(size.z).max(1e-9)
+    let tol = 1e-4 * scale
+    let near: Option<V3> = .None
+    let plane: Option<(u8, f64)> = .None
+    if !failed.tris.is_empty() {
+        failed.sort_sides()
+        let sum = ZERO
+        let count: u64 = 0
+        let bad = Bounds.empty()
+        let i: u64 = 0
+        while i < failed.sides.len() {
+            let j = failed.run_end(i)
+            let s = failed.sides[i]
+            if j - i != 2 || s.up == failed.sides[i + 1].up {
+                let p = frame.to_model(failed.at(s.lo))
+                let q = frame.to_model(failed.at(s.hi))
+                sum = sum.add(p.add(q).mul(0.5))
+                bad.include(p)
+                bad.include(q)
+                count += 1
+            }
+            i = j
+        }
+        if count > 0 {
+            let c = sum.mul(1.0 / count.to_f64())
+            near = .Some(c)
+            let span = bad.size()
+            for axis in [2u8, 0, 1] {
+                let u = span.on((axis + 1) % 3)
+                let v = span.on((axis + 2) % 3)
+                if plane is .None && span.on(axis) <= tol && (u > tol || v > tol) { plane = .Some((axis, c.on(axis))) }
+            }
+        }
+    }
+    for axis in [0u8, 1, 2] {
+        if plane is .Some(_) { break }
+        for x in [ba.min.on(axis), ba.max.on(axis)] {
+            if plane is .None && ((x - bb.min.on(axis)).abs() <= tol || (x - bb.max.on(axis)).abs() <= tol) { plane = .Some((axis, x)) }
+        }
+    }
+    let lo = v3(ba.min.x.max(bb.min.x), ba.min.y.max(bb.min.y), ba.min.z.max(bb.min.z))
+    let hi = v3(ba.max.x.min(bb.max.x), ba.max.y.min(bb.max.y), ba.max.z.min(bb.max.z))
+    Hint { near: near ?? lo.add(hi).mul(0.5), plane, more: (0.02 * scale).max(1e-3).min(1.0), op }
+}
+
+/// The largest move between two copies of a tool in working space, in model units.
+fn largest_move(from: Mesh, to: Mesh, frame: Frame) -> f64 needs { Libm } {
+    let far = 0.0f64
+    for i in 0..from.verts.len() {
+        let d = to.verts[i].sub(from.verts[i])
+        far = far.max(Libm.hypot(Libm.hypot(d.x, d.y), d.z) * frame.scale)
+    }
+    far
+}
+
+/// The warning about a nudged tool.
+fn Shift.text(s: Shift) -> str {
+    let far = if s.far.is_finite() { sci(s.far, 9) } else { "unknown" }
+    let out = "SCULTA_BOOLEAN_APPROXIMATE: Boolean used a shifted tool. Maximum measured vertex displacement=$far model units. Output error can be larger, and contact or topology may change."
+    if s.dropped > 0 { out.push(" (thin-result suppressions=${s.dropped})") }
+    let .Some(h) = s.hint else { return out }
+    out.push(" Failing seam near (${fixed(h.near.x, 3)}, ${fixed(h.near.y, 3)}, ${fixed(h.near.z, 3)})")
+    let act = match h.op {
+        .Difference => "extend cutter past"
+        .Union => "increase overlap past"
+        .Intersect => "widen overlap past"
+    }
+    let more = fixed(h.more, 3)
+    if h.plane is .Some(p) {
+        let at = "${["x", "y", "z"][p.0.to_u64()]}=${fixed(p.1, 3)}"
+        out.push(" [coplanar at $at; fix: $act $at by +$more, offset the cutter by a small epsilon, or split it]")
+    } else {
+        out.push(" [fix: $act grazing seam by +$more, offset the cutter by a small epsilon, or split it]")
+    }
+    out
+}
+
+/// Refuse, or in a scene that is not strict report, the nudges of booleans. `pair` names the
+/// operands.
+fn Eval.accept_shift(mut e: Eval, shift: Shift, ctx: str, part: str, pair: str) fails { Fault } {
+    if !shift.is_moved {
+        e.scene.warn("$ctx: Boolean retry discarded a thin sliver and returned an empty result (thin-result suppressions=${shift.dropped})")
+        return
+    }
+    let text = shift.text()
+    if !pair.is_empty() { text.push(" [operands: $pair]") }
+    if e.scene.strict { fail Fault { msg: "$ctx: ${broken_promise(part, text)}", strict: true } }
+    e.scene.warn("$ctx: $text")
+}
+
+/// The first argument of a call as the user wrote it, for a message. `at` is the opening bracket.
+fn Eval.operand_text(e: Eval, at: u64) -> str {
+    let out = ""
+    let open: u64 = 0
+    for i in at + 1..e.toks.len() {
+        let t = e.toks[i].tok
+        if open == 0 && t is .Comma | .RParen | .Eof { break }
+        if t is .RParen | .RBracket {
+            if open > 0 { open -= 1 }
+        } else if t is .LParen | .LBracket {
+            if open == 0 { out.push(if t == .LParen { "(...)" } else { "[...]" }) }
+            open += 1
+        } else if open == 0 {
+            match t {
+                .Word(w) => out.push(e.names.text(w))
+                .Pipe => out.push(" | ")
+                .Eq => out.push("=")
+                .Num(x) => out.push(num(x))
+                .Text(w) => out.push("\"${e.names.text(w)}\"")
+                .Plus => out.push("+")
+                .Minus => out.push("-")
+                .Star => out.push("*")
+                .Slash => out.push("/")
+                _ => {}
+            }
+        }
+        if out.len() >= 48 {
+            out = "${out[..out.floor_char_boundary(45)]}..."
+            break
+        }
+    }
+    let label = out.trim()
+    if label.is_empty() { "tool" } else { label }
+}

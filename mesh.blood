@@ -76,6 +76,8 @@ pub struct Mesh {
     /// Known to have no faces that pass through each other. Whatever moves a vertex or changes a
     /// face has to clear this.
     pub is_clear: bool
+    /// Booleans of the current operation that needed a nudge.
+    shift: Option<Shift>
 }
 
 pub fn Mesh.new() -> Mesh {
@@ -87,12 +89,13 @@ pub fn Mesh.new() -> Mesh {
         surfaces: []
         materials: []
         next_lineage: 1
-        smooth_angle: .None
-        weighted_normals: false
+        smooth_angle: .Some(35.0)
+        weighted_normals: true
         smooth_spans: []
         pivot: .None
         placements: 1
         is_clear: false
+        shift: .None
     }
 }
 

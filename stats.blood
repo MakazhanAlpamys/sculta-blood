@@ -137,6 +137,10 @@ pub struct EdgeTable {
     pub ends: Vec<u32>
 }
 
+/// The corner that half-edge `i` leaves.
+@inline
+pub fn EdgeTable.corner(t: EdgeTable, i: u64) -> u64 { (t.items[i] & 0xFFFF_FFFF) >> 1 }
+
 pub fn Mesh.edge_table(m: Mesh) -> EdgeTable {
     let at = Vec.filled<u32>(m.verts.len() + 1, 0)
     let from: u64 = 0

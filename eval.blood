@@ -56,6 +56,10 @@ pub struct Eval {
     macros: Vec<Macro>
     /// How many boolean calls enclose the current token.
     in_boolean: u64
+    /// The name that the current statement assigns to.
+    target: str
+    /// Nudged booleans outside of any operation.
+    nested: Option<Shift>
     /// Parts the statement read as boolean operands, and parts it only refined.
     consumed: Vec<str>
     refined: Vec<str>
@@ -80,6 +84,8 @@ pub fn Eval.new() -> Eval {
         locals: []
         macros: []
         in_boolean: 0
+        target: "result"
+        nested: .None
         consumed: []
         refined: []
         group: .None
@@ -177,6 +183,10 @@ pub fn Eval.run(mut e: Eval, src: str) needs { Libm } fails { Fault } {
         while e.accept(.Newline) {}
     }
     e.check_selector_only()?
+    if e.nested is .Some(s) {
+        e.nested = .None
+        e.accept_shift(s, if e.scene.strict { "eval" } else { "eval: nested Boolean" }, "scene", "")?
+    }
 }
 
 fn Eval.check_selector_only(mut e: Eval) fails { Fault } {
@@ -193,6 +203,7 @@ fn Eval.statement(mut e: Eval) needs { Libm } fails { Fault } {
     e.group = .None
     e.consumed.clear()
     e.refined.clear()
+    e.target = "result"
     let assigns = e.second() == .Eq
     if e.peek() == .Word(KW_DEF) && !assigns { return e.define()? }
     if e.peek() == .Word(KW_ASSERT) && !assigns { return e.assertion()? }
@@ -255,6 +266,7 @@ fn Eval.assignment(mut e: Eval, word: u32, line: u64) needs { Libm } fails { Fau
     if is_constant(name) { fail fault("line $line: cannot assign to built-in constant '$name'") }
     e.advance()
     e.advance()
+    e.target = name.clone()
     let start = e.pos
     let v = e.expr()?
     if e.pos == start + 1 && e.toks[start].tok is .Word(w) && v is .Str(s) | .Axis(s) {
@@ -430,6 +442,7 @@ fn Eval.pipe(mut e: Eval, compares: bool) -> Val needs { Libm } fails { Fault } 
             combined = true
             e.in_boolean += 1
         }
+        let open = e.pos
         let args = e.call_args("line $line: | $op()")?
         if is_boolean { e.in_boolean -= 1 }
         if e.find_macro(word) is .Some(m) {
@@ -437,7 +450,8 @@ fn Eval.pipe(mut e: Eval, compares: bool) -> Val needs { Libm } fails { Fault } 
             args.ctx = "line $line: $op()"
             v = e.call_macro(m, move args, line)?
         } else {
-            v = e.pipe_op(op, move v, args, line)?
+            let pair = "${if head.is_empty() { e.target } else { head }} $op ${e.operand_text(open)}"
+            v = e.pipe_op(op, move v, args, line, pair)?
         }
     }
     if !head.is_empty() && e.scene.find(head) is .Some(_) {

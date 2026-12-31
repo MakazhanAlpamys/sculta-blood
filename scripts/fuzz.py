@@ -3,11 +3,14 @@
 
   python scripts/fuzz.py booleans 200        # 200 scripts, seeds 0..199
   python scripts/fuzz.py booleans 50 1000    # seeds 1000..1049
+With --text the messages have to match too.
 Scripts that differ are kept in the folder that is printed at the end.
 """
 import os, pathlib, random, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from parity import ORACLE, OURS, diff, run
+
+TEXT = "--text" in sys.argv
 
 def num(r, lo, hi):
     """Round numbers often make faces touch, which is the hard case."""
@@ -43,21 +46,43 @@ def booleans(r):
         text += f"\n  | {op}({tool}{at})"
     return text + "\n"
 
+FACES = ["top", "bottom", "front", "back", "left", "right", "sides", "all", "max_z", "min_x", "tag:side", "tag:top", "z>0", "x<0.2", "slope(0, 45)", "none"]
+
+def start(r, size):
+    """A solid, or the result of one or two booleans."""
+    text = "a = " + solid(r, size)
+    for _ in range(r.choice([0, 0, 1, 2])):
+        text += f"\n  | {r.choice(['add', 'cut', 'cut'])}({solid(r, size * r.choice([1, 0.5]))})"
+    return text
+
+def reshape(r):
+    """Operations that move or split the faces of one solid."""
+    size = r.choice([1.0, 1.0, 2.0, 0.05, 40.0])
+    text = start(r, size)
+    for _ in range(r.randint(1, 2)):
+        step = abs(num(r, 0.02 * size, 0.6 * size)) * r.choice([1, 1, 0.2])
+        text += "\n  | " + r.choice([
+            f'extrude("{r.choice(FACES)}", {step})', f'extrude("{r.choice(FACES)}", {-step})',
+            f'inset("{r.choice(FACES)}", {step})', f'inset("{r.choice(FACES)}", {step * 0.3}, {r.choice([1, -1]) * step})',
+            f"subsurf({r.randint(0, 2)})", f"subsurf({r.randint(1, 2)}, crease={r.choice(['true', 'false', '30', '80'])})"])
+    return text + "\n"
+
 def check(script):
     """The exit code of the reference, and what our result has different."""
-    want = run(ORACLE, script)
-    return want["exit"], diff(want, run(OURS, script))
+    want = run(ORACLE, script, TEXT)
+    return want["exit"], diff(want, run(OURS, script, TEXT))
 
-KINDS = {"booleans": booleans}
+KINDS = {"booleans": booleans, "reshape": reshape}
 
 def main():
-    kind = KINDS[sys.argv[1]]
-    count = int(sys.argv[2]) if len(sys.argv) > 2 else 100
-    first = int(sys.argv[3]) if len(sys.argv) > 3 else 0
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    kind = KINDS[args[0]]
+    count = int(args[1]) if len(args) > 1 else 100
+    first = int(args[2]) if len(args) > 2 else 0
     folder = pathlib.Path(tempfile.mkdtemp(prefix="sculta-fuzz-"))
     scripts = []
     for seed in range(first, first + count):
-        path = folder / f"{sys.argv[1]}{seed}.sculta"
+        path = folder / f"{args[0]}{seed}.sculta"
         path.write_text(kind(random.Random(seed)), encoding="utf-8")
         scripts.append(path)
     failed = solids = 0

@@ -3,8 +3,9 @@ namespace sculta
 /// The boolean of two meshes. A result that is clearly wrong fails. With a `tag`, faces of `b` get
 /// the tag `bool:` and its name. `is_last` tells that nobody needs `a` afterwards.
 pub fn Mesh.join(a: Mesh, b: Mesh, op: BoolOp, tag: str, id: u32, is_last: bool) -> Mesh needs { Libm } fails { Fault } {
-    if a.refined_for(b) is .Some(finer) { return finer.join_as_is(b, op, tag, id, is_last)? }
-    a.join_as_is(b, op, tag, id, is_last)?
+    let m = if a.refined_for(b) is .Some(finer) { finer.join_as_is(b, op, tag, id, is_last)? } else { a.join_as_is(b, op, tag, id, is_last)? }
+    m.shift = merged(a.shift, m.shift)
+    m
 }
 
 fn Mesh.join_as_is(a: Mesh, b: Mesh, op: BoolOp, tag: str, id: u32, is_last: bool) -> Mesh needs { Libm } fails { Fault } {
@@ -28,6 +29,7 @@ fn Mesh.join_as_is(a: Mesh, b: Mesh, op: BoolOp, tag: str, id: u32, is_last: boo
     }
     let m = move made.mesh
     m.is_clear = check == .Clear
+    m.shift = made.nudge
     m
 }
 

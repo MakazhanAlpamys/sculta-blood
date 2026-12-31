@@ -184,7 +184,7 @@ fn Eval.builtin(mut e: Eval, name: str, a: Args, line: u64) -> Val needs { Libm 
         let rest = a.clone()
         let target = rest.pos.remove(0) catch { NotFound => Val.Bool(false) }
         rest.ctx = "line $line: | $name()"
-        return e.pipe_op(name, move target, rest, line)?
+        return e.pipe_op(name, move target, rest, line, "${e.target} $name tool")?
     }
     let m = e.primitive(name, a, line)?
     .Mesh(e.scene.meshes.put(move m))

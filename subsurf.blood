@@ -1,0 +1,177 @@
+namespace sculta
+
+/// Edges sharper than 20 degrees count as a seam between two shapes when seams stay crisp.
+const SEAM_COS: f64 = 0.9396926207859084
+
+/// How the edges of a mesh round off.
+@derive(Copy)
+pub struct Crease {
+    /// Cosine of the angle from which an edge stays sharp.
+    pub cos: f64
+    /// Also keep concave edges and edges between different surfaces.
+    pub seams: bool
+}
+
+/// Sums over the neighbours of a vertex.
+@derive(Copy)
+struct Around {
+    faces: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 }
+    mids: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 }
+    sharp: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 }
+    face_count: u32 = 0
+    edge_count: u32 = 0
+    sharp_count: u32 = 0
+}
+
+fn Around.moved(a: Around, p: V3) -> V3 {
+    if a.sharp_count >= 3 { return p }
+    if a.sharp_count == 2 { return a.sharp.mul(0.25).add(p.mul(0.5)) }
+    if a.sharp_count == 1 { return a.sharp.add(p).mul(0.5) }
+    if a.face_count == 0 || a.edge_count != a.face_count { return p }
+    let n = a.face_count.to_f64()
+    let inv = 1.0 / n
+    a.faces.add(a.mids.mul(2.0)).mul(inv * inv).add(p.mul((n - 3.0) * inv))
+}
+
+/// Whether the edge between faces `f` and `g` stays sharp.
+fn Mesh.is_creased(m: Mesh, f: u64, g: u64, c: Crease, normals: [V3], centers: [V3]) -> bool {
+    let dot = normals[f].dot(normals[g])
+    if dot < c.cos { return true }
+    if !c.seams || dot >= SEAM_COS { return false }
+    let d = centers[g].sub(centers[f])
+    if d.dot(normals[f]) > 1e-6 * d.length() { return true }
+    let a = m.faces[f]
+    let b = m.faces[g]
+    a.tags != b.tags || a.surf != b.surf || (a.surf != NO_SURFACE && a.same_sense != b.same_sense)
+}
+
+/// One step of Catmull-Clark subdivision: every corner of a face becomes a quad.
+fn Mesh.subdivide_once(m: Mesh, crease: Option<Crease>, op: u32) -> Mesh {
+    let nv = m.verts.len()
+    let nf = m.faces.len()
+    let normals = Vec.new<V3>()
+    if crease is .Some(_) {
+        for f in 0..nf { normals.push(m.normal(f)) }
+    }
+    let around = Vec.filled(nv, Around {})
+    let centers = Vec.with_capacity<V3>(nf)
+    for f in 0..nf {
+        let c = m.centroid(f)
+        centers.push(c)
+        for v in m.corners(f) {
+            let i = v.to_u64()
+            around[i].faces = around[i].faces.add(c)
+            around[i].face_count += 1
+        }
+    }
+    let table = m.edge_table()
+    let face_of = m.corner_faces()
+    // The new point on the edge that leaves each corner.
+    let edge_of = Vec.filled(m.loops.len(), NO_SURFACE)
+    let points = Vec.with_capacity<V3>(table.items.len() / 2 + 1)
+    let first_edge = (nv + nf).to_u32()
+    let start: u64 = 0
+    for u in 0..nv {
+        let end = table.ends[u].to_u64()
+        let i = start
+        start = end
+        while i < end {
+            let high = table.items[i] >> 32
+            let j = i + 1
+            while j < end && table.items[j] >> 32 == high { j += 1 }
+            let f = face_of[table.corner(i)].to_u64()
+            let sum = m.verts[u].add(m.verts[high])
+            let mid = sum.mul(0.5)
+            let is_sharp = true
+            let point = mid
+            if j - i == 2 {
+                let g = face_of[table.corner(i + 1)].to_u64()
+                is_sharp = if crease is .Some(c) { m.is_creased(f, g, c, normals, centers) } else { false }
+                if !is_sharp { point = sum.add(centers[f]).add(centers[g]).mul(0.25) }
+            }
+            for k in i..j { edge_of[table.corner(k)] = first_edge + points.len().to_u32() }
+            points.push(point)
+            for v in [u, high] {
+                around[v].mids = around[v].mids.add(mid)
+                around[v].edge_count += 1
+                if is_sharp {
+                    around[v].sharp = around[v].sharp.add(mid)
+                    around[v].sharp_count += 1
+                }
+            }
+            i = j
+        }
+    }
+    let out = Mesh.new()
+    out.verts = Vec.with_capacity(nv + nf + points.len())
+    for v in 0..nv { out.verts.push(around[v].moved(m.verts[v])) }
+    out.verts.append_copy(centers)
+    out.verts.append_copy(points)
+    out.loops = Vec.with_capacity(4 * m.loops.len())
+    out.faces = Vec.with_capacity(m.loops.len())
+    let from: u64 = 0
+    for f in 0..nf {
+        let face = m.faces[f]
+        let end = face.end.to_u64()
+        for i in from..end {
+            let next = edge_of[i]
+            let prev = edge_of[if i > from { i - 1 } else { end - 1 }]
+            if next == NO_SURFACE || prev == NO_SURFACE { continue }
+            out.loops.push(m.loops[i])
+            out.loops.push(next)
+            out.loops.push((nv + f).to_u32())
+            out.loops.push(prev)
+            out.faces.push(Face { end: out.loops.len().to_u32(), surf: NO_SURFACE, op, same_sense: true, ..face })
+        }
+        from = end
+    }
+    out.tag_sets = m.tag_sets.clone()
+    out
+}
+
+/// Catmull-Clark subdivision, `levels` times.
+pub fn Mesh.subdivided(m: Mesh, levels: u64, crease: Option<Crease>, op: u32) -> Mesh {
+    if levels == 0 { return m.clone() }
+    let out = m.subdivide_once(crease, op)
+    for _ in 1..levels { out = out.subdivide_once(crease, op) }
+    out.materials = m.materials.clone()
+    out.surfaces = m.surfaces.clone()
+    out.smooth_angle = m.smooth_angle
+    out.weighted_normals = m.weighted_normals
+    out.smooth_spans = m.smooth_spans.clone()
+    out.pivot = m.pivot
+    out
+}
+
+/// How many edges between two faces are sharper than the angle with cosine `cos`: convex ones and
+/// concave ones.
+pub fn Mesh.count_sharp(m: Mesh, cos: f64) -> (u64, u64) {
+    let normals = Vec.with_capacity<V3>(m.faces.len())
+    for f in 0..m.faces.len() { normals.push(m.normal(f)) }
+    let table = m.edge_table()
+    let face_of = m.corner_faces()
+    let convex: u64 = 0
+    let concave: u64 = 0
+    let start: u64 = 0
+    for u in 0..m.verts.len() {
+        let end = table.ends[u].to_u64()
+        let i = start
+        start = end
+        while i < end {
+            let high = table.items[i] >> 32
+            let j = i + 1
+            while j < end && table.items[j] >> 32 == high { j += 1 }
+            if j - i == 2 {
+                let a = normals[face_of[table.corner(i)].to_u64()]
+                let b = normals[face_of[table.corner(i + 1)].to_u64()]
+                if a.len_sq() > 1e-18 && b.len_sq() > 1e-18 && a.dot(b) < cos {
+                    let along = m.verts[high].sub(m.verts[u])
+                    let side = a.cross(b).dot(if table.items[i] & 1 != 0 { along } else { along.neg() })
+                    if side < 0.0 { concave += 1 } else { convex += 1 }
+                }
+            }
+            i = j
+        }
+    }
+    (convex, concave)
+}

@@ -109,9 +109,11 @@ fn Mesh.paint(mut m: Mesh, mat: Material, a: Args) needs { Libm } fails { Fault 
     }
 }
 
-/// `target | op(args)`.
-fn Eval.pipe_op(mut e: Eval, op: str, move target: Val, a: Args, line: u64) -> Val needs { Libm } fails { Fault } {
-    e.pipe_step(op, target, a, line) catch { Fault { msg, strict } => fail Fault { msg: with_usage(op, msg), strict } }
+/// `target | op(args)`. `pair` names the two operands in a message.
+fn Eval.pipe_op(mut e: Eval, op: str, move target: Val, a: Args, line: u64, pair: str) -> Val needs { Libm } fails { Fault } {
+    let v = e.pipe_step(op, target, a, line) catch { Fault { msg, strict } => fail Fault { msg: with_usage(op, msg), strict } }
+    if v is .Mesh(id) && e.scene.meshes.take_shift(id) is .Some(s) { e.accept_shift(s, "line $line: | $op()", e.target, pair)? }
+    v
 }
 
 fn Eval.pipe_step(mut e: Eval, op: str, target: Val, a: Args, line: u64) -> Val needs { Libm } fails { Fault } {
@@ -135,6 +137,8 @@ fn Eval.one_mesh(mut e: Eval, v: Val, ctx: str) -> u32 needs { Libm } fails { Fa
     if shapes.len() > 1 {
         first = first.join_all(shapes.view_of()[1..], .Union, id, false) catch { Fault { msg, strict } => fail Fault { msg: "$ctx: $msg", strict } }
     }
+    e.nested = merged(e.nested, first.shift)
+    first.shift = .None
     e.scene.meshes.put(move first)
 }
 
@@ -286,6 +290,7 @@ fn Eval.change(mut e: Eval, op: str, id: u32, a: Args, op_id: u32) -> Mesh needs
             }
             out.finish(m.placements)
         }
+        "subsurf" | "subdiv" | "shell" | "extrude" | "inset" => e.reshape(op, id, a, op_id)?
         _ => {
             if word_in(PIPE_NAMES, op) || op is "hull" | "merge" | "box_uv" { fail not_ported(ctx) }
             fail fault("$ctx: unknown pipeline op '$op'${unknown_name_hint(op, PIPE_NAMES.split(" "))}")

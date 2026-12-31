@@ -351,7 +351,7 @@ struct Made {
     rebuilt: Vec<u32> = []
     proof: Proof = .Nothing
     /// The nudge that was needed.
-    nudge: Option<u64> = .None
+    nudge: Option<Shift> = .None
 }
 
 fn have_common_volume(a: Bounds, b: Bounds) -> bool {
@@ -474,11 +474,12 @@ fn Body.with_nudges(mut body: Body, a: Mesh, b: Mesh, tool: Mesh, job: Job, tag:
     // A nudge can part a tool from a face it only touches. Prefer one that joins something.
     let most = if job.op == .Union { a.part_count() + b.part_count() } else { std.u64.MAX }
     let loose: Option<Made> = .None
+    let hint = Hint.find(a, b, job.op, mut first.shell, frame)
     if job.op != .Intersect {
         for k in 0..NUDGES.len() {
             let moved = tool.nudged(NUDGES[k], frame)
             let .Ok(made) = a.join_patch(moved, moved, job, tag, frame, exact) else { continue }
-            made.nudge = .Some(k)
+            made.nudge = .Some(Shift { far: largest_move(tool, moved, frame), is_moved: true, hint: .Some(hint) })
             if job.op != .Union || made.mesh.part_count() < most { return made }
             if loose is .None { loose = .Some(move made) }
         }
@@ -486,17 +487,20 @@ fn Body.with_nudges(mut body: Body, a: Mesh, b: Mesh, tool: Mesh, job: Job, tag:
     let best = first.shell
     let least = first.flaws
     let best_nudge: Option<u64> = .None
+    let far = 0.0f64
     for k in 0..NUDGES.len() {
         let moved = tool.nudged(NUDGES[k], frame)
         let t = body.run_whole(moved, job, tag, false)
         if t.flaws == 0 && !t.shell.tris.is_empty() {
             if job.op != .Union {
                 let size = moved.bounds().size()
-                if t.shell.thickness() < 5e-4 * size.x.max(size.y).max(size.z) + 1e-4 { return Made { mesh: Mesh.new() } }
+                if t.shell.thickness() < 5e-4 * size.x.max(size.y).max(size.z) + 1e-4 {
+                    return Made { mesh: Mesh.new(), nudge: .Some(Shift { far: largest_move(tool, moved, frame), is_moved: false, dropped: 1 }) }
+                }
             }
             let mesh = body.to_mesh(t.shell, a, moved, frame)
             let is_loose = job.op == .Union && mesh.part_count() >= most
-            let made = Made { mesh: move mesh, proof: .Closed, nudge: .Some(k) }
+            let made = Made { mesh: move mesh, proof: .Closed, nudge: .Some(Shift { far: largest_move(tool, moved, frame), is_moved: true, hint: .Some(hint) }) }
             if !is_loose { return made }
             if loose is .None { loose = .Some(move made) }
             continue
@@ -505,11 +509,12 @@ fn Body.with_nudges(mut body: Body, a: Mesh, b: Mesh, tool: Mesh, job: Job, tag:
             least = t.flaws
             best = move t.shell
             best_nudge = .Some(k)
+            far = largest_move(tool, moved, frame)
         }
     }
     if loose is .None {
         let used = if best_nudge is .Some(k) { tool.nudged(NUDGES[k], frame) } else { b.clone() }
-        loose = .Some(Made { mesh: body.to_mesh(best, a, used, frame), nudge: best_nudge })
+        loose = .Some(Made { mesh: body.to_mesh(best, a, used, frame), nudge: if best_nudge is .Some(_) { .Some(Shift { far, is_moved: true, hint: .Some(hint) }) } else { .None } })
     }
     loose ?? Made { mesh: Mesh.new() }
 }

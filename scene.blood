@@ -69,6 +69,9 @@ pub fn Meshes.take(mut s: Meshes, id: u32) -> Mesh {
     std.mem.replace(mut s.items[i], Mesh.new())
 }
 
+/// What is known about nudged booleans in a mesh, which forgets it.
+fn Meshes.take_shift(mut s: Meshes, id: u32) -> Option<Shift> { s.items[id.to_u64()].shift.take() }
+
 /// Mark every mesh inside `v` as named.
 pub fn Meshes.keep(mut s: Meshes, v: Val) {
     match v {

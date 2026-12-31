@@ -1,0 +1,71 @@
+namespace sculta
+
+/// Operations that rebuild the faces of one mesh.
+fn Eval.reshape(mut e: Eval, op: str, id: u32, a: Args, op_id: u32) -> Mesh needs { Libm } fails { Fault } {
+    match op {
+        "subsurf" | "subdiv" => e.subsurf(id, a, op_id)?
+        "shell" => {
+            let .Some(v) = a.arg(0, ["t", "thickness", "wall"]) else { fail fault("${a.ctx}: missing thickness") }
+            let t = v.as_num(a.ctx)?
+            let open_top = a.flag_or(1, ["open_top"], true)?
+            fail not_ported(a.ctx)
+        }
+        _ => {
+            let .Some(v) = a.arg(0, ["faces"]) else { fail fault("${a.ctx}: missing faces selector") }
+            let pick = FaceSel.parse(v.as_text(a.ctx)?) catch { Fault { msg, strict } => fail Fault { msg: "${a.ctx}: $msg", strict } }
+            let m = e.scene.meshes.at(id)
+            if op == "extrude" {
+                let .Some(d) = a.arg(1, ["dist", "d"]) else { fail fault("${a.ctx}: missing dist") }
+                let dist = d.as_num(a.ctx)?
+                return m.extrude_faces(m.picked(pick), dist, op_id) catch { Fault { msg, strict } => fail Fault { msg: "${a.ctx}: $msg", strict } }
+            }
+            let .Some(w) = a.arg(1, ["amt", "amount"]) else { fail fault("${a.ctx}: missing amount") }
+            let amount = w.as_num(a.ctx)?
+            let depth = a.num_or(2, ["depth"], 0.0)?
+            m.inset_faces(m.picked(pick), amount, depth, op_id) catch { BadShape { why } => fail fault("${a.ctx}: $why") }
+        }
+    }
+}
+
+fn Eval.subsurf(mut e: Eval, id: u32, a: Args, op_id: u32) -> Mesh needs { Libm } fails { Fault } {
+    let asked = a.count_or(0, ["levels", "level", "n"], 1)?
+    let levels = std.num.min(asked, 4)
+    if asked > 4 { e.scene.warn("subsurf: levels=$asked clamped to 4 (supported range 0..=4)") }
+    let crease: Option<Crease> = .None
+    if a.arg(1, ["crease"]) is .Some(v) {
+        match v {
+            .Bool(on) => if on { crease = .Some(Crease { cos: Libm.cos(to_radians(55.0)), seams: true }) }
+            .Num(deg) if deg.is_finite() => if deg > 0.0 { crease = .Some(Crease { cos: Libm.cos(to_radians(deg)), seams: false }) }
+            _ => fail fault("${a.ctx}: invalid crease value (expected bool or finite angle in degrees)")
+        }
+    }
+    let m = e.scene.meshes.at(id)
+    if levels == 0 { return m.to_owned() }
+    let count = m.loops.len()
+    for _ in 1..levels { count *= 4 }
+    if count > MAX_FACES {
+        fail fault("${a.ctx}: subsurf($asked) would produce ~$count faces, exceeding max_faces_per_part ($MAX_FACES). Lower levels (e.g. subsurf(1)) or reduce input segs before subsurf")
+    }
+    let out = m.subdivided(levels, crease, op_id)
+    if crease is .None {
+        let limit = Libm.cos(to_radians(15.0))
+        let before = m.count_sharp(limit)
+        if before.1 >= 4 {
+            let after = out.count_sharp(limit).0
+            if after >= before.0 + 12 && after > 2 * before.0 {
+                e.scene.warn("subsurf: smooth subdivision creased/wrinkled a seam (${after - before.0} new sharp convex edges >15°); pass crease=true or crease=20 to keep boolean seams clean")
+            }
+        }
+    }
+    out
+}
+
+/// The faces that a selector picks, in order.
+fn Mesh.picked(m: Mesh, pick: FaceSel) -> Vec<u32> needs { Libm } {
+    let b = m.bounds()
+    let out = Vec.new<u32>()
+    for f in 0..m.faces.len() {
+        if m.picks(f, pick, b) { out.push(f.to_u32()) }
+    }
+    out
+}

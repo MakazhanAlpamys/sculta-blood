@@ -212,6 +212,8 @@ fn Eval.placed(mut e: Eval, move m: Mesh, at: [V3], a: Args, op: u32) -> Mesh ne
         }
         boxes.push(b)
     }
+    e.nested = merged(e.nested, out.shift)
+    out.shift = .None
     out.placements = boxes.len()
     out
 }
