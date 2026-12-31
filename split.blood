@@ -1,0 +1,472 @@
+namespace sculta
+
+/// Tolerance of the side tests against a plane.
+const PLANE_EPS: f64 = 1e-7
+
+@derive(Copy, Eq)
+pub enum BoolOp {
+    Union
+    Difference
+    Intersect
+}
+
+/// A triangle of an operand with its plane and its box.
+struct Facet {
+    v: [V3; 3]
+    n: V3
+    w: f64
+    box: Bounds
+}
+
+/// Where a triangle of a result comes from.
+@derive(Copy, Eq)
+pub struct Origin {
+    /// An entry of the tag table.
+    pub tag: u32
+    pub mat: u16
+    pub same_sense: bool
+    pub surf: u32
+    pub lineage: u64
+}
+
+/// A triangle that a boolean keeps.
+struct Kept {
+    v: [V3; 3]
+    from: Origin
+}
+
+/// `None` for a triangle without area.
+fn Facet.of(a: V3, b: V3, c: V3) -> Option<Facet> {
+    let n = b.sub(a).cross(c.sub(a))
+    let l = n.length()
+    if l < 1e-13 { return .None }
+    let unit = n.div(l)
+    let box = Bounds { min: a, max: a }
+    box.include(b)
+    box.include(c)
+    .Some(Facet { v: [a, b, c], n: unit, w: unit.dot(a), box })
+}
+
+@inline
+fn Facet.center(t: Facet) -> V3 { t.v[0].add(t.v[1]).add(t.v[2]).mul(1.0 / 3.0) }
+
+@inline
+fn V3.lerp(a: V3, b: V3, t: f64) -> V3 { a.add(b.sub(a).mul(t)) }
+
+/// Smaller by x, then y, then z.
+@inline
+fn V3.is_first(a: V3, b: V3) -> bool { a.x < b.x || (a.x == b.x && (a.y < b.y || (a.y == b.y && a.z <= b.z))) }
+
+/// One operand of a boolean, ready to be asked what is near a triangle and what is inside.
+struct Operand {
+    tris: Vec<Facet>
+    from: Vec<Origin>
+    tree: Bvh
+    /// How much the boxes grow for the rays of `contains`.
+    pad: f64
+    /// The tree holds only what a ray can reach, so a doubtful point cannot be settled here.
+    partial: bool
+}
+
+fn ray_pad(b: Bounds) -> f64 {
+    let sq = b.size().len_sq()
+    if sq > 100.0 { 1e-5 * sq.sqrt() } else { 1e-4 }
+}
+
+fn Operand.of(move tris: Vec<Facet>, move from: Vec<Origin>) -> Operand {
+    let boxes = Vec.with_capacity<Bounds>(tris.len())
+    let centers = Vec.with_capacity<V3>(tris.len())
+    for t in tris {
+        boxes.push(t.box)
+        centers.push(t.v[0].add(t.v[1]).add(t.v[2]))
+    }
+    let tree = Bvh.build(boxes, centers)
+    let pad = ray_pad(tree.root)
+    Operand { tris: move tris, from: move from, tree: move tree, pad, partial: false }
+}
+
+/// Limit the answers to a part of a solid with the box `all`.
+fn Operand.cut_down(mut o: Operand, all: Bounds) {
+    if o.tris.is_empty() { return }
+    o.tree.root = all
+    o.pad = ray_pad(all)
+    o.partial = true
+}
+
+/// Rays with no zero component and no simple ratio, so that they rarely meet an edge.
+const RAYS: [V3; 2] = [
+    V3 { x: 0.7310552815, y: 0.5178911243, z: 0.4442371891 }
+    V3 { x: 0.3917284512, y: 0.8129471638, z: 0.4309184726 }
+]
+
+@derive(Copy, Eq)
+enum Hit {
+    Miss
+    Through
+    /// Too close to an edge to count.
+    Graze
+}
+
+fn ray_hit(p: V3, dir: V3, t: Facet) -> Hit {
+    let e1 = t.v[1].sub(t.v[0])
+    let e2 = t.v[2].sub(t.v[0])
+    let h = dir.cross(e2)
+    let a = e1.dot(h)
+    let sa = a.abs()
+    if sa < 1e-11 { return if p.sub(t.v[0]).dot(e1.cross(e2).normalized()).abs() < 1e-7 { .Graze } else { .Miss } }
+    let s = p.sub(t.v[0])
+    let su = s.dot(h)
+    let u1 = if a > 0.0 { su } else { -su }
+    let lo = -1e-5 * sa
+    if u1 < lo || u1 > (1.0 + 1e-5) * sa { return .Miss }
+    let q = s.cross(e1)
+    let sv = dir.dot(q)
+    let v1 = if a > 0.0 { sv } else { -sv }
+    if v1 < lo || u1 + v1 > (1.0 + 2e-5) * sa { return .Miss }
+    let st = e2.dot(q)
+    if (if a > 0.0 { st } else { -st }) < lo { return .Miss }
+    let f = 1.0 / a
+    let u = f * su
+    if !(u >= -1e-6 && u <= 1.0 + 1e-6) { return .Miss }
+    let v = f * sv
+    let uv = u + v
+    let least = (f * st).min(v)
+    if least < -1e-6 || uv > 1.0 + 1e-6 { return .Miss }
+    if least.min(u) < 1e-6 || uv > 1.0 - 1e-6 { return .Graze }
+    .Through
+}
+
+/// Half the solid angle of a triangle seen from `p`.
+fn half_solid_angle(t: Facet, p: V3) -> f64 needs { Libm } {
+    let a = t.v[0].sub(p)
+    let b = t.v[1].sub(p)
+    let c = t.v[2].sub(p)
+    let la = a.length()
+    let lb = b.length()
+    let lc = c.length()
+    Libm.atan2(a.dot(b.cross(c)), la * lb * lc + a.dot(b) * lc + b.dot(c) * la + c.dot(a) * lb)
+}
+
+/// The box of `t` may be met by a ray from `p`, grown by `pad`.
+@inline
+fn slab_hit(lo: V3, hi: V3, inv: V3, b0: V3, b1: V3) -> bool {
+    let near = ((b0.x - lo.x) * inv.x).max((b0.y - lo.y) * inv.y).max((b0.z - lo.z) * inv.z).max(0.0)
+    let far = ((b1.x - hi.x) * inv.x).min((b1.y - hi.y) * inv.y).min((b1.z - hi.z) * inv.z)
+    far >= near
+}
+
+/// Whether a point is inside the solid. `None` when a partial operand cannot tell.
+fn Operand.contains(o: Operand, p: V3, mut stack: Vec<u32>) -> Option<bool> needs { Libm } {
+    if o.tris.is_empty() || !o.tree.root.overlaps(Bounds { min: p, max: p }, 1e-6) { return .Some(false) }
+    let pad = v3(o.pad, o.pad, o.pad)
+    let lo = p.add(pad)
+    let hi = p.sub(pad)
+    for dir in RAYS {
+        let inv = v3(1.0 / dir.x, 1.0 / dir.y, 1.0 / dir.z)
+        let hits: u64 = 0
+        let grazed = false
+        stack.clear()
+        stack.push(0)
+        while !stack.is_empty() && !grazed {
+            let at = stack[stack.len() - 1].to_u64()
+            stack.truncate(stack.len() - 1)
+            for k in 0..4 {
+                let n = o.tree.nodes[at]
+                let first = n.first[k]
+                if first == NONE { continue }
+                if !slab_hit(lo, hi, inv, v3(n.lo_x[k], n.lo_y[k], n.lo_z[k]), v3(n.hi_x[k], n.hi_y[k], n.hi_z[k])) { continue }
+                if n.count[k] == 0 {
+                    stack.push(first)
+                    continue
+                }
+                for i in first..first + n.count[k] {
+                    let t = o.tris[o.tree.order[i.to_u64()].to_u64()]
+                    if !slab_hit(lo, hi, inv, t.box.min, t.box.max) { continue }
+                    let h = ray_hit(p, dir, t)
+                    if h == .Through { hits += 1 }
+                    if h == .Graze { grazed = true }
+                }
+            }
+        }
+        if !grazed { return .Some(hits % 2 == 1) }
+    }
+    if o.partial { return .None }
+    let sum: f64 = 0.0
+    for t in o.tris { sum += half_solid_angle(t, p) }
+    .Some((sum / (2.0 * PI)).abs() > 0.5)
+}
+
+/// Whether two triangles in one plane overlap: no edge of either separates them.
+fn overlap_in_plane(a: Facet, b: Facet) -> bool {
+    let n = a.n
+    for side in 0..2 {
+        let p = if side == 0 { a.v } else { b.v }
+        let q = if side == 0 { b.v } else { a.v }
+        for i in 0..3 {
+            let s = p[i]
+            let out = p[NEXT[i]].sub(s).cross(n)
+            if out.dot(p[PREV[i]].sub(s)) > 0.0 { out = out.neg() }
+            let l = out.length()
+            if l < 1e-12 { continue }
+            let unit = out.div(l)
+            let w = unit.dot(s)
+            if unit.dot(q[0]) - w > PLANE_EPS && unit.dot(q[1]) - w > PLANE_EPS && unit.dot(q[2]) - w > PLANE_EPS { return false }
+        }
+    }
+    true
+}
+
+/// A point of the plane of `t` that is in the triangle, or within 1e-7 of its edges.
+fn Facet.holds(t: Facet, p: V3) -> bool {
+    let inside = true
+    for i in 0..3 {
+        if !(t.v[NEXT[i]].sub(t.v[i]).cross(p.sub(t.v[i])).dot(t.n) >= 0.0) { inside = false }
+    }
+    if inside { return true }
+    let q = p.sub(t.n.mul(t.n.dot(p) - t.w))
+    for i in 0..3 {
+        let e = t.v[NEXT[i]].sub(t.v[i])
+        let s = q.sub(t.v[i]).dot(e) / e.len_sq().max(1e-300)
+        if q.sub(t.v[i].add(e.mul(s.max(0.0).min(1.0)))).len_sq() <= 1e-14 { return true }
+    }
+    false
+}
+
+@derive(Copy, Eq)
+enum Place {
+    Outside
+    Inside
+    /// On a face of the other solid that looks the same way.
+    OnSame
+    OnOpposite
+}
+
+/// Whether a piece is kept, and if so whether it is turned over.
+fn verdict(op: BoolOp, is_a: bool, at: Place) -> Option<bool> {
+    match op {
+        .Union => if at == .Outside || (is_a && at == .OnSame) { .Some(false) } else { .None }
+        .Difference => if is_a {
+            if at is .Outside | .OnOpposite { .Some(false) } else { .None }
+        } else {
+            if at == .Inside { .Some(true) } else { .None }
+        }
+        .Intersect => if at == .Inside || (is_a && at == .OnSame) { .Some(false) } else { .None }
+    }
+}
+
+/// Buffers for splitting one triangle after another.
+struct Splitter {
+    op: BoolOp
+    /// Split exactly along the intersection segments where that can be proved right.
+    exact: bool
+    /// Edges of A longer than this are divided near B.
+    longest: f64
+    /// Triangles of the other operand near the current one, and those of them in its plane.
+    near: Vec<u32>
+    coplanar: Vec<u32>
+    stack: Vec<u32>
+    segs: Vec<(V3, V3)>
+    extra: Vec<V3>
+    net: Net
+    /// A partial operand could not place some point.
+    unsure: bool
+    out: Vec<Kept>
+}
+
+fn Splitter.new(op: BoolOp, exact: bool, longest: f64) -> Splitter {
+    Splitter { op, exact, longest, near: [], coplanar: [], stack: [], segs: [], extra: [], net: Net.new(), unsure: false, out: [] }
+}
+
+fn Splitter.keep(mut s: Splitter, v: [V3; 3], from: Origin, turned: bool) {
+    if turned {
+        s.out.push(Kept { v: [v[0], v[2], v[1]], from: Origin { same_sense: !from.same_sense, ..from } })
+    } else {
+        s.out.push(Kept { v, from })
+    }
+}
+
+/// Where a point with the normal `n` lies relative to the other solid.
+fn Splitter.place(mut s: Splitter, p: V3, n: V3, other: Operand) -> Place needs { Libm } {
+    for c in s.coplanar {
+        let t = other.tris[c.to_u64()]
+        let d = n.dot(t.n)
+        if d.abs() > 1.0 - 1e-6 && (t.n.dot(p) - t.w).abs() < 1e-5 && t.holds(p) { return if d > 0.0 { .OnSame } else { .OnOpposite } }
+    }
+    s.inside(p, other)
+}
+
+fn Splitter.inside(mut s: Splitter, p: V3, other: Operand) -> Place needs { Libm } {
+    let .Some(yes) = other.contains(p, mut s.stack) else {
+        s.unsure = true
+        return .Outside
+    }
+    if yes { .Inside } else { .Outside }
+}
+
+@inline
+fn is_apart(a: f64, b: f64, c: f64) -> bool { (a > PLANE_EPS && b > PLANE_EPS && c > PLANE_EPS) || (a < -PLANE_EPS && b < -PLANE_EPS && c < -PLANE_EPS) }
+
+/// Signed distances of the corners of `t` from the plane of `p`.
+@inline
+fn distances(t: Facet, p: Facet) -> [f64; 3] { [p.n.dot(t.v[0]) - p.w, p.n.dot(t.v[1]) - p.w, p.n.dot(t.v[2]) - p.w] }
+
+/// One end of the stretch where a triangle meets a plane: its position along the line, and the
+/// corner (0..3) or the edge (3..6) it lies on.
+@derive(Copy)
+struct End {
+    t: f64
+    at: u64
+}
+
+/// The stretch of the corners' projections `p` on a line where the distances `d` from a plane are 0.
+fn meeting(d: [f64; 3], p: [f64; 3]) -> Option<(End, End)> {
+    let lo = End { t: INF, at: 0 }
+    let hi = End { t: NEG_INF, at: 0 }
+    for i in 0..3 {
+        if d[i].abs() <= PLANE_EPS {
+            if p[i] < lo.t { lo = End { t: p[i], at: i } }
+            if p[i] > hi.t { hi = End { t: p[i], at: i } }
+        }
+        let j = NEXT[i]
+        if (d[i] > PLANE_EPS && d[j] < -PLANE_EPS) || (d[i] < -PLANE_EPS && d[j] > PLANE_EPS) {
+            let t = p[i] + (p[j] - p[i]) * (d[i] / (d[i] - d[j]))
+            if t < lo.t { lo = End { t, at: 3 + i } }
+            if t > hi.t { hi = End { t, at: 3 + i } }
+        }
+    }
+    if lo.t <= hi.t { .Some((lo, hi)) } else { .None }
+}
+
+/// The point behind an `End`. Both triangles at an edge start from the same corner, so they get
+/// the same point to the last bit.
+fn Facet.point_at(t: Facet, d: [f64; 3], e: End) -> V3 {
+    if e.at < 3 { return t.v[e.at] }
+    let i = e.at - 3
+    let j = NEXT[i]
+    let from = if t.v[i].is_first(t.v[j]) { i } else { j }
+    let to = if from == i { j } else { i }
+    t.v[from].lerp(t.v[to], (d[from] / (d[from] - d[to])).max(0.0).min(1.0))
+}
+
+@inline
+fn along(t: Facet, dir: V3) -> [f64; 3] { [dir.dot(t.v[0]), dir.dot(t.v[1]), dir.dot(t.v[2])] }
+
+/// Points closer than this are one.
+const MERGE: f64 = 1e-6
+
+/// Find where the other operand cuts `t`. False when the exact split cannot be trusted.
+fn Splitter.find_cuts(mut s: Splitter, t: Facet, other: Operand) -> bool {
+    s.segs.clear()
+    s.coplanar.clear()
+    for c in s.near {
+        let u = other.tris[c.to_u64()]
+        if !t.box.overlaps(u.box, 1e-5) { continue }
+        let d = distances(u, t)
+        if is_apart(d[0], d[1], d[2]) { continue }
+        if t.n.dot(u.n).abs() > 1.0 - 1e-6 {
+            if d[0].abs() > PLANE_EPS || d[1].abs() > PLANE_EPS || d[2].abs() > PLANE_EPS { return false }
+            if overlap_in_plane(t, u) { s.coplanar.push(c) }
+            continue
+        }
+        let e = distances(t, u)
+        if is_apart(e[0], e[1], e[2]) { continue }
+        let line = t.n.cross(u.n)
+        let l = line.length()
+        // Planes that meet at a grazing angle have no well-defined line.
+        if l < 0.05 { return false }
+        let dir = line.div(l)
+        let .Some(a) = meeting(e, along(t, dir)) else { continue }
+        let .Some(b) = meeting(d, along(u, dir)) else { continue }
+        let lo = a.0.t.max(b.0.t)
+        let hi = a.1.t.min(b.1.t)
+        if hi - lo <= 1e-12 { continue }
+        let p = if a.0.t >= b.0.t { t.point_at(e, a.0) } else { u.point_at(d, b.0) }
+        let q = if a.1.t <= b.1.t { t.point_at(e, a.1) } else { u.point_at(d, b.1) }
+        if hi - lo <= 0.5 * MERGE || q.sub(p).len_sq() <= MERGE * MERGE {
+            // A tiny segment is fine only where a long crossing just pokes over the edge of `t`.
+            let on_edge = (a.0.t >= b.0.t) != (a.1.t <= b.1.t)
+            if !(on_edge && b.1.t - b.0.t > 10.0 * MERGE && a.1.t - a.0.t > 10.0 * MERGE) { return false }
+        }
+        s.segs.push((p, q))
+    }
+    s.segs.is_empty() || s.segs.any({ g => g.1.sub(g.0).length() > 10.0 * MERGE })
+}
+
+/// Divide long edges of `t` near the box of the tool, so that the new triangles suit its size.
+fn Splitter.divide_edges(mut s: Splitter, t: Facet, near: Bounds, seam: Seam) {
+    s.extra.clear()
+    if t.box.max.sub(t.box.min).length() <= s.longest { return }
+    for k in 0..3 {
+        let a = t.v[k]
+        let b = t.v[NEXT[k]]
+        let len = b.sub(a).length()
+        if !(len > s.longest) { continue }
+        let e = Bounds { min: a, max: a }
+        e.include(b)
+        if !e.overlaps(near, 1e-5) || seam.has_edge(a, b) { continue }
+        let n = std.num.min((len / s.longest).ceil().to_u64(), 32)
+        let p = if a.is_first(b) { a } else { b }
+        let q = if a.is_first(b) { b } else { a }
+        for i in 1..n { s.extra.push(p.add(q.sub(p).mul(i.to_f64() / n.to_f64()))) }
+    }
+}
+
+/// Keep a triangle that nothing cuts, divided at the extra points on its edges.
+fn Splitter.keep_whole(mut s: Splitter, t: Facet, from: Origin, turned: bool) {
+    if !s.extra.is_empty() && s.net.build(t, [], s.extra) {
+        for i in 0..s.net.cdt.t.len() { s.keep(s.net.corners(i), from, turned) }
+        return
+    }
+    s.keep(t.v, from, turned)
+}
+
+/// Split `t` along its cuts, place every region once and keep the wanted ones. False when that
+/// cannot be done exactly; nothing is kept then.
+fn Splitter.split_exactly(mut s: Splitter, t: Facet, from: Origin, other: Operand, is_a: bool) -> bool needs { Libm } {
+    if !s.find_cuts(t, other) { return false }
+    if s.segs.is_empty() {
+        let c = t.center()
+        let at = s.place(c, t.n, other)
+        if !s.coplanar.is_empty() {
+            for i in 0..3 {
+                if s.place(c.lerp(t.v[i], 0.9), t.n, other) != at { return false }
+            }
+        }
+        if verdict(s.op, is_a, at) is .Some(turned) { s.keep_whole(t, from, turned) }
+        return true
+    }
+    if !s.net.build(t, s.segs, s.extra) { return false }
+    let fate = Vec.with_capacity<Option<bool>>(s.net.largest.len())
+    for r in 0..s.net.largest.len() {
+        let c = s.net.corners(s.net.largest[r].1)
+        let at = s.place(c[0].add(c[1]).add(c[2]).mul(1.0 / 3.0), t.n, other)
+        fate.push(verdict(s.op, is_a, at))
+    }
+    for i in 0..s.net.cdt.t.len() {
+        if fate[s.net.zone[i].to_u64()] is .Some(turned) { s.keep(s.net.corners(i), from, turned) }
+    }
+    true
+}
+
+/// Split the triangles of one operand against the other one and keep what the operation wants.
+fn Splitter.run_side(mut s: Splitter, side: Operand, count: u64, other: Operand, is_a: bool, seam: Seam) needs { Libm } {
+    let root = other.tree.root
+    let divides = is_a && s.longest.is_finite() && s.longest > 0.0
+    s.extra.clear()
+    for i in 0..count {
+        let t = side.tris[i]
+        let from = side.from[i]
+        if !t.box.overlaps(root, 1e-5) {
+            if verdict(s.op, is_a, .Outside) is .Some(turned) { s.keep(t.v, from, turned) }
+            continue
+        }
+        if divides { s.divide_edges(t, root, seam) }
+        other.tree.near(t.box, 1e-5, mut s.stack, mut s.near)
+        if s.near.is_empty() {
+            if verdict(s.op, is_a, s.inside(t.center(), other)) is .Some(turned) { s.keep_whole(t, from, turned) }
+            continue
+        }
+        if s.exact && s.split_exactly(t, from, other, is_a) { continue }
+        s.split_by_planes(t, from, other, is_a)
+    }
+}

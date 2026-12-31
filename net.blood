@@ -1,0 +1,231 @@
+namespace sculta
+
+/// The most points one triangle may be divided at.
+const MAX_POINTS: u64 = 4096
+
+/// Points of a triangle's division, merged where they are closer than `MERGE`.
+struct Spots {
+    p: Vec<V3>
+    id: Vec<u32>
+    /// Points by grid cell, used when there are many.
+    cells: Map<(i64, i64, i64), Vec<u32>>
+    is_grid: bool
+}
+
+/// A triangle divided along segments.
+struct Net {
+    cdt: Cdt
+    /// The point in space of every point of `cdt`.
+    pts: Vec<V3>
+    spots: Spots
+    ids: Vec<u32>
+    late: Vec<(u64, V3)>
+    /// The region of every triangle.
+    zone: Vec<u32>
+    stack: Vec<u32>
+    /// The doubled area and the number of the largest triangle of every region.
+    largest: Vec<(f64, u64)>
+    /// The two axes of the plane that `cdt` works in, and whether the first one is mirrored.
+    u_axis: u8
+    v_axis: u8
+    mirrored: bool
+}
+
+fn Net.new() -> Net {
+    Net {
+        cdt: Cdt.new()
+        pts: []
+        spots: Spots { p: [], id: [], cells: Map.new(), is_grid: false }
+        ids: []
+        late: []
+        zone: []
+        stack: []
+        largest: []
+        u_axis: 0
+        v_axis: 1
+        mirrored: false
+    }
+}
+
+fn Net.corners(n: Net, i: u64) -> [V3; 3] {
+    let t = n.cdt.t[i]
+    [n.pts[t[0].to_u64()], n.pts[t[1].to_u64()], n.pts[t[2].to_u64()]]
+}
+
+fn cell_of(p: V3) -> (i64, i64, i64) {
+    let k = 1.0 / MERGE
+    ((p.x * k).floor().to_i64(), (p.y * k).floor().to_i64(), (p.z * k).floor().to_i64())
+}
+
+fn Spots.reset(mut s: Spots, is_grid: bool) {
+    s.p.clear()
+    s.id.clear()
+    if s.is_grid { s.cells.clear() }
+    s.is_grid = is_grid
+}
+
+fn Spots.add(mut s: Spots, p: V3, id: u32) {
+    if s.is_grid {
+        let at = s.p.len().to_u32()
+        let i = s.cells.ensure(cell_of(p), { [] })
+        s.cells.with_value_mut(i) { mut v => v.push(at) }
+    }
+    s.p.push(p)
+    s.id.push(id)
+}
+
+/// The number of a point within `MERGE` of `p`, or `NONE`.
+fn Spots.find(s: Spots, p: V3, axis: u8) -> u32 {
+    if !s.is_grid {
+        let u = p.on(axis)
+        for i in 0..s.p.len() {
+            let q = s.p[i]
+            if (q.on(axis) - u).abs() <= MERGE && q.sub(p).len_sq() <= MERGE * MERGE { return s.id[i] }
+        }
+        return NONE
+    }
+    let c = cell_of(p)
+    for x in c.0 - 1..=c.0 + 1 {
+        for y in c.1 - 1..=c.1 + 1 {
+            for z in c.2 - 1..=c.2 + 1 {
+                if s.cells.get_view((x, y, z)) is .Some(ids) {
+                    for i in ids {
+                        if s.p[i.to_u64()].sub(p).len_sq() <= MERGE * MERGE { return s.id[i.to_u64()] }
+                    }
+                }
+            }
+        }
+    }
+    NONE
+}
+
+fn Net.flat(n: Net, p: V3) -> P2 {
+    let u = p.on(n.u_axis)
+    P2 { x: if n.mirrored { -u } else { u }, y: p.on(n.v_axis) }
+}
+
+fn Net.insert(mut n: Net, p: V3) -> u32 fails { Stuck } {
+    let known = n.spots.find(p, n.u_axis)
+    if known != NONE { return known }
+    if n.cdt.p.len() >= MAX_POINTS { fail Stuck {} }
+    let id = n.cdt.insert(n.flat(p))?
+    if id.to_u64() == n.pts.len() { n.pts.push(p) }
+    if id.to_u64() >= n.pts.len() { fail Stuck {} }
+    n.spots.add(p, id)
+    id
+}
+
+/// Whether there are too many different points. Counting is cheaper than dividing in vain.
+fn Net.is_crowded(mut n: Net, t: Facet, segs: [(V3, V3)], extra: [V3]) -> bool {
+    n.spots.reset(true)
+    for i in 0..3 { n.spots.add(t.v[i], 0) }
+    for i in 0..extra.len() + 2 * segs.len() {
+        let k = i - std.num.min(i, extra.len())
+        let p = if i < extra.len() { extra[i] } else if k % 2 == 0 { segs[k / 2].0 } else { segs[k / 2].1 }
+        if n.spots.find(p, 0) != NONE { continue }
+        if n.spots.p.len() >= MAX_POINTS { return true }
+        n.spots.add(p, 0)
+    }
+    false
+}
+
+/// Divide `t` along `segs` and at the points `extra` of its edges. False when the result cannot be
+/// proved right: the pieces must tile `t` and no line may end inside it.
+fn Net.build(mut n: Net, t: Facet, segs: [(V3, V3)], extra: [V3]) -> bool {
+    n.try_build(t, segs, extra) catch { Stuck {} => return false }
+}
+
+fn Net.try_build(mut n: Net, t: Facet, segs: [(V3, V3)], extra: [V3]) -> bool fails { Stuck } {
+    // Drop the axis along which the normal is longest, and mirror to keep the winding.
+    let x = t.n.x.abs()
+    let y = t.n.y.abs()
+    let z = t.n.z.abs()
+    if x >= y && x >= z {
+        n.u_axis = 1
+        n.v_axis = 2
+        n.mirrored = t.n.x < 0.0
+    } else if y >= z {
+        n.u_axis = 2
+        n.v_axis = 0
+        n.mirrored = t.n.y < 0.0
+    } else {
+        n.u_axis = 0
+        n.v_axis = 1
+        n.mirrored = t.n.z < 0.0
+    }
+    let edges: [V3; 3] = [t.v[1].sub(t.v[0]), t.v[2].sub(t.v[1]), t.v[0].sub(t.v[2])]
+    let l0 = edges[0].length()
+    let l1 = edges[1].length()
+    let l2 = edges[2].length()
+    if l0.max(l1).max(l2) < 1e-5 { return false }
+    n.cdt.reset(n.flat(t.v[0]), n.flat(t.v[1]), n.flat(t.v[2]))?
+    if segs.len() + extra.len() >= MAX_POINTS && n.is_crowded(t, segs, extra) { return false }
+    n.pts.clear()
+    n.spots.reset(extra.len() + 2 * segs.len() > 256)
+    for i in 0..3 {
+        n.pts.push(t.v[i])
+        n.spots.add(t.v[i], i.to_u32())
+    }
+    let i0 = 1.0 / l0.max(1e-300)
+    let i1 = 1.0 / l1.max(1e-300)
+    let i2 = 1.0 / l2.max(1e-300)
+    let inv: [f64; 3] = [i0 * i0, i1 * i1, i2 * i2]
+    // Points on the edges first: that takes fewer flips.
+    for p in extra { let _ = n.insert(p)? }
+    n.late.clear()
+    n.ids.clear()
+    for i in 0..2 * segs.len() {
+        let p = if i % 2 == 0 { segs[i / 2].0 } else { segs[i / 2].1 }
+        if is_interior(t, edges, inv, p) {
+            n.late.push((i, p))
+            n.ids.push(NONE)
+        } else {
+            let id = n.insert(p)?
+            n.ids.push(id)
+        }
+    }
+    for i in 0..n.late.len() {
+        let (slot, p) = n.late[i]
+        let id = n.insert(p)?
+        n.ids[slot] = id
+    }
+    for i in 0..segs.len() { n.cdt.constrain(n.ids[2 * i], n.ids[2 * i + 1])? }
+    n.largest.clear()
+    if !segs.is_empty() {
+        for _ in 0..n.cdt.regions(mut n.zone, mut n.stack) { n.largest.push((0.0, 0)) }
+    }
+    let sum: f64 = 0.0
+    for i in 0..n.cdt.t.len() {
+        let a = n.cdt.area2(i)
+        if !(a > 0.0) { return false }
+        sum += a
+        if !segs.is_empty() {
+            let r = n.zone[i].to_u64()
+            if a > n.largest[r].0 { n.largest[r] = (a, i) }
+        }
+    }
+    let total = turn(n.cdt.p[0], n.cdt.p[1], n.cdt.p[2])
+    if !((sum - total).abs() <= 1e-9 * total.abs()) { return false }
+    if extra.is_empty() && n.late.is_empty() { return true }
+    // A line that ends inside leaves a point with an odd number of fixed edges.
+    let ends = Vec.filled<u32>(n.cdt.p.len(), 0)
+    for i in 0..n.cdt.t.len() {
+        for k in 0..3 {
+            if !n.cdt.is_fixed(i, k) { continue }
+            ends[n.cdt.t[i][NEXT[k]].to_u64()] += 1
+            ends[n.cdt.t[i][PREV[k]].to_u64()] += 1
+        }
+    }
+    for i in 3..ends.len() {
+        if ends[i] / 2 % 2 == 1 && is_interior(t, edges, inv, n.pts[i]) { return false }
+    }
+    true
+}
+
+/// Whether `p` is off all three edges.
+fn is_interior(t: Facet, edges: [V3; 3], inv: [f64; 3], p: V3) -> bool {
+    for i in 0..3 {
+        if !(p.sub(t.v[i]).cross(edges[i]).len_sq() * inv[i] > ON_LINE * ON_LINE) { return false }
+    }
+    true
+}

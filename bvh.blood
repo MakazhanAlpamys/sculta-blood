@@ -1,0 +1,264 @@
+namespace sculta
+
+/// One of the things a tree is built over: a sort key for each axis, and its index.
+@derive(Copy)
+struct Item {
+    k: [u64; 3]
+    id: u32
+}
+
+/// Up to four children. `count` is the number of leaf entries from `first`, or 0 for an inner node
+/// at `first`; an unused lane has `first == NONE`.
+struct BvhNode {
+    lo_x: [f64; 4]
+    lo_y: [f64; 4]
+    lo_z: [f64; 4]
+    hi_x: [f64; 4]
+    hi_y: [f64; 4]
+    hi_z: [f64; 4]
+    first: [u32; 4]
+    count: [u32; 4]
+}
+
+/// A box tree. A search meets the leaves in an order that upstream's results depend on, so the
+/// tree has to come out exactly as upstream builds it, down to the order inside a leaf.
+pub struct Bvh {
+    nodes: Vec<BvhNode>
+    order: Vec<u32>
+    pub root: Bounds
+}
+
+@inline
+fn Item.before(a: Item, b: Item, axis: u64) -> bool { a.k[axis] < b.k[axis] || (a.k[axis] == b.k[axis] && a.id < b.id) }
+
+fn BvhNode.empty() -> BvhNode {
+    BvhNode {
+        lo_x: [INF; 4]
+        lo_y: [INF; 4]
+        lo_z: [INF; 4]
+        hi_x: [NEG_INF; 4]
+        hi_y: [NEG_INF; 4]
+        hi_z: [NEG_INF; 4]
+        first: [NONE; 4]
+        count: [0; 4]
+    }
+}
+
+fn BvhNode.set(mut n: BvhNode, lane: u64, first: u32, count: u32, b: Bounds) {
+    n.lo_x[lane] = b.min.x
+    n.lo_y[lane] = b.min.y
+    n.lo_z[lane] = b.min.z
+    n.hi_x[lane] = b.max.x
+    n.hi_y[lane] = b.max.y
+    n.hi_z[lane] = b.max.z
+    n.first[lane] = first
+    n.count[lane] = count
+}
+
+/// Swaps that bring the middle one of 2 to 8 entries into place. Not all of them sort completely.
+const SWAPS: [[u8; 38]; 9] = [
+    [9; 38]
+    [9; 38]
+    [0, 1, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9]
+    [0, 1, 1, 2, 0, 1, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9]
+    [0, 1, 2, 3, 0, 2, 1, 3, 1, 2, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9]
+    [0, 1, 3, 4, 2, 4, 2, 3, 1, 4, 0, 3, 1, 3, 1, 2, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9]
+    [1, 2, 4, 5, 0, 2, 3, 5, 0, 1, 3, 4, 2, 5, 0, 3, 1, 4, 2, 4, 2, 3, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9]
+    [1, 2, 3, 4, 5, 6, 0, 2, 3, 5, 4, 6, 0, 1, 4, 5, 2, 6, 0, 4, 1, 5, 1, 3, 2, 4, 2, 3, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9]
+    [0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 1, 2, 5, 6, 0, 4, 3, 7, 1, 5, 2, 6, 2, 4, 3, 5, 3, 4, 9, 9, 9, 9]
+]
+
+@inline
+fn swap_items(mut v: Vec<Item>, a: u64, b: u64) {
+    let x = v[a]
+    v[a] = v[b]
+    v[b] = x
+}
+
+/// Sort `v[lo..hi]` along an axis.
+fn insertion_sort(mut v: Vec<Item>, lo: u64, hi: u64, axis: u64) {
+    for i in lo + 1..hi {
+        let x = v[i]
+        let k = i
+        while k > lo && x.before(v[k - 1], axis) {
+            v[k] = v[k - 1]
+            k -= 1
+        }
+        v[k] = x
+    }
+}
+
+fn median3(v: Vec<Item>, a: u64, b: u64, c: u64, axis: u64) -> u64 {
+    let x = v[a].before(v[b], axis)
+    if x != v[a].before(v[c], axis) { return a }
+    if v[b].before(v[c], axis) != x { c } else { b }
+}
+
+fn median3_deep(v: Vec<Item>, a: u64, b: u64, c: u64, n: u64, axis: u64) -> u64 {
+    if n * 8 < 64 { return median3(v, a, b, c, axis) }
+    let k = n / 8
+    let x = median3_deep(v, a, a + k * 4, a + k * 7, k, axis)
+    let y = median3_deep(v, b, b + k * 4, b + k * 7, k, axis)
+    let z = median3_deep(v, c, c + k * 4, c + k * 7, k, axis)
+    median3(v, x, y, z, axis)
+}
+
+/// Move the entries of `v[lo..hi]` that come before the one at `pivot` to the front, and the pivot
+/// behind them. Answers where the pivot is.
+fn partition(mut v: Vec<Item>, lo: u64, hi: u64, pivot: u64, axis: u64) -> u64 {
+    swap_items(mut v, lo, pivot)
+    let p = v[lo]
+    let base = lo + 1
+    let less = base
+    // The first entry is held aside; its place is the gap that the others rotate through.
+    let held = v[base]
+    let gap = base
+    for right in base + 1..hi {
+        let x = v[right]
+        v[gap] = v[less]
+        v[less] = x
+        gap = right
+        if x.before(p, axis) { less += 1 }
+    }
+    v[gap] = v[less]
+    v[less] = held
+    if held.before(p, axis) { less += 1 }
+    swap_items(mut v, lo, less - 1)
+    less - 1
+}
+
+/// Bring the entry that belongs at `mid` there, smaller ones before it and larger ones after it.
+/// The order within both parts is that of Rust's `select_nth_unstable_by`.
+fn select_at(mut v: Vec<Item>, from: u64, to: u64, mid: u64, axis: u64) {
+    let lo = from
+    let hi = to
+    let rounds: u64 = 0
+    while hi - lo > 16 && rounds < 16 {
+        rounds += 1
+        let k = (hi - lo) / 8
+        let pivot = if hi - lo < 64 {
+            median3(v, lo, lo + k * 4, lo + k * 7, axis)
+        } else {
+            median3_deep(v, lo, lo + k * 4, lo + k * 7, k, axis)
+        }
+        let at = partition(mut v, lo, hi, pivot, axis)
+        if at == mid { return }
+        if at < mid { lo = at + 1 } else { hi = at }
+    }
+    // Rust takes medians of medians after 16 rounds. That needs more than 100 000 entries.
+    insertion_sort(mut v, lo, hi, axis)
+}
+
+fn key_value(k: u64) -> f64 { std.f64.from_bits(if (k >> 63) != 0 { k ^ (1 << 63) } else { ~k }) }
+
+/// Split `v[lo..hi]` at its middle, along the axis on which the keys spread the most.
+fn halve(mut v: Vec<Item>, lo: u64, hi: u64) -> u64 {
+    let least = v[lo].k
+    let most = v[lo].k
+    for i in lo + 1..hi {
+        let k = v[i].k
+        for a in 0..3 {
+            if k[a] < least[a] { least[a] = k[a] }
+            if k[a] > most[a] { most[a] = k[a] }
+        }
+    }
+    let x = key_value(most[0]) - key_value(least[0])
+    let y = key_value(most[1]) - key_value(least[1])
+    let z = key_value(most[2]) - key_value(least[2])
+    let axis: u64 = if x >= y && x >= z { 0 } else if y >= z { 1 } else { 2 }
+    let n = hi - lo
+    let mid = lo + n / 2
+    if n > 8 {
+        select_at(mut v, lo, hi, mid, axis)
+    } else {
+        let i: u64 = 0
+        while i < 38 && SWAPS[n][i] != 9 {
+            let a = lo + SWAPS[n][i].to_u64()
+            let b = lo + SWAPS[n][i + 1].to_u64()
+            if v[b].before(v[a], axis) { swap_items(mut v, a, b) }
+            i += 2
+        }
+    }
+    mid
+}
+
+fn Bvh.build_node(mut t: Bvh, mut v: Vec<Item>, lo: u64, hi: u64, boxes: [Bounds]) -> (u32, Bounds) {
+    let at = t.nodes.len()
+    t.nodes.push(BvhNode.empty())
+    let mid = halve(mut v, lo, hi)
+    let ends: [u64; 5] = [lo, halve(mut v, lo, mid), mid, halve(mut v, mid, hi), hi]
+    let node = BvhNode.empty()
+    let all = Bounds.empty()
+    for lane in 0..4 {
+        let from = ends[lane]
+        let to = ends[lane + 1]
+        let b = Bounds.empty()
+        if to - from <= 4 {
+            for i in from..to { b.join(boxes[v[i].id.to_u64()]) }
+            node.set(lane, from.to_u32(), (to - from).to_u32(), b)
+        } else {
+            let child = t.build_node(mut v, from, to, boxes)
+            b = child.1
+            node.set(lane, child.0, 0, b)
+        }
+        all.join(b)
+    }
+    t.nodes[at] = move node
+    (at.to_u32(), all)
+}
+
+/// Grow a box to hold another one.
+pub fn Bounds.join(mut a: Bounds, b: Bounds) {
+    a.min = v3(a.min.x.min(b.min.x), a.min.y.min(b.min.y), a.min.z.min(b.min.z))
+    a.max = v3(a.max.x.max(b.max.x), a.max.y.max(b.max.y), a.max.z.max(b.max.z))
+}
+
+/// Build a tree over boxes. `centers` are points to sort by, one for each box.
+pub fn Bvh.build(boxes: [Bounds], centers: [V3]) -> Bvh {
+    let t = Bvh { nodes: [], order: [], root: Bounds.empty() }
+    let n = boxes.len()
+    if n == 0 { return t }
+    if n <= 4 {
+        let node = BvhNode.empty()
+        for i in 0..n {
+            node.set(i, i.to_u32(), 1, boxes[i])
+            t.root.join(boxes[i])
+            t.order.push(i.to_u32())
+        }
+        t.nodes.push(move node)
+        return t
+    }
+    let items = Vec.with_capacity<Item>(n)
+    for i in 0..n { items.push(Item { k: [order_key(centers[i].x), order_key(centers[i].y), order_key(centers[i].z)], id: i.to_u32() }) }
+    t.root = t.build_node(mut items, 0, n, boxes).1
+    t.order.clear()
+    for i in items { t.order.push(i.id) }
+    t
+}
+
+/// Collect every entry whose leaf box comes within `eps` of `b`.
+pub fn Bvh.near(t: Bvh, b: Bounds, eps: f64, mut stack: Vec<u32>, mut out: Vec<u32>) {
+    out.clear()
+    if t.nodes.is_empty() || !b.is_valid() { return }
+    let lo = v3(b.min.x - eps, b.min.y - eps, b.min.z - eps)
+    let hi = v3(b.max.x + eps, b.max.y + eps, b.max.z + eps)
+    let r = t.root
+    if r.max.x < lo.x || r.min.x > hi.x || r.max.y < lo.y || r.min.y > hi.y || r.max.z < lo.z || r.min.z > hi.z { return }
+    stack.clear()
+    stack.push(0)
+    while !stack.is_empty() {
+        let at = stack[stack.len() - 1].to_u64()
+        stack.truncate(stack.len() - 1)
+        for k in 0..4 {
+            let n = t.nodes[at]
+            if n.hi_x[k] < lo.x || n.lo_x[k] > hi.x || n.hi_y[k] < lo.y || n.lo_y[k] > hi.y || n.hi_z[k] < lo.z || n.lo_z[k] > hi.z { continue }
+            let first = n.first[k]
+            if first == NONE { continue }
+            if n.count[k] == 0 {
+                stack.push(first)
+            } else {
+                for i in first..first + n.count[k] { out.push(t.order[i.to_u64()]) }
+            }
+        }
+    }
+}

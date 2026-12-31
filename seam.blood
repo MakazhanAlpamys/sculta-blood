@@ -1,0 +1,40 @@
+namespace sculta
+
+/// The exact bits of a position.
+@derive(Copy, Eq, Hash)
+struct Spot {
+    x: u64
+    y: u64
+    z: u64
+}
+
+@inline
+fn spot_of(p: V3) -> Spot { Spot { x: p.x.to_bits(), y: p.y.to_bits(), z: p.z.to_bits() } }
+
+/// The border between the part of a mesh that a boolean rebuilds and the rest, which stays as it
+/// is. Border corners may not move, and a border edge counts as closed although only one of its
+/// faces is there. Positions are matched bit by bit, since vertices are renumbered.
+pub struct Seam {
+    spots: Set<Spot>
+    edges: Set<(Spot, Spot)>
+}
+
+pub fn Seam.none() -> Seam { Seam { spots: Set.new(), edges: Set.new() } }
+
+fn edge_spots(a: V3, b: V3) -> (Spot, Spot) {
+    let p = spot_of(a)
+    let q = spot_of(b)
+    if p.x < q.x || (p.x == q.x && (p.y < q.y || (p.y == q.y && p.z <= q.z))) { (p, q) } else { (q, p) }
+}
+
+pub fn Seam.is_none(s: Seam) -> bool { s.spots.len() == 0 }
+
+fn Seam.has_edge(s: Seam, a: V3, b: V3) -> bool { s.edges.len() > 0 && s.edges.contains(edge_spots(a, b)) }
+
+/// For every point whether it is on the border; empty when there is none.
+fn Seam.marks(s: Seam, p: [V3]) -> Vec<bool> {
+    if s.is_none() { return [] }
+    let out = Vec.with_capacity<bool>(p.len())
+    for v in p { out.push(s.spots.contains(spot_of(v))) }
+    out
+}
