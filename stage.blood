@@ -1,0 +1,129 @@
+namespace sculta
+
+/// A camera that goes into exported glTF files.
+struct Eyepoint {
+    name: str
+    at: V3
+    target: V3
+    up: V3
+    fov: f64
+    near: f64
+    far: Option<f64>
+}
+
+/// A light that goes into exported glTF files.
+struct Lamp {
+    name: str
+    /// "directional", "point" or "spot".
+    kind: str
+    color: [f64; 3]
+    intensity: f64
+    at: V3
+    target: V3
+    /// The angles in degrees between which a spot fades out.
+    inner: f64
+    outer: f64
+}
+
+/// The turn of something that looks from `at` to `target`, as a quaternion for glTF.
+fn look_turn(at: V3, target: V3, up: V3) -> [f64; 4] {
+    let way = y_up(target).sub(y_up(at))
+    // Cameras and lights look along -Z.
+    let z = (if way.len_sq() < 1e-12 { v3(0.0, 0.0, -1.0) } else { way.normalized() }).neg()
+    let above = y_up(up)
+    if above.len_sq() < 1e-12 || above.normalized().dot(z).abs() > 0.999 {
+        above = if z.y.abs() < 0.9 { Y_AXIS } else { Z_AXIS }
+    } else {
+        above = above.normalized()
+    }
+    let x = above.cross(z).normalized()
+    let y = z.cross(x).normalized()
+    let q: [f64; 4] = [0.0, 0.0, 0.0, 0.0]
+    if x.x + y.y + z.z > 0.0 {
+        let s = (x.x + y.y + z.z + 1.0).sqrt() * 2.0
+        q = [(y.z - z.y) / s, (z.x - x.z) / s, (x.y - y.x) / s, 0.25 * s]
+    } else if x.x > y.y && x.x > z.z {
+        let s = (1.0 + x.x - y.y - z.z).sqrt() * 2.0
+        q = [0.25 * s, (y.x + x.y) / s, (z.x + x.z) / s, (y.z - z.y) / s]
+    } else if y.y > z.z {
+        let s = (1.0 + y.y - x.x - z.z).sqrt() * 2.0
+        q = [(y.x + x.y) / s, 0.25 * s, (z.y + y.z) / s, (z.x - x.z) / s]
+    } else {
+        let s = (1.0 + z.z - x.x - y.y).sqrt() * 2.0
+        q = [(z.x + x.z) / s, (z.y + y.z) / s, 0.25 * s, (x.y - y.x) / s]
+    }
+    let l = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt().max(1e-12)
+    [q[0] / l, q[1] / l, q[2] / l, q[3] / l]
+}
+
+/// A list of numbers as JSON has it: `null` for those that it cannot express.
+fn json_reals(list: [f64]) -> str { json_list(list.to_vec().map({ x => json_real(x) })).print() }
+
+fn node_of(first: str, name: str, at: V3, turn: [f64; 4], k: f64) -> str {
+    let p = y_up(at).mul(k)
+    "{$first,\"name\":${json_text(name)},\"rotation\":${json_reals(turn)},\"translation\":${json_reals([p.x, p.y, p.z])}}"
+}
+
+/// The cameras as a field of a glTF file, and their nodes.
+fn cameras_json(list: [Eyepoint], k: f64) -> (str, Vec<str>) {
+    let items = Vec.new<str>()
+    let nodes = Vec.new<str>()
+    for i in 0..list.len() {
+        let c = list[i]
+        let far = if c.far is .Some(f) { ",\"zfar\":${json_real((f * k).max(0.1)).print()}" } else { "" }
+        items.push("{\"name\":${json_text(c.name)},\"perspective\":{\"yfov\":${json_num(to_radians(c.fov))}$far,\"znear\":${json_real((c.near * k).max(1e-4)).print()}},\"type\":\"perspective\"}")
+        nodes.push(node_of("\"camera\":$i", c.name, c.at, look_turn(c.at, c.target, c.up), k))
+    }
+    (if items.is_empty() { "" } else { "\"cameras\":[${std.text.join(items, ",")}]," }, nodes)
+}
+
+fn lamps_json(list: [Lamp], k: f64) -> (str, Vec<str>) {
+    let items = Vec.new<str>()
+    let nodes = Vec.new<str>()
+    for i in 0..list.len() {
+        let l = list[i]
+        let cone = if l.kind == "spot" { ",\"spot\":{\"innerConeAngle\":${json_num(to_radians(l.inner))},\"outerConeAngle\":${json_num(to_radians(l.outer))}}" } else { "" }
+        items.push("{\"color\":${json_reals(l.color)},\"intensity\":${json_num(l.intensity)},\"name\":${json_text(l.name)}$cone,\"type\":\"${l.kind}\"}")
+        nodes.push(node_of("\"extensions\":{\"KHR_lights_punctual\":{\"light\":$i}}", l.name, l.at, look_turn(l.at, l.target, Z_AXIS), k))
+    }
+    (if items.is_empty() { "" } else { "\"extensions\":{\"KHR_lights_punctual\":{\"lights\":[${std.text.join(items, ",")}]}}," }, nodes)
+}
+
+/// `camera`, `light` and `sun`.
+fn Scene.stage_call(mut s: Scene, name: str, a: Args) fails { Fault } {
+    let ctx = a.ctx
+    if name == "camera" {
+        let at = if a.arg(0, ["eye", "at", "pos"]) is .Some(v) { v.as_point(ctx)? } else { v3(3.0, -4.0, 2.5) }
+        let target = if a.arg(1, ["target", "look_at"]) is .Some(v) { v.as_point(ctx)? } else { ZERO }
+        let up = if a.arg(2, ["up"]) is .Some(v) { v.as_point(ctx)? } else { Z_AXIS }
+        let fov = a.num_or(3, ["fov", "fov_deg"], 35.0)?
+        if !(fov >= 1.0 && fov < 179.0) { fail fault("$ctx: fov must be in (1, 179) degrees (got ${num(fov)})") }
+        let near = a.num_key(["znear"], 0.01)?
+        let far: Option<f64> = .None
+        if a.key(["zfar"]) is .Some(v) { far = .Some(v.as_num(ctx)?) }
+        let title = if a.key(["name"]) is .Some(v) { v.as_text(ctx)? } else { "camera_${s.state.cameras.len()}" }
+        s.state.cameras.push(Eyepoint { name: title, at, target, up, fov, near, far })
+        return
+    }
+    let kind = "directional"
+    let from: u64 = 0
+    if name == "light" {
+        let word = if a.arg(0, ["kind", "type"]) is .Some(v) { v.as_text(ctx)? } else { "directional" }
+        kind = match std.text.ascii_lower_str(word) {
+            "directional" | "sun" | "dir" => "directional"
+            "point" | "omni" => "point"
+            "spot" => "spot"
+            other => fail fault("$ctx: unknown light kind '$other' (expected directional, point, or spot)")
+        }
+        if a.key(["kind", "type"]) is .None && !a.pos.is_empty() { from = 1 }
+    }
+    let at = if a.arg(from, ["at", "pos", "dir"]) is .Some(v) { v.as_point(ctx)? } else { v3(4.0, -4.0, 6.0) }
+    let target = if a.arg(from + 1, ["target", "look_at"]) is .Some(v) { v.as_point(ctx)? } else { ZERO }
+    let c = if a.arg(from + 2, ["color"]) is .Some(v) { v.as_point(ctx)? } else { v3(1.0, 1.0, 1.0) }
+    let intensity = a.num_or(from + 3, ["intensity"], 1.0)?
+    if !intensity.is_finite() || intensity < 0.0 { fail fault("$ctx: intensity must be finite and >= 0") }
+    let inner = a.num_key(["inner_cone"], 15.0)?.max(0.0).min(89.0)
+    let outer = a.num_key(["outer_cone"], 30.0)?.max(inner + 0.1).min(89.9)
+    let title = if a.key(["name"]) is .Some(v) { v.as_text(ctx)? } else { "${kind}_${s.state.lamps.len()}" }
+    s.state.lamps.push(Lamp { name: title, kind, color: [c.x.max(0.0).min(1.0), c.y.max(0.0).min(1.0), c.z.max(0.0).min(1.0)], intensity, at, target, inner, outer })
+}

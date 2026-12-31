@@ -1,0 +1,8 @@
+a = box(1)
+light()
+light("point", (1, 2, 3), color=(1, 0.5, 0), intensity=5)
+light("spot", (0, 0, 4), (0, 0, 0), inner_cone=10, outer_cone=5, name="key")
+light(kind="omni", at=(1, 0, 0))
+light(type="Dir")
+sun()
+sun((1, 1, 5), (0, 0, 0), (1, 1, 0.9), 3)

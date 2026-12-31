@@ -1,0 +1,2 @@
+a = box(1)
+sun(dir=(1, 0, 1), intensity=0, name="noon")

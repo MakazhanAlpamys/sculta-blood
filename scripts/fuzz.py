@@ -358,6 +358,30 @@ def queries(r):
         text += call + "\n"
     return text
 
+def fits(r):
+    """Shafts in holes, for `clearance` with `analytic=true`."""
+    size = r.choice([1.0, 1.0, 10.0, 0.05])
+    hole = size * r.uniform(0.3, 0.7)
+    shaft = hole * r.choice([0.98, 0.95, 0.9, 1.0, 1.02, 0.6, 0.995])
+    segs = lambda: r.choice([8, 12, 16, 24, 32, 48])
+    tall = size * r.uniform(0.5, 2)
+    deep = r.choice(["", "", f", at=(0, 0, {tall / 2:.5g})"])
+    text = f"a = {r.choice([f'box({2 * size:.5g}, {2 * size:.5g}, {tall:.5g})', f'cyl({size:.5g}, {tall:.5g}, segs={segs()})'])} | cut(cyl({hole:.5g}, {tall * r.choice([1.5, 2, 3]):.5g}, segs={segs()}{deep}))\n"
+    if r.random() < 0.2: text = f"a = pipe({size:.5g}, {hole:.5g}, {tall:.5g}, segs={segs()})\n"
+    text += f"b = cyl({shaft:.5g}, {tall * r.choice([0.5, 1, 1.5, 3]):.5g}, segs={segs()})"
+    if r.random() < 0.3: text += f" | add(cyl({size * r.uniform(0.4, 1.1):.5g}, {tall * 0.2:.5g}, segs={segs()}, at=(0, 0, {tall * r.choice([0.6, 0.55, 0.8, 0.2]):.5g})))"
+    if r.random() < 0.2: text += f" | cut(cyl({shaft * 0.5:.5g}, {tall * 4:.5g}, segs={segs()}))"
+    if r.random() < 0.2: text += f" | bevel(\"{r.choice(EDGES)}\", {size * 0.03:.5g})"
+    if r.random() < 0.5: text += f" | move({r.choice([0, hole - shaft, (hole - shaft) * 0.5, size * 0.01]):.8g}, {r.choice([0, 0, size * 0.005]):.5g}, {r.choice([0, tall / 2, tall * 0.3]):.5g})"
+    if r.random() < 0.1: text += f" | rot({r.choice([0.1, 0.5, 90, 180])}, 0, 0)"
+    if r.random() < 0.1: text += f" | scale({r.choice(['0.99', '1, 1, 2', '1.01, 1, 1'])})"
+    text += "\n"
+    if r.random() < 0.3:
+        turn = f"rot({r.choice([90, 180, 30])}, {r.choice([0, 45])}, 0)"
+        text += f"a = a | {turn}\nb = b | {turn}\n"
+    text += r.choice(["d = clearance(a, b, analytic=true)\n", "d = clearance(b, a, analytic=true)\n", "d = clearance(a, b, analytic=true)\nclearance(a=b, b=a, analytic=1)\n"])
+    return text + "e = box(1 + d)\n"
+
 def look(r):
     """Calls that change how a part is exported but not its shape."""
     colour = r.choice(["(1, 0, 0)", "(0.8, 0.25, 0.123)", "(0.2, 0.5, 0.9)", "(0.1, 0.1, 0.1, 0.5)"])
@@ -387,6 +411,10 @@ def exports(r):
     for i in range(r.choice([0, 0, 1, 2])):
         spots = "[" + ", ".join(point(r, 3 * size) for _ in range(r.randint(1, 4))) + "]"
         text += f"inst({r.choice(names)}, name=\"n{i}\", at={spots}{r.choice(['', f', rot={point(r, 90)}', ', scale=2', ', scale=[(1, 2, 3)]'])}{r.choice(['', ', group=' + chr(34) + 'g/h' + chr(34)])})\n"
+    for i in range(r.choice([0, 0, 0, 1, 2])):
+        there, back = point(r, 4 * size), r.choice(["", f", target={point(r, size)}"])
+        text += r.choice([f"camera({there}{back}{r.choice(['', ', fov=50', ', zfar=100', ', up=(0, 1, 0)', ', name=' + chr(34) + 'eye' + chr(34)])})\n", f"sun({there}{back})\n",
+                          f"light({r.choice(['', chr(34) + 'spot' + chr(34) + ', ', chr(34) + 'point' + chr(34) + ', '])}{there}{back}{r.choice(['', ', color=(1, 0.5, 0.2), intensity=20', ', inner_cone=5, outer_cone=40'])})\n"])
     some = f'["{r.choice(names)}"]'
     text += r.choice(["", "", f'group("g/h", {some}, pivot="base")\n', f'group("g", {some}, pivot={point(r, 2)})\n', 'pivot("center")\n', "smooth(80)\n", 'units("cm")\n'])
     return text
@@ -516,7 +544,7 @@ def check(script):
         out += compare_lint(script, "--no-strict " + random.Random(script.stem).choice(parity.LINTS)) + compare_lint(script, "")
     return want["exit"], out
 
-KINDS = {"booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "warps": warps, "remakes": remakes, "drawings": drawings, "queries": queries, "exports": exports, "bisect": bisect,
+KINDS = {"booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "warps": warps, "remakes": remakes, "drawings": drawings, "queries": queries, "fits": fits, "exports": exports, "bisect": bisect,
          "assembly": assembly, "mistakes": mistakes, "sessions": sessions}
 
 def main():

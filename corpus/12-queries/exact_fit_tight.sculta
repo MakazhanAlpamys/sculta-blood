@@ -1,0 +1,4 @@
+hub = pipe(2, 1, 2, segs=24)
+a = clearance(hub, cyl(1, 1, segs=24), analytic=true)
+b = clearance(hub, cyl(1.01, 1, segs=8), analytic=true)
+c = box(1, 1, 1 - a) | move(5, 0, 0)

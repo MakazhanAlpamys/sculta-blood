@@ -1,0 +1,2 @@
+a = text3d("óΩ´", 1, 0.2, font="tiny.ttf")
+b = text3d("😀", 1, 0.2, font="tiny.ttf") | move(0, 3, 0)

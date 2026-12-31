@@ -302,28 +302,52 @@ fn node_numbers(list: [f64]) -> str {
     "[${std.text.join(out, ",")}]"
 }
 
-/// The finished binary file. `is_shifted` marks a scene with a boolean that needed a shifted tool.
-fn Gltf.finish(g: Gltf, unit: Unit, is_shifted: bool) -> std.bytes.Bytes {
+/// The finished binary file. `is_whole` adds what belongs to the scene and not to a mesh: cameras,
+/// lights, and the mark of a boolean that needed a shifted tool.
+fn Gltf.finish(g: Gltf, s: State, is_whole: bool) -> std.bytes.Bytes {
+    let is_shifted = s.is_shifted && is_whole
+    let unit = s.unit
     let head = "{\"accessors\":[${std.text.join(g.accessors, ",")}],\"asset\":{\"extras\":{"
     if is_shifted { head.push("\"boolean_approximate\":true,") }
     head.push("\"sculta_unit\":\"${unit.symbol()}\",\"sculta_version\":\"0.6.0\",\"sculta_yup\":true},\"generator\":\"sculta-core 0.6.0\",\"version\":\"2.0\"},")
     head.push("\"bufferViews\":[${std.text.join(g.views, ",")}],\"buffers\":[{\"byteLength\":${g.bin.len()}}],")
-    if g.extensions.len() > 0 {
+    let cut = head.len()
+    let has_lamps = is_whole && !s.lamps.is_empty()
+    if g.extensions.len() > 0 || has_lamps {
         let names = Vec.new<str>()
         for x in g.extensions.items_view() { names.push("\"$x\"") }
         names.sort()
+        if has_lamps { names.push("\"KHR_lights_punctual\"") }
         head.push("\"extensionsUsed\":[${std.text.join(names, ",")}],")
     }
     if !g.materials.is_empty() { head.push("\"materials\":[${std.text.join(g.materials, ",")}],") }
     head.push("\"meshes\":[${std.text.join(g.meshes, ",")}],\"nodes\":[")
     // Upstream adds the unit, the version and the extras of the nodes to the finished text, which
-    // costs all other numbers a trip through its JSON library. The mark of a shifted tool is added
-    // later still, and costs another trip.
-    let json = reprint_json(std.bytes.of_str(head))
+    // costs all other numbers a trip through its JSON library. The mark of a shifted tool, cameras and
+    // lights are added later still, and cost another trip.
+    let (cameras, eyes) = cameras_json(s.cameras.view_of()[..if is_whole { s.cameras.len() } else { 0 }], unit.meters())
+    let (lamps, spots) = lamps_json(s.lamps.view_of()[..if is_whole { s.lamps.len() } else { 0 }], unit.meters())
+    eyes.append_move(spots)
+    let is_marked = is_shifted || !eyes.is_empty()
+    let json = reprint_json(std.bytes.of_str(head[..cut]))
+    let rest = reprint_json(std.bytes.of_str(head[cut..]))
+    if is_marked {
+        json = reprint_json(json)
+        rest = reprint_json(rest)
+    }
+    json.push_str(cameras)
+    json.push_str(lamps)
+    json.push_bytes(rest)
     let nodes = Vec.new<str>()
     for n in g.nodes { nodes.push(n.json()) }
-    json.push_str("${std.text.join(nodes, ",")}],\"scene\":0,\"scenes\":[{\"nodes\":[${join_numbers(g.roots)}]}]}")
-    if is_shifted { json = reprint_json(json) }
+    let own = std.bytes.of_str(std.text.join(nodes, ","))
+    if is_marked { json.push_bytes(reprint_json(own)) } else { json.push_bytes(own) }
+    let roots = g.roots.clone()
+    for i in 0..eyes.len() {
+        json.push_str(",${eyes[i]}")
+        roots.push(g.nodes.len() + i)
+    }
+    json.push_str("],\"scene\":0,\"scenes\":[{\"nodes\":[${join_numbers(roots)}]}]}")
     pad_to_four(mut json, ' ')
     let out = std.bytes.Bytes.with_capacity(28 + json.len() + g.bin.len())
     out.push_str("glTF")

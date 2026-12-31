@@ -1,0 +1,8 @@
+hub = pipe(3, 2, 2, segs=32)
+sleeve = pipe(1.9, 1.1, 2, segs=32)
+rod = cyl(1, 5, segs=32)
+a = clearance(hub, sleeve, analytic=true)
+b = clearance(sleeve, rod, analytic=true)
+c = clearance(hub, rod, analytic=true)
+both = sleeve | add(rod)
+d = clearance(hub, both, analytic=true)

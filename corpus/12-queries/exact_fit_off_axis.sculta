@@ -1,0 +1,5 @@
+hub = pipe(2, 1, 2, segs=16)
+pin = cyl(0.9, 1, segs=16) | move(0.04, 0.03, 0.2)
+a = clearance(hub, pin, analytic=true)
+loose = cyl(0.5, 1) | move(0.4, 0, 0)
+b = clearance(hub, loose, analytic=true)

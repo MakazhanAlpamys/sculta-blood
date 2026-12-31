@@ -1,0 +1,1 @@
+a = text3d("A", 1, 0, font="tiny.ttf")

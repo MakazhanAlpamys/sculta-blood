@@ -10,15 +10,18 @@ struct Panel {
 fn Mesh.panels(m: Mesh) -> Vec<Panel> {
     let out = Vec.with_capacity<Panel>(m.faces.len() * 2)
     let tris = Vec.new<Tri>()
-    for f in 0..m.faces.len() {
-        tris.clear()
-        m.triangulate(f, mut tris)
-        for t in tris {
-            let v = [m.at(t.a), m.at(t.b), m.at(t.c)]
-            out.push(Panel { v, box: Bounds.of(v) })
-        }
-    }
+    for f in 0..m.faces.len() { m.add_panels(f, mut tris, mut out) }
     out
+}
+
+/// Append the triangles of face `f`. `tris` is only working space.
+fn Mesh.add_panels(m: Mesh, f: u64, mut tris: Vec<Tri>, mut out: Vec<Panel>) {
+    tris.clear()
+    m.triangulate(f, mut tris)
+    for t in tris {
+        let v = [m.at(t.a), m.at(t.b), m.at(t.c)]
+        out.push(Panel { v, box: Bounds.of(v) })
+    }
 }
 
 fn tree_of(panels: [Panel]) -> Bvh {
@@ -363,15 +366,15 @@ fn closest_pair(a: [Panel], b: [Panel], box_a: Bounds, box_b: Bounds) -> Closest
     smallest_gap(a, b, .Some(tree_of(b)), box_b)
 }
 
+/// How far apart two boxes are along each axis; negative where they overlap.
+fn Bounds.gaps(a: Bounds, b: Bounds) -> V3 {
+    v3((a.min.x - b.max.x).max(b.min.x - a.max.x), (a.min.y - b.max.y).max(b.min.y - a.max.y), (a.min.z - b.max.z).max(b.min.z - a.max.z))
+}
+
 /// The smallest distance between two solids, and whether they touch or cross.
 fn clearance(a: Mesh, b: Mesh) -> Clearance needs { Libm } {
     let box_a = a.bounds()
     let box_b = b.bounds()
-    let boxes = v3(
-        (box_a.min.x - box_b.max.x).max(box_b.min.x - box_a.max.x)
-        (box_a.min.y - box_b.max.y).max(box_b.min.y - box_a.max.y)
-        (box_a.min.z - box_b.max.z).max(box_b.min.z - box_a.max.z)
-    )
     let tris_a = a.panels()
     let tris_b = b.panels()
     let gap = closest_pair(tris_a, tris_b, box_a, box_b)
@@ -391,12 +394,13 @@ fn clearance(a: Mesh, b: Mesh) -> Clearance needs { Libm } {
     } else if gap.sq.is_finite() && do_boxes_cross && (a.has_piece_within(tris_b, box_b) || b.has_piece_within(tris_a, box_a)) {
         contact = .Crossing
     }
-    Clearance { contact, distance: if contact == .Clear { gap.sq.sqrt() } else { 0.0 }, a: gap.a, b: gap.b, boxes }
+    Clearance { contact, distance: if contact == .Clear { gap.sq.sqrt() } else { 0.0 }, a: gap.a, b: gap.b, boxes: box_a.gaps(box_b) }
 }
 
 fn list3(p: V3) -> str { "[${fixed(p.x, 3)},${fixed(p.y, 3)},${fixed(p.z, 3)}]" }
 
-fn Clearance.text(c: Clearance, a: str, b: str) -> str {
-    if c.contact == .Clear { return "clearance($a, $b): CLEAR min_dist=${fixed(c.distance, 4)} closest_a=${list3(c.a)} closest_b=${list3(c.b)}" }
-    "clearance($a, $b): ${if c.contact == .Crossing { "INTERSECTING" } else { "CONTACT" }} (min_dist=0.0000, aabb_gap=${list3(c.boxes)})"
+/// `how` says how the distance was found and `more` gives further numbers, if there are any.
+fn Clearance.text(c: Clearance, parts: (str, str), how: str, more: str) -> str {
+    if c.contact == .Clear { return "clearance(${parts.0}, ${parts.1})$how: CLEAR min_dist=${fixed(c.distance, 4)}$more closest_a=${list3(c.a)} closest_b=${list3(c.b)}" }
+    "clearance(${parts.0}, ${parts.1})$how: ${if c.contact == .Crossing { "INTERSECTING" } else { "CONTACT" }} (min_dist=0.0000$more, aabb_gap=${list3(c.boxes)})"
 }

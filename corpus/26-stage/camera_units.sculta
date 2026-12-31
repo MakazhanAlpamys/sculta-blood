@@ -1,0 +1,4 @@
+units("mm")
+a = box(10)
+camera((30, -30, 20), fov_deg=60, zfar=1000)
+light("point", at=(50, 0, 50))

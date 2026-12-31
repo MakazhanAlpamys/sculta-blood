@@ -1,0 +1,2 @@
+a = box(1)
+light("spot", color=(2, -1, 0.5), outer_cone=200, inner_cone=-4)

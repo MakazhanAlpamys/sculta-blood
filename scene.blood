@@ -127,6 +127,8 @@ pub struct State {
     pub is_shifted: bool
     /// How many operations ran.
     pub ops: u32
+    cameras: Vec<Eyepoint>
+    lamps: Vec<Lamp>
 }
 
 pub struct Scene {
@@ -171,6 +173,8 @@ pub fn Scene.new() -> Scene {
         consumed: []
         is_shifted: false
         ops: 0
+        cameras: []
+        lamps: []
     }
     Scene {
         state

@@ -233,15 +233,16 @@ fn rounded_each(given: [V3], segs_in: u64, closed: bool) -> Vec<P2> needs { Libm
     }
     let out = Vec.with_capacity<P2>(n * (segs + 1))
     for i in 0..n {
-        if !add_trimmed_corner(mut out, corners[i], trims[i], halves[i], segs) { add_apart(mut out, pts[i]) }
+        if !add_trimmed_corner(mut out, corners[i], trims[i], halves[i], segs) { add_apart(mut out, pts[i], 1e-9) }
     }
     if closed && out.len() > 1 && gap(out[0], out[out.len() - 1]) <= 1e-9 { out.truncate(out.len() - 1) }
     if out.len() > 4096 { fail BadShape { why: "fillet2d output length (${out.len()}) exceeds limit (4096)" } }
     out
 }
 
-fn add_apart(mut out: Vec<P2>, p: P2) needs { Libm } {
-    if out.is_empty() || gap(p, out[out.len() - 1]) > 1e-9 { out.push(p) }
+/// Append a point unless it is within `tol` of the last one.
+fn add_apart(mut out: Vec<P2>, p: P2, tol: f64) needs { Libm } {
+    if out.is_empty() || gap(p, out[out.len() - 1]) > tol { out.push(p) }
 }
 
 /// An arc that starts and ends `trim` away from the corner. Both directions of `c` are unit vectors.
@@ -260,7 +261,7 @@ fn add_trimmed_corner(mut out: Vec<P2>, c: Corner, trim: f64, half: f64, segs: u
     while sweep <= -PI { sweep += 2.0 * PI }
     while sweep > PI { sweep -= 2.0 * PI }
     for k in 0..=segs {
-        add_apart(mut out, if k == 0 { from } else if k == segs { to } else { center.on_ellipse(r, r, start + sweep * (k.to_f64() / segs.to_f64())) })
+        add_apart(mut out, if k == 0 { from } else if k == segs { to } else { center.on_ellipse(r, r, start + sweep * (k.to_f64() / segs.to_f64())) }, 1e-9)
     }
     true
 }

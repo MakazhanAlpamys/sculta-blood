@@ -1,0 +1,3 @@
+a = box(1)
+b = box(1) | move(2, 0, 0)
+c = clearance(a, b, analytic="yes")

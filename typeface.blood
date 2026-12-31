@@ -1,0 +1,323 @@
+namespace sculta
+
+/// The end of a font came where more was expected.
+@derive(Copy)
+struct CutShort {}
+
+/// Where a table lies in a font file.
+@derive(Copy)
+struct Span {
+    from: u64
+    to: u64
+}
+
+/// A TrueType font.
+struct Typeface {
+    data: Vec<u8>
+    /// Font units in the height of a letter.
+    units: f64
+    has_long_places: bool
+    glyphs: u64
+    widths_known: u64
+    cmap: Span
+    loca: Span
+    glyf: Span
+    hmtx: Span
+}
+
+/// A big-endian number of `n` bytes at `at` from the start of `s`.
+fn read_be(data: [u8], s: Span, at: u64, n: u64) -> u64 fails { CutShort } {
+    if s.from + at + n > s.to { fail CutShort {} }
+    let x: u64 = 0
+    for i in 0..n { x = x << 8 | data[s.from + at + i].to_u64() }
+    x
+}
+
+/// The same for two bytes with a sign.
+fn read_signed(data: [u8], s: Span, at: u64) -> i64 fails { CutShort } {
+    let x = read_be(data, s, at, 2)?.to_i64()
+    if x >= 0x8000 { x - 0x10000 } else { x }
+}
+
+/// The table called `name` in a font file.
+fn find_table(tables: Map<str, Span>, name: str) -> Span fails { BadShape } {
+    tables.lookup(name) ?? fail BadShape { why: "font: missing '$name' table${if name == "glyf" { " (not TrueType outlines)" } else { "" }}" }
+}
+
+fn Typeface.read(move data: Vec<u8>) -> Typeface fails { BadShape } {
+    let all = Span { from: 0, to: data.len() }
+    if data.len() < 12 { fail BadShape { why: "font: file too short to be a TrueType (.ttf) font" } }
+    let kind = read_be(data, all, 0, 4) ?? 0
+    if kind == 0x4F54_544F { fail BadShape { why: "font: OpenType CFF (.otf) outlines are not supported; provide a TrueType (.ttf) font" } }
+    // 1.0 or "true"
+    if kind != 0x0001_0000 && kind != 0x7472_7565 { fail BadShape { why: "font: unrecognized header (expected TrueType .ttf)" } }
+    let tables = Map.new<str, Span>()
+    for i in 0..read_be(data, all, 4, 2) ?? 0 {
+        let at = 12 + i * 16
+        let _ = read_be(data, all, at, 4) catch { CutShort {} => fail BadShape { why: "font: truncated table directory" } }
+        let from = read_be(data, all, at + 8, 4) catch { CutShort {} => fail BadShape { why: "font: bad table offset" } }
+        let len = read_be(data, all, at + 12, 4) catch { CutShort {} => fail BadShape { why: "font: bad table length" } }
+        if from + len > data.len() { continue }
+        let name = std.text.from_utf8_slice(data[at..at + 4]) ?? continue
+        tables.insert(name, Span { from, to: from + len })
+    }
+    let head = find_table(tables, "head")?
+    let maxp = find_table(tables, "maxp")?
+    let hhea = find_table(tables, "hhea")?
+    let cmap = find_table(tables, "cmap")?
+    let loca = find_table(tables, "loca")?
+    let glyf = find_table(tables, "glyf")?
+    let hmtx = find_table(tables, "hmtx")?
+    let units = read_be(data, head, 18, 2) catch { CutShort {} => fail BadShape { why: "font: truncated head" } }
+    if units < 16 { fail BadShape { why: "font: invalid unitsPerEm" } }
+    let places = read_be(data, head, 50, 2) catch { CutShort {} => fail BadShape { why: "font: truncated head" } }
+    let glyphs = read_be(data, maxp, 4, 2) catch { CutShort {} => fail BadShape { why: "font: truncated maxp" } }
+    let widths_known = read_be(data, hhea, 34, 2) catch { CutShort {} => fail BadShape { why: "font: truncated hhea" } }
+    Typeface { data: move data, units: units.to_f64(), has_long_places: places != 0, glyphs, widths_known, cmap, loca, glyf, hmtx }
+}
+
+/// The number of the glyph for a character; 0 is the one for characters that the font lacks.
+fn Typeface.glyph_for(t: Typeface, c: u64) -> u64 {
+    let d = t.data.view_of()
+    let by_range: Option<u64> = .None
+    let by_segment: Option<u64> = .None
+    for i in 0..read_be(d, t.cmap, 2, 2) ?? 0 {
+        let platform = read_be(d, t.cmap, 4 + i * 8, 2) ?? break
+        let at = read_be(d, t.cmap, 8 + i * 8, 4) ?? break
+        let format = read_be(d, t.cmap, at, 2) ?? continue
+        if platform != 0 && platform != 3 { continue }
+        if format == 12 { by_range = .Some(at) } else if format == 4 && by_segment is .None { by_segment = .Some(at) }
+    }
+    if by_range is .Some(table) {
+        for i in 0..std.num.min(read_be(d, t.cmap, table + 12, 4) ?? 0, 65_536) {
+            let at = table + 16 + i * 12
+            let first = read_be(d, t.cmap, at, 4) ?? break
+            let last = read_be(d, t.cmap, at + 4, 4) ?? break
+            let glyph = read_be(d, t.cmap, at + 8, 4) ?? break
+            if c >= first && c <= last { return (glyph + (c - first)) & 0xFFFF }
+        }
+    }
+    let .Some(table) = by_segment else { return 0 }
+    if c > 0xFFFF { return 0 }
+    let count = (read_be(d, t.cmap, table + 6, 2) ?? 0) / 2
+    let firsts = table + 16 + count * 2
+    for i in 0..count {
+        let last = read_be(d, t.cmap, table + 14 + i * 2, 2) ?? 0
+        let first = read_be(d, t.cmap, firsts + i * 2, 2) ?? 0
+        if c < first || c > last { continue }
+        let shift = read_be(d, t.cmap, firsts + (count + i) * 2, 2) ?? 0
+        let at = firsts + (count * 2 + i) * 2
+        let list = read_be(d, t.cmap, at, 2) ?? 0
+        if list == 0 { return (c + shift) & 0xFFFF }
+        let glyph = read_be(d, t.cmap, at + list + (c - first) * 2, 2) ?? 0
+        return if glyph == 0 { 0 } else { (glyph + shift) & 0xFFFF }
+    }
+    0
+}
+
+/// How far the next letter is from this one.
+fn Typeface.width_of(t: Typeface, glyph: u64) -> f64 {
+    let at = std.num.min(glyph, if t.widths_known == 0 { 0 } else { t.widths_known - 1 })
+    (read_be(t.data, t.hmtx, at * 4, 2) ?? (t.units * 0.5).to_u64()).to_f64()
+}
+
+/// The outlines of a glyph in font units. `depth` counts the glyphs that it is a part of.
+fn Typeface.outlines_of(t: Typeface, glyph: u64, depth: u64) -> Vec<Vec<P2>> needs { Libm } {
+    if depth > 6 || glyph >= t.glyphs { return [] }
+    let size: u64 = if t.has_long_places { 4 } else { 2 }
+    let unit: u64 = if t.has_long_places { 1 } else { 2 }
+    let from = read_be(t.data, t.loca, glyph * size, size) ?? return []
+    let to = read_be(t.data, t.loca, (glyph + 1) * size, size) ?? return []
+    if to <= from || t.glyf.from + to * unit > t.glyf.to { return [] }
+    let at = Span { from: t.glyf.from + from * unit, to: t.glyf.from + to * unit }
+    let count = read_signed(t.data, at, 0) ?? return []
+    if count < 0 { return t.joined_outlines(at, depth + 1) }
+    simple_outlines(t.data, at, count.to_u64()) ?? []
+}
+
+/// One coordinate of all points, each stored as the way from the one before. In `flags`, `short` marks
+/// those of one byte; `same` gives their sign, and marks the others that do not move.
+fn read_steps(data: [u8], s: Span, mut at: u64, flags: [u8], short: u8, same: u8) -> Vec<f64> fails { CutShort } {
+    let out = Vec.with_capacity<f64>(flags.len())
+    let x: i64 = 0
+    for f in flags {
+        if f & short != 0 {
+            let step = read_be(data, s, at, 1)?.to_i64()
+            at += 1
+            x += if f & same != 0 { step } else { -step }
+        } else if f & same == 0 {
+            x += read_signed(data, s, at)?
+            at += 2
+        }
+        out.push(x.to_f64())
+    }
+    out
+}
+
+fn simple_outlines(data: [u8], s: Span, count: u64) -> Vec<Vec<P2>> needs { Libm } fails { CutShort } {
+    let out = Vec.new<Vec<P2>>()
+    if count == 0 { return out }
+    let ends = Vec.with_capacity<u64>(count)
+    for i in 0..count { ends.push(read_be(data, s, 10 + i * 2, 2)?) }
+    let total = ends[count - 1] + 1
+    let at = 12 + count * 2 + read_be(data, s, 10 + count * 2, 2)?
+    let flags = Vec.with_capacity<u8>(total)
+    while flags.len() < total {
+        let f = read_be(data, s, at, 1)?.to_u8()
+        at += 1
+        flags.push(f)
+        if f & 8 == 0 { continue }
+        let more = read_be(data, s, at, 1)?
+        at += 1
+        for _ in 0..std.num.min(more, total - flags.len()) { flags.push(f) }
+    }
+    let xs = read_steps(data, s, mut at, flags, 2, 16)?
+    let ys = read_steps(data, s, mut at, flags, 4, 32)?
+    let from: u64 = 0
+    for end in ends {
+        if end < from || end >= total { break }
+        let points = Vec.with_capacity<(P2, bool)>(end + 1 - from)
+        for i in from..=end { points.push((P2 { x: xs[i], y: ys[i] }, flags[i] & 1 != 0)) }
+        let flat = flat_outline(points)
+        if flat.len() >= 3 && (0.5 * outline_area2(flat)).abs() > 1e-6 { out.push(move flat) }
+        from = end + 1
+    }
+    out
+}
+
+/// A glyph made of other glyphs, such as a letter with an accent.
+fn Typeface.joined_outlines(t: Typeface, s: Span, depth: u64) -> Vec<Vec<P2>> needs { Libm } {
+    let out = Vec.new<Vec<P2>>()
+    let at: u64 = 10
+    loop {
+        let more = t.add_joined(s, mut at, depth, mut out) ?? false
+        if !more { return out }
+    }
+}
+
+/// Add the next part of such a glyph. Returns whether another one follows.
+fn Typeface.add_joined(t: Typeface, s: Span, mut at: u64, depth: u64, mut out: Vec<Vec<P2>>) -> bool needs { Libm } fails { CutShort } {
+    let d = t.data.view_of()
+    let flags = read_be(d, s, at, 2)?
+    let glyph = read_be(d, s, at + 2, 2)?
+    at += 4
+    let dx: i64 = 0
+    let dy: i64 = 0
+    if flags & 1 != 0 {
+        dx = read_signed(d, s, at)?
+        dy = read_signed(d, s, at + 2)?
+        at += 4
+    } else {
+        let pair = read_signed(d, s, at)?
+        // The low byte with its sign, and the high one.
+        dy = ((pair & 0xFF) ^ 0x80) - 0x80
+        dx = pair >> 8
+        at += 2
+    }
+    // Otherwise these are the numbers of points to put on each other, which is not supported.
+    if flags & 2 == 0 {
+        dx = 0
+        dy = 0
+    }
+    let turn: [f64; 4] = [1.0, 0.0, 0.0, 1.0]
+    let count: u64 = if flags & 8 != 0 { 1 } else if flags & 0x40 != 0 { 2 } else if flags & 0x80 != 0 { 4 } else { 0 }
+    let list: [f64; 4] = [0.0, 0.0, 0.0, 0.0]
+    for i in 0..count { list[i] = read_signed(d, s, at + i * 2)?.to_f64() / 16384.0 }
+    at += count * 2
+    if count == 1 { turn = [list[0], 0.0, 0.0, list[0]] }
+    if count == 2 { turn = [list[0], 0.0, 0.0, list[1]] }
+    if count == 4 { turn = list }
+    for c in t.outlines_of(glyph, depth) {
+        out.push(c.map { p => P2 { x: turn[0] * p.x + turn[2] * p.y + dx.to_f64(), y: turn[1] * p.x + turn[3] * p.y + dy.to_f64() } })
+    }
+    flags & 0x20 != 0
+}
+
+fn halfway(a: P2, b: P2) -> P2 { P2 { x: 0.5 * (a.x + b.x), y: 0.5 * (a.y + b.y) } }
+
+/// An outline of straight lines from points on it (`true`) and control points of its curves.
+fn flat_outline(points: [(P2, bool)]) -> Vec<P2> needs { Libm } {
+    let out = Vec.new<P2>()
+    let n = points.len()
+    if n < 2 { return out }
+    let first = n
+    for i in 0..n {
+        if points[i].1 {
+            first = i
+            break
+        }
+    }
+    let ring = Vec.with_capacity<(P2, bool)>(n + 2)
+    if first < n {
+        for i in 0..=n { ring.push(points[(first + i) % n]) }
+    } else {
+        let start = halfway(points[n - 1].0, points[0].0)
+        ring.push((start, true))
+        for p in points { ring.push(p) }
+        ring.push((start, true))
+    }
+    let i: u64 = 0
+    while i + 1 < ring.len() {
+        let a = ring[i].0
+        if ring[i + 1].1 {
+            add_apart(mut out, a, 1e-4)
+            i += 1
+            continue
+        }
+        let b = ring[i + 1].0
+        // Two control points in a row have a point of the outline halfway between them.
+        let ends_there = i + 2 < ring.len() && ring[i + 2].1
+        let c = if ends_there { ring[i + 2].0 } else if i + 2 < ring.len() { halfway(b, ring[i + 2].0) } else { ring[0].0 }
+        for k in 0..4 {
+            let t = k.to_f64() / 4.0
+            let s = 1.0 - t
+            add_apart(mut out, P2 { x: s * s * a.x + 2.0 * s * t * b.x + t * t * c.x, y: s * s * a.y + 2.0 * s * t * b.y + t * t * c.y }, 1e-4)
+        }
+        if !ends_there { ring[i + 1] = (c, true) }
+        i += if ends_there { 2 } else { 1 }
+    }
+    if out.len() >= 2 && out[0].gap(out[out.len() - 1]) < 1e-4 { out.truncate(out.len() - 1) }
+    out
+}
+
+/// Raised letters in a font of the user, centred on the origin.
+fn make_font_text(text: str, move data: Vec<u8>, height: f64, depth: f64, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    if !height.is_finite() || height <= 1e-6 { fail BadShape { why: "text3d: height must be finite and > 0 (got ${num(height)})" } }
+    if !depth.is_finite() || depth <= 1e-6 { fail BadShape { why: "text3d: depth must be finite and > 0 (got ${num(depth)})" } }
+    let font = Typeface.read(move data)?
+    let k = height / font.units
+    let half = depth * 0.5
+    let m = Mesh.new()
+    let pen: f64 = 0.0
+    let is_drawn = false
+    let at: u64 = 0
+    while at < text.len() {
+        let next = std.text.decode_char(text, at)
+        at += next.len
+        let code: u32 = next.c
+        let glyph = font.glyph_for(code.to_u64())
+        let loops = font.outlines_of(glyph, 0).map { c => c.map { p => P2 { x: pen + p.x * k, y: p.y * k } } }
+        let outers = Vec.new<Vec<P2>>()
+        let holes = Vec.new<Vec<P2>>()
+        for i in 0..loops.len() {
+            let around: u64 = 0
+            for j in 0..loops.len() {
+                if j != i && is_inside(loops[i][0], loops[j]) { around += 1 }
+            }
+            if around % 2 == 0 { outers.push(wound(loops[i], true)) } else { holes.push(wound(loops[i], false)) }
+        }
+        for o in outers {
+            let own = Vec.new<Vec<P2>>()
+            for h in holes {
+                if is_inside(h[0], o) { own.push(h.clone()) }
+            }
+            m.append(make_extrusion_with_holes(o, own, -half, half, op)?)
+            is_drawn = true
+        }
+        pen += font.width_of(glyph) * k
+    }
+    if !is_drawn { fail BadShape { why: "text3d: font produced no outline geometry for '$text'" } }
+    let box = m.bounds()
+    if box.is_valid() { m.translate(v3(-(0.5 * (box.min.x + box.max.x)), -(0.5 * (box.min.y + box.max.y)), 0.0)) }
+    m
+}

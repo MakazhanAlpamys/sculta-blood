@@ -1,0 +1,194 @@
+namespace sculta
+
+/// A round hole or shaft of a part, as `clearance(analytic=true)` sees it.
+struct Bush {
+    origin: V3
+    axis: V3
+    radius: f64
+    is_bore: bool
+    /// Where it starts and ends along `axis`.
+    lo: f64
+    hi: f64
+    faces: Vec<u32>
+    /// How close the flat walls that stand for the cylinder come to its axis.
+    inner: f64
+}
+
+fn Mesh.bushes(m: Mesh) -> Vec<Bush> {
+    let out = Vec.new<Bush>()
+    if m.surfaces.is_empty() || m.faces.is_empty() { return out }
+    let diag = m.bounds().size().length().max(1e-9)
+    let usable = Vec.with_capacity<bool>(m.faces.len())
+    for f in 0..m.faces.len() { usable.push(m.corners(f).len() >= 3) }
+    for w in m.round_walls(usable, (1e-4 * diag).max(1e-7)) {
+        let s = w.surf
+        let axis = main_direction(s.axis)
+        let .Some((lo, hi)) = m.span_of(w, axis, diag) else { continue }
+        if !(hi - lo).is_finite() || hi - lo <= 1e-9 { continue }
+        let inner = s.radius
+        for f in w.faces {
+            let around = m.corners(f.to_u64())
+            for i in 0..around.len() {
+                let p = m.at(around[i])
+                let q = m.at(around[(i + 1) % around.len()])
+                if (q.dot(axis) - p.dot(axis)).abs() > 1e-4 * diag { continue }
+                let d = p.add(q).mul(0.5).sub(s.origin)
+                let r = d.sub(axis.mul(d.dot(axis))).length()
+                if r > 1e-9 && r < inner { inner = r }
+            }
+        }
+        out.push(Bush { origin: s.origin, axis, radius: s.radius, is_bore: !w.same_sense, lo, hi, faces: w.faces.clone(), inner })
+    }
+    out
+}
+
+/// A shaft in a hole.
+@derive(Copy)
+struct Fit {
+    bore: u64
+    shaft: u64
+    is_bore_first: bool
+    /// The distance between the axes.
+    offset: f64
+    /// The gap on the narrow side; negative when the shaft is too thick.
+    gap: f64
+    at_bore: V3
+    at_shaft: V3
+}
+
+/// Whether another cylinder lies between radii `r0` and `r1` from the axis.
+fn is_shielded(list: [Bush], skip: u64, bore: Bush, span: (f64, f64), r0: f64, r1: f64) -> bool {
+    let eps = 1e-6 * r1.max(1.0)
+    for i in 0..list.len() {
+        let c = list[i]
+        if i == skip || c.axis.dot(bore.axis).abs() < 1.0 - 1e-5 || c.hi.min(span.1) - c.lo.max(span.0) <= 1e-9 { continue }
+        let d = c.origin.sub(bore.origin)
+        let off = d.sub(bore.axis.mul(d.dot(bore.axis))).length()
+        if off < r1 && c.radius > r0 + eps && c.radius < r1 - eps { return true }
+    }
+    false
+}
+
+/// Look for a tighter fit than `best` among the holes of one part and the shafts of the other.
+fn tightest_fit(bores: [Bush], shafts: [Bush], is_bore_first: bool, mut best: Option<Fit>) {
+    for i in 0..bores.len() {
+        let bore = bores[i]
+        if !bore.is_bore { continue }
+        let u = bore.axis
+        for j in 0..shafts.len() {
+            let shaft = shafts[j]
+            if shaft.is_bore || u.dot(shaft.axis).abs() < 1.0 - 1e-5 { continue }
+            let is_along = u.dot(shaft.axis) >= 0.0
+            let lo = bore.lo.max(if is_along { shaft.lo } else { -shaft.hi })
+            let hi = bore.hi.min(if is_along { shaft.hi } else { -shaft.lo })
+            if hi - lo <= 1e-9 { continue }
+            let delta = shaft.origin.sub(bore.origin)
+            let offset = delta.sub(u.mul(delta.dot(u))).length()
+            if offset >= bore.radius { continue }
+            let r0 = bore.radius.min(shaft.radius)
+            let r1 = bore.radius.max(shaft.radius)
+            if is_shielded(bores, i, bore, (lo, hi), r0, r1) || is_shielded(shafts, j, bore, (lo, hi), r0, r1) { continue }
+            let gap = bore.radius - shaft.radius - offset
+            if best is .Some(b) && !(gap < b.gap) { continue }
+            let mid = 0.5 * (lo + hi)
+            let p = bore.origin.add(u.mul(mid - bore.origin.dot(u)))
+            let q = shaft.origin.add(u.mul(mid - shaft.origin.dot(u)))
+            let way = if offset > 1e-12 { q.sub(p).normalized() } else { ortho_dir(u, ZERO) }
+            best = .Some(Fit { bore: i, shaft: j, is_bore_first, offset, gap, at_bore: p.add(way.mul(bore.radius)), at_shaft: q.add(way.mul(shaft.radius)) })
+        }
+    }
+}
+
+/// The shaft made so thin that the flat walls of the hole cannot touch it, or `None` when it is thin
+/// enough already.
+fn slimmed(m: Mesh, shaft: Bush, bore: Bush, fit: Fit) -> Option<Mesh> {
+    let scale = bore.radius.max(shaft.radius).max(1e-12)
+    let room = bore.inner - fit.offset
+    let safe = (room - 2.0 * fit.gap.max(0.0)).min(room * 0.99)
+    if !(shaft.radius > safe && room > 1e-6 * scale) { return .None }
+    let k = (safe.max(0.5 * room).max(1e-6 * scale) / shaft.radius).max(0.01).min(0.999)
+    let reach = shaft.radius + 1e-4 * scale
+    let out = m.clone()
+    for i in 0..out.verts.len() {
+        let d = out.verts[i].sub(shaft.origin)
+        let along = shaft.axis.mul(d.dot(shaft.axis))
+        let radial = d.sub(along)
+        let r = radial.length()
+        if r > 1e-12 && r <= reach { out.verts[i] = shaft.origin.add(along).add(radial.mul(k)) }
+    }
+    .Some(move out)
+}
+
+/// The triangles of `m`, and which of them belong to `faces`.
+fn Mesh.marked_panels(m: Mesh, faces: [u32]) -> (Vec<Panel>, Vec<bool>) {
+    let is_wall = Vec.filled<bool>(m.faces.len(), false)
+    for f in faces { is_wall[f.to_u64()] = true }
+    let panels = Vec.with_capacity<Panel>(m.faces.len() * 2)
+    let marks = Vec.with_capacity<bool>(m.faces.len() * 2)
+    let tris = Vec.new<Tri>()
+    for f in 0..m.faces.len() {
+        m.add_panels(f, mut tris, mut panels)
+        while marks.len() < panels.len() { marks.push(is_wall[f]) }
+    }
+    (move panels, move marks)
+}
+
+/// The smallest distance that is not between the wall of the hole and the wall of the shaft.
+fn gap_beside(a: Mesh, bore: Bush, b: Mesh, shaft: Bush) -> Closest {
+    let (first, is_bore) = a.marked_panels(bore.faces)
+    let (second, is_shaft) = b.marked_panels(shaft.faces)
+    let best = Closest { sq: INF, a: ZERO, b: ZERO }
+    for i in 0..first.len() {
+        let s = first[i]
+        for j in 0..second.len() {
+            if is_bore[i] && is_shaft[j] || s.box.gap_sq(second[j].box) >= best.sq { continue }
+            let _ = best.lower(s, second[j])
+        }
+    }
+    best
+}
+
+/// `clearance` that knows shafts and holes as true cylinders. `how` and `more` complete the note.
+fn exact_clearance(a: Mesh, b: Mesh, mut how: str, mut more: str) -> Clearance needs { Libm } {
+    let of_a = a.bushes()
+    let of_b = b.bushes()
+    let best: Option<Fit> = .None
+    tightest_fit(of_a, of_b, true, mut best)
+    tightest_fit(of_b, of_a, false, mut best)
+    let .Some(fit) = best else {
+        how = " [mesh]"
+        return clearance(a, b)
+    }
+    let bore = if fit.is_bore_first { of_a[fit.bore].clone() } else { of_b[fit.bore].clone() }
+    let shaft = if fit.is_bore_first { of_b[fit.shaft].clone() } else { of_a[fit.shaft].clone() }
+    how = " [analytic]"
+    more = " radius_diff=${fixed((bore.radius - shaft.radius).abs(), 4)} axis_offset=${fixed(fit.offset, 4)}"
+    let touch = 1e-12 * bore.radius.max(shaft.radius).max(1e-12)
+    let out = Clearance {
+        contact: if fit.gap < -touch { .Crossing } else if fit.gap <= touch { .Touching } else { .Clear }
+        distance: if fit.gap <= touch { 0.0 } else { fit.gap }
+        a: if fit.is_bore_first { fit.at_bore } else { fit.at_shaft }
+        b: if fit.is_bore_first { fit.at_shaft } else { fit.at_bore }
+        boxes: a.bounds().gaps(b.bounds())
+    }
+    if out.contact == .Crossing { return out }
+    // The rest of the parts may still touch: the floor of the hole, or a collar.
+    let thin = slimmed(if fit.is_bore_first { b } else { a }, shaft, bore, fit)
+    let first = if !fit.is_bore_first && thin is .Some(m) { m.clone() } else { a.clone() }
+    let second = if fit.is_bore_first && thin is .Some(m) { m.clone() } else { b.clone() }
+    let whole = clearance(first, second)
+    if whole.contact != .Clear {
+        out.contact = whole.contact
+        out.distance = 0.0
+        out.a = whole.a
+        out.b = whole.b
+    } else if whole.distance < out.distance {
+        let c = if fit.is_bore_first { gap_beside(first, bore, second, shaft) } else { gap_beside(second, bore, first, shaft) }
+        if c.sq.is_finite() && c.sq.sqrt() < out.distance {
+            out.distance = c.sq.sqrt()
+            out.a = if fit.is_bore_first { c.a } else { c.b }
+            out.b = if fit.is_bore_first { c.b } else { c.a }
+        }
+    }
+    out
+}

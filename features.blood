@@ -293,6 +293,23 @@ fn Mesh.round_walls(m: Mesh, is_valid: [bool], tol: f64) -> Vec<RoundWall> {
     out
 }
 
+/// From where to where a round wall goes along its axis. `None` when it is no longer round.
+fn Mesh.span_of(m: Mesh, w: RoundWall, axis: V3, diag: f64) -> Option<(f64, f64)> {
+    let verts = m.verts_of(w.faces)
+    if verts.len() < 6 { return .None }
+    let tol = (0.04 * w.surf.radius).max(1e-4 * diag)
+    let lo = INF
+    let hi = NEG_INF
+    for i in verts {
+        let p = m.at(i)
+        let d = p.sub(w.surf.origin)
+        if (d.sub(axis.mul(d.dot(axis))).length() - w.surf.radius).abs() > tol { return .None }
+        lo = lo.min(p.dot(axis))
+        hi = hi.max(p.dot(axis))
+    }
+    .Some((lo, hi))
+}
+
 /// Holes and shafts whose faces know the cylinder they came from.
 fn Mesh.known_rounds(m: Mesh, facts: Faces, flat_of: [u32], diag: f64, mut flats: Vec<Flat>) -> Vec<Round> needs { Libm } {
     let out = Vec.new<Round>()
@@ -301,20 +318,8 @@ fn Mesh.known_rounds(m: Mesh, facts: Faces, flat_of: [u32], diag: f64, mut flats
         if s.radius <= 1e-5 * diag || s.radius > 100.0 * diag { continue }
         let axis = main_direction(s.axis)
         let (u, v) = across(axis)
-        let verts = m.verts_of(w.faces)
-        if verts.len() < 6 { continue }
-        let tol = (0.04 * s.radius).max(1e-4 * diag)
-        let lo = INF
-        let hi = NEG_INF
-        let is_round = true
-        for i in verts {
-            let p = m.at(i)
-            let d = p.sub(s.origin)
-            if (d.sub(axis.mul(d.dot(axis))).length() - s.radius).abs() > tol { is_round = false }
-            lo = lo.min(p.dot(axis))
-            hi = hi.max(p.dot(axis))
-        }
-        if !is_round || !(hi - lo > 1e-5 * diag) { continue }
+        let .Some((lo, hi)) = m.span_of(w, axis, diag) else { continue }
+        if !(hi - lo > 1e-5 * diag) { continue }
         let angles = Vec.with_capacity<f64>(w.faces.len())
         for f in w.faces {
             let d = facts.middle[f.to_u64()].sub(s.origin)

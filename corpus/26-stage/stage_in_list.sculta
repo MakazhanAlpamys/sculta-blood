@@ -1,0 +1,2 @@
+xs = [sun() for i in 0..2]
+a = box(1)

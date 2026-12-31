@@ -136,7 +136,7 @@ fn Scene.glb(mut s: Scene) -> std.bytes.Bytes needs { Libm } fails { Fault } {
         let _ = g.attach(move node, parent)
     }
     if g.nodes.is_empty() { fail fault("operation failed: ${if exports.is_empty() { "cannot export empty scene to GLB" } else { "scene had no non-empty meshes to export" }}") }
-    g.finish(s.state.unit, s.state.is_shifted)
+    g.finish(s.state, true)
 }
 
 /// One mesh as a glTF file with one node.
@@ -156,7 +156,7 @@ fn Scene.single_glb(mut s: Scene, id: u32, name: str, is_named: bool) -> std.byt
     // Adding zero turns -0 into 0, as upstream does here.
     let place = Placement.moved(pivot.add(ZERO)).to_gltf(k)
     let _ = g.attach(GltfNode { name: name.clone(), mesh, children: [], place, extras: "" }, .None)
-    g.finish(s.state.unit, s.state.is_shifted && is_named)
+    g.finish(s.state, is_named)
 }
 
 /// All parts and instances as one mesh.

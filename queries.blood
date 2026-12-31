@@ -11,9 +11,11 @@ fn Eval.mesh_arg(e: Eval, a: Args, i: u64, keys: [str], other: str) -> (u32, str
 fn Eval.measure_clearance(mut e: Eval, a: Args) -> f64 needs { Libm } fails { Fault } {
     let (p, first) = e.mesh_arg(a, 0, ["a"], "a")?
     let (q, second) = e.mesh_arg(a, 1, ["b"], "b")?
-    if a.flag_or(9, ["analytic"], false)? { fail fault("${a.ctx}: analytic=true is not implemented in sculta-blood yet") }
-    let c = clearance(e.scene.meshes.at(p), e.scene.meshes.at(q))
-    e.scene.notes.push(c.text(first, second))
+    let is_exact = a.flag_key("analytic", false)?
+    let how = ""
+    let more = ""
+    let c = if is_exact { exact_clearance(e.scene.meshes.at(p), e.scene.meshes.at(q), mut how, mut more) } else { clearance(e.scene.meshes.at(p), e.scene.meshes.at(q)) }
+    e.scene.notes.push(c.text((first, second), how, more))
     if c.contact == .Crossing { -1e-6 } else { c.distance }
 }
 

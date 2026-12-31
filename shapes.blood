@@ -76,7 +76,11 @@ fn Eval.formed(mut e: Eval, name: str, a: Args, op: u32) -> Option<Mesh> needs {
             let text = v.as_text(ctx)?
             let height = a.num_or(1, ["size", "h", "height"], 0.5)?
             let depth = a.num_or(2, ["depth", "d", "t"], 0.1)?
-            if a.arg(3, ["font", "fontfile"]) is .Some(_) { fail not_ported("$ctx: font=") }
+            if a.arg(3, ["font", "fontfile"]) is .Some(file) {
+                let path = file.as_text(ctx)?
+                let data = e.scene.disk.read(path) catch { Fault { msg, .. } => fail fault("$ctx: $msg") }
+                return .Some(make_font_text(text, move data, height, depth, op) catch { BadShape { why } => fail shape_fault(ctx, why) })
+            }
             let made = try make_text(text, height, depth, op)
             if made is .Ok(_) && std.text.ascii_upper_str(text) != text {
                 e.scene.warn("$ctx: lowercase letters in \"$text\" are drawn as capitals (the built-in font has capitals only; pass font=\"file.ttf\" for TrueType)")

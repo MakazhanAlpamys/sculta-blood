@@ -237,6 +237,10 @@ Done, with corpus folder and kind of `fuzz.py`:
   Everything that runs a script needs the service `std.sys.Fs` now; tests give it `std.sys.MemFs`. Bevel gears, worms and
   ring gears are in `gear`.
 - Drawing on faces (`25-drawings`, `drawings`): `imprint`, `bars` (`grid_on`).
+- Cameras and lights for glTF (`26-stage`, `exports`): `stage` (`camera`, `light`, `sun`).
+- Shafts in holes as true cylinders (`12-queries/exact_*`, `fits`): `fit` (`clearance(analytic=true)`).
+- Letters from a TrueType file (`24-files/font_*`): `typeface` (`text3d(font=)`). Checked with 1000 texts in the fonts of
+  Windows, 400 of them in damaged files. `corpus/24-files/tiny.ttf` is our own, made by `scripts/tiny_font.py`.
 
 Known differences of phase 6:
 - The sign of a zero in the bounding box of `--json`, where some vertices have 0 and others -0 (8 of 6000 mirrored parts that
