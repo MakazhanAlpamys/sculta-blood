@@ -1,0 +1,6 @@
+# The angle that a part chose decides which of its edges are drawn.
+a = cyl(1, 2, segs=12)
+b = cyl(1, 2, segs=12) | move(3, 0, 0) | smooth(20)
+c = cyl(1, 2, segs=12) | move(6, 0, 0) | smooth(100)
+d = cyl(1, 2, segs=12) | move(9, 0, 0) | flat()
+e = box(2, 2, 2) | move(0, 3, 0) | bevel(all, 0.3, segs=3)

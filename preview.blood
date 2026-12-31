@@ -1,0 +1,540 @@
+namespace sculta
+
+/// What a preview emphasises.
+@derive(Copy, Eq)
+enum Look {
+    Shaded
+    /// The model cut in half.
+    Section
+    /// All edges, without colours.
+    Wire
+    /// Rulers next to the model.
+    Scale
+}
+
+fn Look.parse(name: str) -> Look fails { Fault } {
+    let known = std.text.ascii_lower_str(name)
+    match known {
+        "shaded" | "default" | "studio" => .Shaded
+        "section" | "cutaway" | "cross" => .Section
+        "wire" | "wireframe" | "clay" => .Wire
+        "scale" | "ruler" | "dim" | "dimensioned" => .Scale
+        _ => fail fault("unknown render mode '$known' (expected shaded|section|wire|scale)")
+    }
+}
+
+/// A preview that was asked for.
+struct Shot {
+    size: u64 = 512
+    view: str = "quad"
+    look: Look = .Shaded
+    /// Draw at twice the size and scale down.
+    is_fine: bool = false
+    /// The unit written next to sizes.
+    unit: str = ""
+}
+
+/// One picture of the model and its place on the canvas.
+struct View {
+    label: str
+    lens: Lens
+    pane: Pane
+}
+
+/// A triangle as three corners of a face.
+@derive(Copy)
+struct Shard {
+    face: u32
+    corners: [u32; 3]
+    /// The normals of its corners differ.
+    is_round: bool
+}
+
+/// How to draw the faces of one material.
+@derive(Copy)
+struct Coat {
+    finish: Finish
+    alpha: f32
+    two_sided: bool
+}
+
+fn Coat.of(m: Material) -> Coat needs { Libm } {
+    let a = m.color[3].clamp(0.0, 1.0)
+    let through = m.transmission.clamp(0.0, 1.0)
+    let k = m.emissive_strength.max(0.0)
+    let finish = Finish.of([m.color[0], m.color[1], m.color[2]], [m.emissive[0] * k, m.emissive[1] * k, m.emissive[2] * k], m.metallic, m.roughness)
+    Coat { finish, alpha: if through > 1e-4 && a >= 0.995 { (1.0 - 0.72 * through).clamp(0.12, 0.95) } else { a }, two_sided: m.double_sided }
+}
+
+fn Coat.is_clear(c: Coat) -> bool { c.alpha < 0.995 }
+
+/// A mesh with everything about it that does not depend on the view.
+struct Subject {
+    mesh: Mesh
+    bounds: Bounds
+    normals: Vec<V3>
+    corner_normals: Vec<V3>
+    /// The material of the face of every corner.
+    corner_mats: Vec<u16>
+    shards: Vec<Shard>
+    /// One for every material, or a single one.
+    coats: Vec<Coat>
+    /// The edges to draw, as pairs of vertices.
+    edges: Vec<(u32, u32)>
+    /// Of see-through faces.
+    patches: Patches
+    look: Look
+}
+
+fn Subject.coat(s: Subject, face: u64) -> Coat {
+    let i = s.mesh.faces[face].mat.to_u64()
+    s.coats[if i < s.coats.len() { i } else { s.coats.len() - 1 }]
+}
+
+fn differs(a: V3, b: V3) -> bool { a.sub(b).len_sq() > 1e-6 }
+
+fn Subject.of(move mesh: Mesh, look: Look) -> Subject needs { Libm } {
+    let coats = Vec.new<Coat>()
+    if look == .Wire {
+        coats.push(Coat { finish: Finish.of([0.84, 0.85, 0.87], [0.0, 0.0, 0.0], 0.0, 0.90), alpha: 1.0, two_sided: false })
+    } else {
+        for m in mesh.materials { coats.push(Coat.of(m)) }
+        // For faces without a material.
+        coats.push(Coat { finish: Finish.of([0.66, 0.75, 0.86], [0.0, 0.0, 0.0], 0.15, 0.42), alpha: 1.0, two_sided: false })
+    }
+    let normals = Vec.with_capacity<V3>(mesh.faces.len())
+    for f in 0..mesh.faces.len() { normals.push(mesh.normal(f)) }
+    let corner_normals = mesh.corner_normals()
+    let corner_mats = Vec.with_capacity<u16>(mesh.loops.len())
+    for f in mesh.faces {
+        for _ in corner_mats.len()..f.end.to_u64() { corner_mats.push(f.mat) }
+    }
+    let shards = Vec.with_capacity<Shard>(mesh.loops.len())
+    for f in 0..mesh.faces.len() {
+        let from = mesh.start(f).to_u32()
+        for t in mesh.corner_tris(f) {
+            let c: [u32; 3] = [from + t.a, from + t.b, from + t.c]
+            let n = corner_normals[c[0].to_u64()]
+            let is_round = differs(n, corner_normals[c[1].to_u64()]) || differs(n, corner_normals[c[2].to_u64()]) || differs(n, normals[f])
+            shards.push(Shard { face: f.to_u32(), corners: c, is_round })
+        }
+    }
+    let bounds = mesh.bounds()
+    let s = Subject { mesh: move mesh, bounds, normals: move normals, corner_normals: move corner_normals, corner_mats: move corner_mats, shards: move shards, coats: move coats, edges: [], patches: Patches.new(), look }
+    s.find_edges()
+    s.find_patches()
+    s
+}
+
+/// The cosine of the angle from which an edge shows. An angle that the script chose counts;
+/// otherwise the sides of one round surface may turn further than other faces.
+fn crease_limit(angle: Option<f64>, on_one_round: bool) -> f64 needs { Libm } {
+    let deg = if on_one_round { 35.0f64 } else { 25.0 }
+    if angle is .Some(a) && (a - 35.0).abs() > 1e-6 { deg = a.clamp(0.0, 180.0) }
+    Libm.cos(to_radians(deg))
+}
+
+fn Subject.find_edges(mut s: Subject) needs { Libm } {
+    let face_of = s.mesh.corner_faces()
+    let spans = s.mesh.full_spans()
+    let limits = Vec.new<(f64, f64)>()
+    for p in spans { limits.push((crease_limit(p.angle, false), crease_limit(p.angle, true))) }
+    let table = s.mesh.edge_table()
+    let i: u64 = 0
+    for v in 0..table.ends.len() {
+        let end = table.ends[v].to_u64()
+        while i < end {
+            let high = table.items[i] >> 32
+            let faces: [u64; 2] = [0, 0]
+            let n: u64 = 0
+            while i < end && table.items[i] >> 32 == high {
+                let f = face_of[table.corner(i)].to_u64()
+                i += 1
+                if high == v || s.coat(f).is_clear() { continue }
+                if n < 2 { faces[n] = f }
+                n += 1
+            }
+            if n > 0 && (n != 2 || s.look == .Wire || s.is_crease(faces[0], faces[1], spans, limits)) { s.edges.push((v.to_u32(), high.to_u32())) }
+        }
+    }
+}
+
+fn Subject.is_crease(s: Subject, a: u64, b: u64, spans: [SmoothSpan], limits: [(f64, f64)]) -> bool {
+    let na = s.normals[a]
+    let nb = s.normals[b]
+    if !(na.len_sq() > 1e-18 && nb.len_sq() > 1e-18) { return false }
+    let surf = s.mesh.faces[a].surf
+    let on_one_round = surf != NO_SURFACE && surf == s.mesh.faces[b].surf && s.mesh.surfaces[surf.to_u64()].kind != .Plane
+    let limit = limits[smooth_span_at(spans, a)]
+    let other = limits[smooth_span_at(spans, b)]
+    na.dot(nb) < (if on_one_round { limit.1.max(other.1) } else { limit.0.max(other.0) })
+}
+
+/// The span that face `f` belongs to.
+fn smooth_span_at(spans: [SmoothSpan], f: u64) -> u64 {
+    let lo: u64 = 0
+    let hi = spans.len() - 1
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if spans[mid].face_end <= f { lo = mid + 1 } else { hi = mid }
+    }
+    lo
+}
+
+/// See-through faces. Those that form one flat area are drawn together, so that its triangles do
+/// not change places with something in between.
+struct Patches {
+    faces: Vec<u32>
+    /// The number of a face in `faces`, or `NONE`.
+    slots: Vec<u32>
+    group: Vec<u32>
+    /// The share of the face in the depth of its group.
+    weight: Vec<f64>
+}
+
+fn Patches.new() -> Patches { Patches { faces: [], slots: [], group: [], weight: [] } }
+
+fn Subject.find_patches(mut s: Subject) {
+    if !s.coats.any({ c => c.is_clear() }) { return }
+    let p = Patches.new()
+    for f in 0..s.mesh.faces.len() {
+        let is_in = s.coat(f).is_clear() && s.normals[f].len_sq() >= 0.5
+        p.slots.push(if is_in { p.faces.len().to_u32() } else { NONE })
+        if is_in { p.faces.push(f.to_u32()) }
+    }
+    let sets = Sets.new(p.faces.len())
+    let face_of = s.mesh.corner_faces()
+    let table = s.mesh.edge_table()
+    let i: u64 = 0
+    for v in 0..table.ends.len() {
+        let end = table.ends[v].to_u64()
+        while i < end {
+            let high = table.items[i] >> 32
+            let found: [(u32, bool); 2] = [(0, false), (0, false)]
+            let n: u64 = 0
+            while i < end && table.items[i] >> 32 == high {
+                let c = table.corner(i)
+                let f = face_of[c].to_u64()
+                i += 1
+                if p.slots[f] == NONE || s.mesh.corners(f).len() != 3 { continue }
+                if n < 2 { found[n] = (p.slots[f], s.mesh.loops[c].to_u64() == v) }
+                n += 1
+            }
+            if n != 2 || found[0].1 == found[1].1 { continue }
+            let a = p.faces[found[0].0.to_u64()].to_u64()
+            let b = p.faces[found[1].0.to_u64()].to_u64()
+            if s.mesh.faces[a].mat != s.mesh.faces[b].mat || s.normals[a].sub(s.normals[b]).len_sq() > 1e-10 { continue }
+            let x = sets.find(found[0].0)
+            let y = sets.find(found[1].0)
+            sets.join(std.num.min(x, y), std.num.max(x, y))
+        }
+    }
+    let total = Vec.filled<f64>(p.faces.len(), 0.0)
+    for i in 0..p.faces.len() {
+        let f = p.faces[i].to_u64()
+        let g = sets.find(i.to_u32())
+        let area = if s.mesh.corners(f).len() == 3 { 0.5 * s.mesh.area_vector(f).length() } else { 1.0 }
+        total[g.to_u64()] += area
+        p.group.push(g)
+        p.weight.push(area)
+    }
+    for i in 0..p.faces.len() {
+        let sum = total[p.group[i].to_u64()]
+        if sum > 0.0 {
+            p.weight[i] /= sum
+        } else {
+            p.weight[i] = 1.0
+            p.group[i] = i.to_u32()
+        }
+    }
+    s.patches = move p
+}
+
+/// How far away every group of see-through faces is.
+fn Subject.patch_depths(s: Subject, spots: [[f32; 3]]) -> Vec<f64> {
+    let p = s.patches
+    let out = Vec.filled<f64>(p.faces.len(), 0.0)
+    for i in 0..p.faces.len() {
+        let corners = s.mesh.corners(p.faces[i].to_u64())
+        let sum: f64 = 0.0
+        for v in corners { sum += spots[v.to_u64()][2].to_f64() }
+        out[p.group[i].to_u64()] += p.weight[i] * (sum / corners.len().to_f64())
+    }
+    out
+}
+
+/// Where the model is on the canvas: `x + (u - mid_u) * scale` for a point `u` to the right.
+@derive(Copy)
+struct Framing {
+    lens: Lens
+    /// The extent along the right, up and forward directions.
+    seen: Bounds
+    mid_u: f64
+    mid_v: f64
+    x: f64
+    y: f64
+    scale: f64
+}
+
+fn Framing.of(points: [V3], lens: Lens, pane: Pane, look: Look) -> Framing {
+    let seen = Bounds.of([])
+    for p in points { seen.include(V3 { x: p.dot(lens.right), y: p.dot(lens.up), z: p.dot(lens.ahead) }) }
+    let w = (pane.x1 - pane.x0).to_f64()
+    let h = (pane.y1 - pane.y0).to_f64()
+    let top = 22.0f64.min(h * 0.12)
+    let has_rulers = look == .Scale
+    let left: f64 = if has_rulers { 22.0f64.min(w * 0.12) } else { 0.0 }
+    let bottom: f64 = if has_rulers { 18.0f64.min(h * 0.10) } else { 0.0 }
+    let share: f64 = if has_rulers { 0.78 } else { 0.86 }
+    Framing {
+        lens, seen
+        mid_u: 0.5 * (seen.min.x + seen.max.x)
+        mid_v: 0.5 * (seen.min.y + seen.max.y)
+        x: pane.x0.to_f64() + left + 0.5 * (w - left)
+        y: pane.y0.to_f64() + top + 0.5 * (h - top - bottom)
+        scale: (share * (w - left) / (seen.max.x - seen.min.x).max(1e-9)).min(share * (h - top - bottom) / (seen.max.y - seen.min.y).max(1e-9))
+    }
+}
+
+/// The same on a canvas `k` times as large.
+fn Framing.enlarged(f: Framing, k: f64) -> Framing { Framing { x: f.x * k, y: f.y * k, scale: f.scale * k, ..f } }
+
+fn Framing.spots(f: Framing, points: [V3]) -> Vec<[f32; 3]> {
+    let k = 1.0 / (f.seen.max.z - f.seen.min.z).max(1e-9)
+    let out = Vec.with_capacity<[f32; 3]>(points.len())
+    for p in points {
+        let x = f.x + (p.dot(f.lens.right) - f.mid_u) * f.scale
+        let y = f.y - (p.dot(f.lens.up) - f.mid_v) * f.scale
+        out.push([x.to_f32(), y.to_f32(), ((p.dot(f.lens.ahead) - f.seen.min.z) * k).to_f32()])
+    }
+    out
+}
+
+/// The part of `pane` that the model can touch.
+fn Framing.pane(f: Framing, pane: Pane) -> Pane {
+    let w = 0.5 * (f.seen.max.x - f.seen.min.x) * f.scale
+    let h = 0.5 * (f.seen.max.y - f.seen.min.y) * f.scale
+    Pane { x0: (f.x - w).floor().to_i64() - 2, y0: (f.y - h).floor().to_i64() - 2, x1: (f.x + w).ceil().to_i64() + 2, y1: (f.y + h).ceil().to_i64() + 2 }.meet(pane)
+}
+
+/// A see-through triangle that waits until everything behind it is drawn.
+@derive(Copy)
+struct Later {
+    depth: f32
+    group: u32
+    shard: u32
+    is_back: bool
+}
+
+fn Later.before(a: Later, b: Later) -> std.Ordering {
+    if a.depth != b.depth { return if a.depth > b.depth { .Less } else { .Greater } }
+    if a.group != b.group { return if a.group < b.group { .Less } else { .Greater } }
+    if a.shard < b.shard { .Less } else if a.shard > b.shard { .Greater } else { .Equal }
+}
+
+/// Shades corners, and remembers for every vertex the corner that was shaded last. The faces around
+/// a vertex of a smooth surface mostly want the same colour there.
+struct Shader {
+    lights: Studio
+    /// The direction to the camera.
+    toward: [f32; 3]
+    corner: Vec<u32>
+    color: Vec<[f32; 3]>
+}
+
+fn Shader.flat(s: Shader, finish: Finish, n: V3, is_back: bool) -> [f32; 3] {
+    s.lights.shade(finish, direction32(to_f32s(if is_back { n.neg() } else { n })), s.toward)
+}
+
+fn Shader.corners(mut s: Shader, model: Subject, t: Shard, finish: Finish, is_back: bool) -> [[f32; 3]; 3] {
+    let out = [s.toward, s.toward, s.toward]
+    let mat = model.mesh.faces[t.face.to_u64()].mat
+    for i in 0..3 {
+        let c = t.corners[i].to_u64()
+        let n = model.corner_normals[c]
+        let v = model.mesh.loops[c].to_u64()
+        let last = s.corner[v]
+        // A corner seen from behind is rare, so it is not remembered.
+        if !is_back && last != NONE && model.corner_normals[last.to_u64()] == n && model.corner_mats[last.to_u64()] == mat {
+            out[i] = s.color[v]
+            continue
+        }
+        out[i] = s.flat(finish, n, is_back)
+        if !is_back {
+            s.corner[v] = t.corners[i]
+            s.color[v] = out[i]
+        }
+    }
+    out
+}
+
+/// Draw the model as `f` places it, inside `pane`.
+fn Canvas.draw(mut c: Canvas, s: Subject, f: Framing, pane: Pane, has_shadow: bool) needs { Libm } {
+    let spots = f.spots(s.mesh.verts)
+    let shader = Shader {
+        lights: Studio.around(f.lens), toward: direction32(to_f32s(f.lens.ahead.neg()))
+        corner: Vec.filled(spots.len(), NONE), color: Vec.filled(spots.len(), [0.0, 0.0, 0.0])
+    }
+    let depths = s.patch_depths(spots)
+    let later = Vec.new<Later>()
+    for i in 0..s.shards.len() {
+        let t = s.shards[i]
+        let face = t.face.to_u64()
+        let n = s.normals[face]
+        if n.len_sq() < 0.5 { continue }
+        let is_back = n.dot(f.lens.ahead) > 0.05
+        let coat = s.coat(face)
+        if is_back && !coat.two_sided { continue }
+        if coat.is_clear() {
+            let group = s.patches.group[s.patches.slots[face].to_u64()]
+            later.push(Later { depth: depths[group.to_u64()].to_f32(), group, shard: i.to_u32(), is_back })
+            continue
+        }
+        let .Some(shape) = Shape.of(s.shard_spots(t, spots), pane) else { continue }
+        if s.look == .Section && s.mesh.has_tag(face, "bisect_cap") {
+            c.hatch(shape, [238, 146, 108], [72, 38, 30])
+            continue
+        }
+        if !c.shows(shape) { continue }
+        if t.is_round {
+            c.blend(shape, shader.corners(s, t, coat.finish, is_back), 1.0)
+        } else {
+            let color = shader.flat(coat.finish, n, is_back)
+            c.fill(shape, [color[0].to_u8(), color[1].to_u8(), color[2].to_u8()])
+        }
+    }
+    let ink: [u8; 3] = if s.look == .Wire { [26, 34, 46] } else { [32, 42, 58] }
+    for (a, b) in s.edges { c.line(spots[a.to_u64()], spots[b.to_u64()], ink, pane) }
+    c.outline(f.pane(pane))
+    if has_shadow { c.ground_shadow(s, f, pane) }
+    later.sort_by({ a, b => a.before(b) })
+    for l in later {
+        let t = s.shards[l.shard.to_u64()]
+        let coat = s.coat(t.face.to_u64())
+        let .Some(shape) = Shape.of(s.shard_spots(t, spots), pane) else { continue }
+        if t.is_round {
+            c.blend(shape, shader.corners(s, t, coat.finish, l.is_back), coat.alpha)
+        } else {
+            let color = shader.flat(coat.finish, s.normals[t.face.to_u64()], l.is_back)
+            c.blend(shape, [color, color, color], coat.alpha)
+        }
+    }
+}
+
+fn Subject.shard_spots(s: Subject, t: Shard, spots: [[f32; 3]]) -> [[f32; 3]; 3] {
+    let v = s.mesh.loops.view_of()
+    [spots[v[t.corners[0].to_u64()].to_u64()], spots[v[t.corners[1].to_u64()].to_u64()], spots[v[t.corners[2].to_u64()].to_u64()]]
+}
+
+const FROM_ISO: V3 = V3 { x: -1.0, y: 1.0, z: -0.78 }
+
+/// Whether a view that shows a model `a` wide and `b` high would show little more than an edge.
+fn is_edge_on(a: f64, b: f64) -> bool {
+    let hi = a.max(b)
+    let lo = a.min(b)
+    hi > 0.0 && (lo <= 0.0 || hi / lo > 8.0)
+}
+
+/// Front, right, top and isometric views. Those that would see a long or thin model from its edge
+/// make room for more isometric ones.
+fn four_views(size: V3, pixels: u64) -> Vec<View> {
+    let spare = [("ISO-B", V3 { x: -1.0, y: -1.0, z: -0.78 }), ("ISO-L", V3 { x: 1.0, y: -1.0, z: -0.78 }), ("ISO-F", V3 { x: 1.0, y: 1.0, z: -0.78 })]
+    let used: u64 = 0
+    let half = (pixels / 2).to_i64()
+    let end = pixels.to_i64()
+    let out = Vec.new<View>()
+    let add = [
+        ("F", Y_AXIS, Z_AXIS, is_edge_on(size.x, size.z)), ("R", X_AXIS.neg(), Z_AXIS, is_edge_on(size.y, size.z))
+        ("T", Z_AXIS.neg(), Y_AXIS, is_edge_on(size.x, size.y)), ("ISO", FROM_ISO, Z_AXIS, false)
+    ]
+    for i in 0i64..4 {
+        let (label, dir, up, is_thin) = add[i.to_u64()]
+        let lens = Lens.along(dir, up)
+        if is_thin {
+            label = spare[used].0
+            lens = Lens.along(spare[used].1, Z_AXIS)
+            used += 1
+        }
+        let x = i % 2
+        let y = i / 2
+        out.push(View { label: label.clone(), lens, pane: Pane { x0: x * half, y0: y * half, x1: if x == 0 { half } else { end }, y1: if y == 0 { half } else { end } } })
+    }
+    out
+}
+
+fn views_for(name: str, size: V3, pixels: u64) -> Vec<View> fails { Fault } {
+    let (label, dir) = match name {
+        "quad" | "all" => return four_views(size, pixels)
+        "front" | "f" => ("FRONT", Y_AXIS)
+        "back" | "b" => ("BACK", Y_AXIS.neg())
+        "right" | "r" => ("RIGHT", X_AXIS.neg())
+        "left" | "l" => ("LEFT", X_AXIS)
+        "top" | "t" => ("TOP", Z_AXIS.neg())
+        "iso" | "hero" => ("ISO", FROM_ISO)
+        _ => fail fault("unknown render view '$name' (expected quad|front|back|right|left|top|iso)")
+    }
+    let n = pixels.to_i64()
+    let up = if label == "TOP" { Y_AXIS } else { Z_AXIS }
+    [View { label, lens: Lens.along(dir, up), pane: Pane { x0: 0, y0: 0, x1: n, y1: n } }]
+}
+
+/// The half of the mesh behind its centre, as `view` sees it. The whole mesh when it cannot be cut.
+fn Mesh.halved_for(m: Mesh, view: str) -> Mesh needs { Libm } {
+    let dir = match view {
+        "back" | "b" => Y_AXIS
+        "right" | "r" => X_AXIS
+        "left" | "l" => V3 { x: -1.0, y: 0.0, z: 0.0 }
+        "top" | "t" => Z_AXIS
+        _ => V3 { x: 0.0, y: -1.0, z: 0.0 }
+    }
+    let b = m.bounds()
+    if !b.is_valid() { return m.clone() }
+    let cut = m.bisect(dir, b.center().dot(dir), false, 0) catch { Fault { .. } => return m.clone() }
+    if cut.faces.is_empty() || cut.verts.is_empty() { m.clone() } else { cut }
+}
+
+/// The size a preview gets when `n` pixels are asked for.
+fn preview_size(n: u64) -> u64 { std.num.clamp(n, 128, 2048) }
+
+/// Draw a preview of the mesh.
+fn Mesh.picture(m: Mesh, shot: Shot) -> Canvas needs { Libm } fails { Fault } {
+    let view = std.text.ascii_lower_str(shot.view)
+    let mesh = if shot.look == .Section { m.halved_for(view) } else { m.clone() }
+    let size = mesh.bounds().size()
+    let pixels = preview_size(shot.size)
+    let views = views_for(view, size, pixels)?
+    if mesh.faces.is_empty() || mesh.verts.is_empty() { fail fault("cannot render empty mesh") }
+    let s = Subject.of(move mesh, shot.look)
+    let k: u64 = if shot.is_fine { 2 } else { 1 }
+    let c = Canvas.new(pixels * k, pixels * k)
+    let framings = Vec.new<Framing>()
+    for v in views {
+        let f = Framing.of(s.mesh.verts, v.lens, v.pane, shot.look)
+        let n = k.to_i64()
+        c.draw(s, f.enlarged(k.to_f64()), Pane { x0: v.pane.x0 * n, y0: v.pane.y0 * n, x1: v.pane.x1 * n, y1: v.pane.y1 * n }, v.label == "ISO")
+        framings.push(f)
+    }
+    if shot.is_fine { c.halve() }
+    let suffix = match shot.look {
+        .Shaded => ""
+        .Section => "-SEC"
+        .Wire => "-WIRE"
+        .Scale => "-SCALE"
+    }
+    for i in 0..views.len() {
+        let v = views.get_view(i) ?? continue
+        if shot.look == .Scale && framings[i].scale > 1e-9 && framings[i].scale.is_finite() {
+            let is_iso = v.label.starts_with("ISO")
+            c.add_rulers(framings[i], v.pane, !is_iso, shot.unit)
+            if is_iso || views.len() == 1 { c.add_size(size, v.pane, shot.unit) }
+        }
+        c.write(v.pane.x0 + 8, v.pane.y0 + 8, "${v.label}$suffix", 2, [70, 82, 102])
+    }
+    if views.len() > 1 {
+        let n = pixels.to_i64()
+        let all = c.all()
+        c.bar(0, n / 2, n - 1, n / 2, [196, 204, 218], all)
+        c.bar(n / 2, 0, n / 2, n - 1, [196, 204, 218], all)
+    }
+    c
+}

@@ -4,16 +4,18 @@
   python scripts/parity.py                 # compare ./sculta.exe with the reference
   python scripts/parity.py corpus/01-primitives
   python scripts/parity.py --text          # also compare the report text and error messages
-  python scripts/parity.py --no-files      # only the statistics, not the exported files
+  python scripts/parity.py --no-files      # only the statistics, no exported files and no previews
   python scripts/parity.py --record        # write reference results to corpus/expected/
 The reference is oracle/sculta.exe (v0.6.0). Elapsed times and free text are ignored.
 
 Statistics may differ by a relative 1e-6 (TOL). Exported files (.glb, .stl and .obj, of the last
 part and of the whole scene) have to be equal byte for byte, so there is no tolerance for them.
+Previews are drawn with every set of options in PICTURES. All their pixels have to be equal, again
+without a tolerance; only the compression of the PNG files may differ.
 
 A line `# flags: --pivot base --smooth 50` in a script adds options to the command line.
 """
-import json, math, os, pathlib, re, shlex, struct, subprocess, sys, tempfile
+import json, math, os, pathlib, re, shlex, struct, subprocess, sys, tempfile, zlib
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -21,6 +23,8 @@ ORACLE = ROOT / "oracle" / "sculta.exe"
 OURS = ROOT / ("sculta.exe" if sys.platform == "win32" else "sculta")
 TOL = 1e-6
 FORMATS = ["glb", "stl", "obj"]
+PICTURES = ["", "--scene --view iso --size 300 --aa", "--mode wire --view left --size 256", "--scene --mode scale",
+            "--mode scale --view top --size 256", "--scene --mode section", "--mode section --view right --aa --size 200"]
 
 def flags(script):
     found = re.search(r"^# flags: (.*)$", script.read_text(encoding="utf-8"), re.M)
@@ -115,11 +119,57 @@ def compare_files(script, text=False):
                 out.append(f"{name}{kind}: {explain(kind, data, got[2][kind])}")
     return out
 
+def preview(binary, script, options):
+    """The exit code, the messages and the preview, as its size and pixels."""
+    with tempfile.TemporaryDirectory(prefix="sculta-parity-") as folder:
+        path = pathlib.Path(folder) / "out.png"
+        p = call(binary, script, "--no-strict", "--render", str(path), *options)
+        return p.returncode, p.stderr.replace(folder, ""), read_png(path.read_bytes()) if path.exists() else None
+
+def read_png(data):
+    """Width, height and the rows of an RGB picture, as differences between neighbouring pixels."""
+    at, head, body = 8, b"", b""
+    while at < len(data):
+        size, kind = struct.unpack_from(">I4s", data, at)
+        if kind == b"IHDR":
+            head = data[at + 8:at + 8 + size]
+        if kind == b"IDAT":
+            body += data[at + 8:at + 8 + size]
+        at += size + 12
+    width, height, *kind = struct.unpack(">IIBBBBB", head)
+    rows = zlib.decompress(body)
+    # Both programs store all rows this way, so equal rows mean equal pixels.
+    assert kind == [8, 2, 0, 0, 0] and set(rows[::width * 3 + 1]) == {1}, "unexpected kind of PNG"
+    return width, height, rows
+
+def pixels(picture):
+    width, height, rows = picture
+    out = []
+    for y in range(height):
+        last = [0, 0, 0]
+        for x in range(width):
+            at = y * (width * 3 + 1) + 1 + x * 3
+            last = [(a + b) & 255 for a, b in zip(last, rows[at:at + 3])]
+            out.append(last)
+    return out
+
+def compare_preview(script, options, text=False):
+    want, got = (preview(b, script, shlex.split(options)) for b in (ORACLE, OURS))
+    name = f"preview [{options}]: "
+    if want[0] != got[0] or (text and want[1] != got[1]) or not want[2] or not got[2]:
+        return [] if want == got or (not text and want[::2] == got[::2]) else [name + f"{want[:2]} != {got[:2]}"]
+    if want[2] == got[2]:
+        return []
+    if want[2][:2] != got[2][:2]:
+        return [name + f"size {want[2][:2]} != {got[2][:2]}"]
+    far = [max(abs(p - q) for p, q in zip(a, b)) for a, b in zip(pixels(want[2]), pixels(got[2]))]
+    return [name + f"{sum(map(bool, far))} pixels differ, by up to {max(far)}"]
+
 def compare(script, text=False, files=True):
     """The differences between our binary and the reference on one script."""
     want = run(ORACLE, script, text)
     try:
-        return diff(want, run(OURS, script, text)) + (compare_files(script, text) if files else [])
+        return diff(want, run(OURS, script, text)) + (compare_files(script, text) + [d for o in PICTURES for d in compare_preview(script, o, text)] if files else [])
     except subprocess.TimeoutExpired:
         return ["timeout"]
 

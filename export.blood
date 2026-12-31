@@ -246,6 +246,16 @@ fn check_format(path: str, whole_scene: bool) fails { Fault } {
 fn not_written_yet(ext: str) -> Fault { fault("operation failed: export to .$ext is not implemented in sculta-blood yet (only .glb, .stl and .obj)") }
 
 /// The contents of `path` for the whole scene, or else for the part that was changed last.
+fn Scene.preview(s: Scene, shot: Shot, whole_scene: bool) -> std.bytes.Bytes needs { Libm } fails { Fault } {
+    if !whole_scene && s.last_part() is .Some(last) {
+        let .Some(id) = s.find(last) else { fail unknown_part(s, last) }
+        return s.meshes.at(id).picture(shot)?.png()
+    }
+    let all = s.merged()?
+    let c = all.picture(shot) catch { Fault { msg, .. } => fail fault(if whole_scene { "operation failed: $msg" } else { msg }) }
+    c.png()
+}
+
 fn Scene.file_for(mut s: Scene, path: str, whole_scene: bool) -> std.bytes.Bytes needs { Libm } fails { Fault } {
     let ext = extension_of(path)
     if whole_scene {

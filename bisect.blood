@@ -240,3 +240,36 @@ fn next_ring(mut ways: Vec<(u32, u32)>, flat: [P2]) -> Vec<u32> needs { Libm } {
     }
     ring
 }
+
+/// Cut away the side of the plane `normal . x = offset` that `normal` points to, or the other side
+/// when `drops_inner`.
+pub fn Mesh.bisect(m: Mesh, normal: V3, offset: f64, drops_inner: bool, id: u32) -> Mesh needs { Libm } fails { Fault } {
+    let n = normal.normalized()
+    if n.len_sq() < 1e-12 { fail fault("bisect plane normal cannot be zero") }
+    let dir = if drops_inner { n.neg() } else { n }
+    if m.clip(dir, if drops_inner { -offset } else { offset }, id) is .Some(cut) { return cut }
+    // The cut could not be closed, so subtract a box as large as the half space needs to be.
+    let b = m.bounds()
+    let span = b.size().length().max(1.0) * 4.0
+    let u = (if dir.z.abs() < 0.9 { Z_AXIS } else { X_AXIS }).cross(dir).normalized()
+    let v = dir.cross(u).normalized()
+    let mid = b.center().sub(n.mul(b.center().dot(n) - offset))
+    let half = span * 0.5
+    let tool = Mesh.new()
+    let corners = [
+        mid.sub(u.mul(half)).sub(v.mul(half)), mid.add(u.mul(half)).sub(v.mul(half))
+        mid.add(u.mul(half)).add(v.mul(half)), mid.sub(u.mul(half)).add(v.mul(half))
+    ]
+    for p in corners { let _ = tool.add_vert(p) }
+    for p in corners { let _ = tool.add_vert(p.add(dir.mul(span))) }
+    let cap = tool.tag_set(["bisect_cap"])
+    let rest = tool.tag_set(["cutter"])
+    tool.add_face([0, 3, 2, 1], cap, id, NO_SURFACE)
+    tool.add_face([4, 5, 6, 7], rest, id, NO_SURFACE)
+    for i in 0u32..4 {
+        let j = (i + 1) % 4
+        tool.add_face([i, j, j + 4, i + 4], rest, id, NO_SURFACE)
+    }
+    tool.ensure_outward()
+    m.join(tool, .Difference, "bisect", id, true)?
+}

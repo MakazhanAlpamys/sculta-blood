@@ -1,0 +1,2 @@
+# flags: --view side --render out.png
+a = box(1, 1, 1)

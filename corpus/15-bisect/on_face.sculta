@@ -1,0 +1,3 @@
+# Planes that only touch the box, and one that misses it.
+a = box(2, 2, 2) | bisect((0, 0, 1), 1)
+b = box(2, 2, 2) | move(3, 0, 0) | bisect((0, 0, 1), 5)

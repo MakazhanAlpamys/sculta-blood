@@ -11,6 +11,7 @@ door = box(0.9, 0.4, 2, at=(0.8, 0, 0), z0=0)
 ```
 sculta eval wall.sculta                          # check the parts and print their statistics
 sculta eval wall.sculta --scene --out wall.glb   # also export them; .stl and .obj work too
+sculta render wall.sculta --scene --out wall.png # draw a preview; see --view and --mode
 ```
 
 The goal is a smaller engine that behaves exactly like the original. `corpus/` holds scripts whose results are

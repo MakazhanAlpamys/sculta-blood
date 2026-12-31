@@ -1,0 +1,2 @@
+# The cut goes through the wall and the hole, so its cap has an outline and a hole.
+a = cyl(2, 5) | cut(cyl(1, 6)) | bisect((1, 0.5, 2), 0.3)

@@ -291,6 +291,12 @@ fn Eval.change(mut e: Eval, op: str, id: u32, a: Args, op_id: u32) -> Mesh needs
             out.finish(m.placements)
         }
         "subsurf" | "subdiv" | "bevel" | "shell" | "solidify" | "extrude" | "inset" => e.reshape(op, id, a, op_id)?
+        "bisect" => {
+            let normal = if a.arg(0, ["normal"]) is .Some(v) { v.as_point(ctx)? } else { Z_AXIS }
+            let offset = a.num_or(1, ["offset"], 0.0)?
+            let drops_inner = a.flag_or(2, ["clear_inner"], false)?
+            e.scene.meshes.at(id).bisect(normal, offset, drops_inner, op_id) catch { Fault { msg, .. } => fail fault("$ctx: $msg") }
+        }
         _ => {
             if word_in(PIPE_NAMES, op) || op is "hull" | "merge" | "box_uv" { fail not_ported(ctx) }
             fail fault("$ctx: unknown pipeline op '$op'${unknown_name_hint(op, PIPE_NAMES.split(" "))}")

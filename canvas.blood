@@ -1,0 +1,556 @@
+namespace sculta
+
+/// A picture that is being drawn: RGB, and how far away every pixel is, from 0 to 1.
+struct Canvas {
+    width: u64
+    height: u64
+    rgb: Vec<u8>
+    depth: Vec<f32>
+}
+
+/// The depth of the background, and the limit above which a pixel counts as background.
+const NOWHERE: f32 = 2.0
+const BEHIND: f32 = 1.5
+
+/// A rectangle of pixels without its last column and row.
+@derive(Copy)
+struct Pane {
+    x0: i64
+    y0: i64
+    x1: i64
+    y1: i64
+}
+
+fn Pane.meet(a: Pane, b: Pane) -> Pane {
+    Pane { x0: std.num.max(a.x0, b.x0), y0: std.num.max(a.y0, b.y0), x1: std.num.min(a.x1, b.x1), y1: std.num.min(a.y1, b.y1) }
+}
+
+fn Canvas.new(width: u64, height: u64) -> Canvas {
+    let rgb = Vec.with_capacity<u8>(width * height * 3)
+    let k = 1.0 / height.to_f32()
+    for y in 0..height {
+        let t = y.to_f32() * k
+        let r = (246.0 - 12.0 * t).to_u8()
+        let g = (248.0 - 11.0 * t).to_u8()
+        let b = (252.0 - 8.0 * t).to_u8()
+        for _ in 0..width {
+            rgb.push(r)
+            rgb.push(g)
+            rgb.push(b)
+        }
+    }
+    Canvas { width, height, rgb, depth: Vec.filled(width * height, NOWHERE) }
+}
+
+fn Canvas.all(c: Canvas) -> Pane { Pane { x0: 0, y0: 0, x1: c.width.to_i64(), y1: c.height.to_i64() } }
+
+fn Canvas.dot(mut c: Canvas, x: i64, y: i64, color: [u8; 3]) {
+    if x < 0 || y < 0 || x >= c.width.to_i64() || y >= c.height.to_i64() { return }
+    let i = (y.to_u64() * c.width + x.to_u64()) * 3
+    for k in 0..3 { c.rgb[i + k] = color[k] }
+}
+
+/// Fill a rectangle, given by two corners that belong to it, inside `pane`.
+fn Canvas.bar(mut c: Canvas, x0: i64, y0: i64, x1: i64, y1: i64, color: [u8; 3], pane: Pane) {
+    let r = Pane { x0, y0, x1: x1 + 1, y1: y1 + 1 }.meet(pane)
+    for y in r.y0..r.y1 {
+        for x in r.x0..r.x1 { c.dot(x, y, color) }
+    }
+}
+
+@inline
+fn floor_div(n: i64, d: i64) -> i64 {
+    let q = n / d
+    if n % d < 0 { q - 1 } else { q }
+}
+
+/// One side of a triangle. It is a limit for the columns of a row, which moves by `dx / dy` columns
+/// per row; `rest` keeps the fraction, so the limit stays exact.
+@derive(Copy)
+struct Flank {
+    dy: i64
+    limit: i64
+    rest: i64
+    step: i64
+    rest_step: i64
+}
+
+const NO_FLANK: Flank = Flank { dy: 0, limit: 0, rest: 0, step: 0, rest_step: 0 }
+
+/// The side `from -> to` at the row with its centre at `y`. The interior is to its right.
+fn Flank.of(from: (i64, i64), to: (i64, i64), y: i64) -> Flank {
+    let dx = to.0 - from.0
+    let dy = to.1 - from.1
+    if dy == 0 { return NO_FLANK }
+    // A pixel centre that lies on a side belongs to one of the two triangles there.
+    let at = (dx * (y - from.1) - dy * (8 - from.0) - (if dy > 0 { 0 } else { 1 })) >> 4
+    let d = dy.abs()
+    let limit = floor_div(at, d)
+    let step = floor_div(dx, d)
+    Flank { dy, limit, rest: at - limit * d, step, rest_step: dx - step * d }
+}
+
+@inline
+fn Flank.advance(mut s: Flank) {
+    if s.dy == 0 { return }
+    s.limit += s.step
+    s.rest += s.rest_step
+    let d = s.dy.abs()
+    if s.rest >= d {
+        s.limit += 1
+        s.rest -= d
+    }
+}
+
+/// The pixels with their centre inside a triangle, on a grid of 1/16 pixel. Two triangles that share
+/// a side leave no gap and share no pixel.
+@derive(Copy)
+struct Cover {
+    pane: Pane
+    sides: [Flank; 3]
+}
+
+@inline
+fn on_grid(p: [f32; 3]) -> (i64, i64) { ((p[0] * 16.0).round().to_i64(), (p[1] * 16.0).round().to_i64()) }
+
+fn Cover.of(p: [[f32; 3]; 3], pane: Pane) -> Option<Cover> {
+    let a = on_grid(p[0])
+    let b = on_grid(p[1])
+    let c = on_grid(p[2])
+    let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0)
+    if area == 0 { return .None }
+    let r = Pane {
+        x0: (std.num.min(std.num.min(a.0, b.0), c.0) + 7) >> 4
+        y0: (std.num.min(std.num.min(a.1, b.1), c.1) + 7) >> 4
+        x1: ((std.num.max(std.num.max(a.0, b.0), c.0) - 8) >> 4) + 1
+        y1: ((std.num.max(std.num.max(a.1, b.1), c.1) - 8) >> 4) + 1
+    }.meet(pane)
+    if r.x0 >= r.x1 || r.y0 >= r.y1 { return .None }
+    let ends = if area < 0 { [a, c, b] } else { [a, b, c] }
+    for i in 0..3 {
+        let from = ends[i]
+        let to = ends[(i + 1) % 3]
+        if from.1 != to.1 { continue }
+        if to.0 > from.0 { r.y0 = std.num.max(r.y0, (from.1 + 8) >> 4) } else { r.y1 = std.num.min(r.y1, ((from.1 - 8) >> 4) + 1) }
+    }
+    if r.y0 >= r.y1 { return .None }
+    let y = r.y0 * 16 + 8
+    .Some(Cover { pane: r, sides: [Flank.of(ends[0], ends[1], y), Flank.of(ends[1], ends[2], y), Flank.of(ends[2], ends[0], y)] })
+}
+
+/// The first column of the current row and the one after its last, and go on to the next row.
+@inline
+fn Cover.next(mut c: Cover) -> (i64, i64) {
+    let lo = c.pane.x0
+    let hi = c.pane.x1 - 1
+    for i in 0..3 {
+        let s = c.sides[i]
+        if s.dy > 0 { hi = std.num.min(hi, s.limit) }
+        if s.dy < 0 { lo = std.num.max(lo, -s.limit) }
+        c.sides[i].advance()
+    }
+    (lo, hi + 1)
+}
+
+/// A number that changes evenly over a triangle, at the pixel `Slant.x, Slant.y` and per pixel.
+@derive(Copy)
+struct Grade {
+    at: f32
+    dx: f32
+    dy: f32
+}
+
+/// How the weights of the second and the third corner of a triangle change over the pixels.
+@derive(Copy)
+struct Slant {
+    x: i64
+    y: i64
+    /// One over twice the area.
+    k: f32
+    at: [f32; 2]
+    dx: [f32; 2]
+    dy: [f32; 2]
+}
+
+fn Slant.of(p: [[f32; 3]; 3], area: f32, pane: Pane) -> Slant {
+    let sign: f32 = if area < 0.0 { -1.0 } else { 1.0 }
+    let x = std.num.max(p[0][0].min(p[1][0]).min(p[2][0]).floor().to_i64(), pane.x0)
+    let y = std.num.max(p[0][1].min(p[1][1]).min(p[2][1]).floor().to_i64(), pane.y0)
+    let cx = x.to_f32() + 0.5
+    let cy = y.to_f32() + 0.5
+    Slant {
+        x, y, k: 1.0 / area.abs()
+        at: [
+            ((p[2][0] - cx) * (p[0][1] - cy) - (p[0][0] - cx) * (p[2][1] - cy)) * sign
+            ((p[0][0] - cx) * (p[1][1] - cy) - (p[1][0] - cx) * (p[0][1] - cy)) * sign
+        ]
+        dx: [(p[2][1] - p[0][1]) * sign, (p[0][1] - p[1][1]) * sign]
+        dy: [(p[0][0] - p[2][0]) * sign, (p[1][0] - p[0][0]) * sign]
+    }
+}
+
+@inline
+fn Slant.slope(s: Slant, a: f32, b: f32, c: f32) -> Grade {
+    let u = (b - a) * s.k
+    let v = (c - a) * s.k
+    Grade { at: a + s.at[0] * u + s.at[1] * v, dx: s.dx[0] * u + s.dx[1] * v, dy: s.dy[0] * u + s.dy[1] * v }
+}
+
+/// A triangle that is ready to be drawn.
+@derive(Copy)
+struct Shape {
+    cover: Cover
+    slant: Slant
+    depth: Grade
+}
+
+/// `None` for a triangle that covers no pixel. The corners are in pixels, with the depth as `z`.
+fn Shape.of(p: [[f32; 3]; 3], pane: Pane) -> Option<Shape> {
+    let area = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1])
+    if area.abs() < 1e-4 { return .None }
+    let .Some(cover) = Cover.of(p, pane) else { return .None }
+    let slant = Slant.of(p, area, pane)
+    .Some(Shape { cover, slant, depth: slant.slope(p[0][2], p[1][2], p[2][2]) })
+}
+
+/// The value on row `y`, reached step by step as the reference does it.
+@inline
+fn Shape.lower(s: Shape, k: Grade) -> f32 {
+    let v = k.at
+    for _ in s.slant.y..s.cover.pane.y0 { v += k.dy }
+    v
+}
+
+@inline
+fn four(at: f32, step: f32) -> simd<f32, 4> { std.simd.f32x4.from_array([at, at + step, at + step * 2.0, at + step * 3.0]) }
+
+/// Whether any pixel of the shape would be in front of what is there.
+fn Canvas.shows(c: Canvas, s: Shape) -> bool {
+    let cover = s.cover
+    let z = s.lower(s.depth)
+    let dz = s.depth.dx
+    let step = std.simd.f32x4.splat(dz * 4.0)
+    let depth = c.depth.view_of()
+    for y in cover.pane.y0..cover.pane.y1 {
+        let (lo, hi) = cover.next()
+        if lo < hi {
+            let i = y.to_u64() * c.width + lo.to_u64()
+            let end = i + (hi - lo).to_u64()
+            let from = (lo - s.slant.x).to_f32()
+            let v = four(z + from * dz, dz)
+            let fours = i
+            while i + 4 <= end {
+                if std.simd.boolx4.any(v < std.simd.f32x4.load_slice(depth, i)) { return true }
+                v = std.simd.f32x4.add(v, step)
+                i += 4
+            }
+            if i < end {
+                let one = z + (from + (i - fours).to_f32()) * dz
+                while i < end {
+                    if one < depth[i] { return true }
+                    one += dz
+                    i += 1
+                }
+            }
+        }
+        z += s.depth.dy
+    }
+    false
+}
+
+/// Draw the shape in one colour.
+fn Canvas.fill(mut c: Canvas, s: Shape, color: [u8; 3]) {
+    let cover = s.cover
+    let z = s.lower(s.depth)
+    let dz = s.depth.dx
+    let step = std.simd.f32x4.splat(dz * 4.0)
+    for y in cover.pane.y0..cover.pane.y1 {
+        let (lo, hi) = cover.next()
+        if lo < hi {
+            let i = y.to_u64() * c.width + lo.to_u64()
+            let end = i + (hi - lo).to_u64()
+            let from = (lo - s.slant.x).to_f32()
+            let v = four(z + from * dz, dz)
+            let fours = i
+            while i + 4 <= end {
+                let old = std.simd.f32x4.load_slice(c.depth, i)
+                let front = v < old
+                let bits = std.simd.boolx4.bitmask(front)
+                if bits != 0 {
+                    std.simd.f32x4.store_slice(std.simd.f32x4.select(front, v, old), mut c.depth, i)
+                    for k in 0..4 {
+                        if bits >> k.to_u32() & 1 == 1 { c.put(i + k, color) }
+                    }
+                }
+                v = std.simd.f32x4.add(v, step)
+                i += 4
+            }
+            if i < end {
+                let one = z + (from + (i - fours).to_f32()) * dz
+                while i < end {
+                    if one < c.depth[i] {
+                        c.depth[i] = one
+                        c.put(i, color)
+                    }
+                    one += dz
+                    i += 1
+                }
+            }
+        }
+        z += s.depth.dy
+    }
+}
+
+@inline
+fn Canvas.put(mut c: Canvas, i: u64, color: [u8; 3]) {
+    c.rgb[i * 3] = color[0]
+    c.rgb[i * 3 + 1] = color[1]
+    c.rgb[i * 3 + 2] = color[2]
+}
+
+/// Draw the shape with diagonal stripes, as a cut through material.
+fn Canvas.hatch(mut c: Canvas, s: Shape, color: [u8; 3], stripe: [u8; 3]) {
+    let cover = s.cover
+    let z = s.lower(s.depth)
+    for y in cover.pane.y0..cover.pane.y1 {
+        let (lo, hi) = cover.next()
+        let one = z + (lo - s.slant.x).to_f32() * s.depth.dx
+        for x in lo..hi {
+            let i = y.to_u64() * c.width + x.to_u64()
+            if one < c.depth[i] {
+                c.depth[i] = one
+                c.put(i, if (x + y) % 7 < 2 { stripe } else { color })
+            }
+            one += s.depth.dx
+        }
+        z += s.depth.dy
+    }
+}
+
+@inline
+fn to_byte(x: f32) -> u8 { x.clamp(0.0, 255.0).to_u8() }
+
+/// Draw the shape with colours (0 to 255) that blend from corner to corner. With an `alpha` below 1
+/// what is behind shines through, and the depth stays as it was.
+fn Canvas.blend(mut c: Canvas, s: Shape, colors: [[f32; 3]; 3], alpha: f32) {
+    let cover = s.cover
+    let slopes = [s.depth, s.depth, s.depth, s.depth]
+    for k in 0..3 { slopes[k + 1] = s.slant.slope(colors[0][k], colors[1][k], colors[2][k]) }
+    let row = [0.0f32, 0.0, 0.0, 0.0]
+    for k in 0..4 { row[k] = s.lower(slopes[k]) }
+    for y in cover.pane.y0..cover.pane.y1 {
+        let (lo, hi) = cover.next()
+        if lo < hi {
+            let start = y.to_u64() * c.width + lo.to_u64()
+            let n = (hi - lo).to_u64()
+            let from = (lo - s.slant.x).to_f32()
+            let i: u64 = 0
+            if n >= 4 {
+                // Every lane adds up its own steps, as in the reference; that decides the last bits.
+                let z = four(row[0] + from * slopes[0].dx, slopes[0].dx)
+                let r = four(row[1] + from * slopes[1].dx, slopes[1].dx)
+                let g = four(row[2] + from * slopes[2].dx, slopes[2].dx)
+                let b = four(row[3] + from * slopes[3].dx, slopes[3].dx)
+                while i + 4 <= n {
+                    let bits = std.simd.boolx4.bitmask(z < std.simd.f32x4.load_slice(c.depth, start + i))
+                    if bits != 0 {
+                        let zs = std.simd.f32x4.to_array(z)
+                        let rs = std.simd.f32x4.to_array(r)
+                        let gs = std.simd.f32x4.to_array(g)
+                        let bs = std.simd.f32x4.to_array(b)
+                        for k in 0..4 {
+                            if bits >> k.to_u32() & 1 == 1 { c.mix(start + i + k, zs[k], [rs[k], gs[k], bs[k]], alpha) }
+                        }
+                    }
+                    z = std.simd.f32x4.add(z, std.simd.f32x4.splat(slopes[0].dx * 4.0))
+                    r = std.simd.f32x4.add(r, std.simd.f32x4.splat(slopes[1].dx * 4.0))
+                    g = std.simd.f32x4.add(g, std.simd.f32x4.splat(slopes[2].dx * 4.0))
+                    b = std.simd.f32x4.add(b, std.simd.f32x4.splat(slopes[3].dx * 4.0))
+                    i += 4
+                }
+            }
+            if i < n {
+                let v = [0.0f32, 0.0, 0.0, 0.0]
+                for k in 0..4 { v[k] = row[k] + (from + i.to_f32()) * slopes[k].dx }
+                while i < n {
+                    if v[0] < c.depth[start + i] { c.mix(start + i, v[0], [v[1], v[2], v[3]], alpha) }
+                    for k in 0..4 { v[k] += slopes[k].dx }
+                    i += 1
+                }
+            }
+        }
+        for k in 0..4 { row[k] += slopes[k].dy }
+    }
+}
+
+@inline
+fn Canvas.mix(mut c: Canvas, i: u64, z: f32, color: [f32; 3], alpha: f32) {
+    if alpha >= 1.0 {
+        c.depth[i] = z
+        c.put(i, [to_byte(color[0]), to_byte(color[1]), to_byte(color[2])])
+        return
+    }
+    for k in 0..3 {
+        c.rgb[i * 3 + k] = to_byte(c.rgb[i * 3 + k].to_f32() * (1.0 - alpha) + color[k].clamp(0.0, 255.0) * alpha)
+    }
+}
+
+/// A thin dark line on top of the surfaces it lies on.
+fn Canvas.line(mut c: Canvas, a: [f32; 3], b: [f32; 3], color: [u8; 3], pane: Pane) {
+    let dx = b[0] - a[0]
+    let dy = b[1] - a[1]
+    let steps = dx.abs().max(dy.abs()).ceil().to_i64()
+    if steps <= 0 || steps > std.num.max(std.num.max(c.width, c.height) * 2, 2048).to_i64() { return }
+    let k = 1.0 / steps.to_f32()
+    for s in 0..=steps {
+        let t = s.to_f32() * k
+        let x = (a[0] + dx * t).round().to_i64()
+        let y = (a[1] + dy * t).round().to_i64()
+        if x < pane.x0 || x >= pane.x1 || y < pane.y0 || y >= pane.y1 { continue }
+        let i = y.to_u64() * c.width + x.to_u64()
+        if a[2] + (b[2] - a[2]) * t - 0.0025 <= c.depth[i] + 0.001 {
+            for j in 0..3 { c.rgb[i * 3 + j] = ((c.rgb[i * 3 + j].to_u32() * 3 + color[j].to_u32() * 5) / 8).to_u8() }
+        }
+    }
+}
+
+/// Darken outlines, steps in depth, and corners where little light would get in.
+fn Canvas.outline(mut c: Canvas, pane: Pane) {
+    let r = pane.meet(c.all())
+    let w = c.width
+    for y in r.y0 + 1..r.y1 - 1 {
+        let i = y.to_u64() * w + (r.x0 + 1).to_u64()
+        let end = y.to_u64() * w + (r.x1 - 1).to_u64()
+        while i < end {
+            // The last group of a row reaches back over pixels that are done.
+            let done = i + 4 - std.num.min(i + 4, end)
+            c.outline_four(i - done, done)
+            i += 4
+        }
+    }
+}
+
+/// `outline` for the four pixels at `i` without the first `done`.
+@inline
+fn Canvas.outline_four(mut c: Canvas, i: u64, done: u64) {
+    let w = c.width
+    let limit = std.simd.f32x4.splat(0.0025)
+    let behind = std.simd.f32x4.splat(BEHIND)
+    let z = std.simd.f32x4.load_slice(c.depth, i)
+    let model = std.simd.boolx4.bitmask(z <= behind)
+    if model == 0 { return }
+    let farthest = z
+    let nearest = z
+    let hidden = std.simd.f32x4.splat(0.0)
+    // The order of the sum decides its last bits.
+    for at in [i - 1, i + 1, i - w, i + w, i - w - 1, i - w + 1, i + w - 1, i + w + 1] {
+        let near = std.simd.f32x4.load_slice(c.depth, at)
+        farthest = std.simd.f32x4.max(farthest, near)
+        nearest = std.simd.f32x4.min(nearest, near)
+        let step = std.simd.f32x4.sub(z, near)
+        hidden = std.simd.f32x4.add(hidden, std.simd.f32x4.select(step > limit, step, std.simd.f32x4.splat(0.0)))
+    }
+    let deepest = std.simd.f32x4.sub(z, nearest)
+    let edge = std.simd.boolx4.bitmask(farthest > behind) | std.simd.boolx4.bitmask(deepest > std.simd.f32x4.splat(0.045))
+    let any = model & (edge | std.simd.boolx4.bitmask(deepest > limit))
+    if any == 0 { return }
+    let sums = std.simd.f32x4.to_array(hidden)
+    for k in done..4 {
+        let bit = k.to_u32()
+        if any >> bit & 1 == 0 { continue }
+        let at = (i + k) * 3
+        if edge >> bit & 1 == 1 {
+            c.rgb[at] = ((c.rgb[at].to_u32() * 3 + 150) >> 3).to_u8()
+            c.rgb[at + 1] = ((c.rgb[at + 1].to_u32() * 3 + 190) >> 3).to_u8()
+            c.rgb[at + 2] = ((c.rgb[at + 2].to_u32() * 3 + 260) >> 3).to_u8()
+        } else {
+            let light = 1.0 - (sums[k] * 2.8).min(0.32)
+            for j in 0..3 { c.rgb[at + j] = (c.rgb[at + j].to_f32() * light).to_u8() }
+        }
+    }
+}
+
+/// Half the size, every pixel the mean of four. The depth keeps the size it had.
+fn Canvas.halve(mut c: Canvas) {
+    let w = c.width / 2
+    let h = c.height / 2
+    let out = Vec.with_capacity<u8>(w * h * 3)
+    let row = c.width * 3
+    let rgb = c.rgb.view_of()
+    for y in 0..h {
+        let a = rgb[y * 2 * row..(y * 2 + 1) * row]
+        let b = rgb[(y * 2 + 1) * row..(y * 2 + 2) * row]
+        for x in 0..w {
+            for i in x * 6..x * 6 + 3 {
+                out.push(((a[i].to_u32() + a[i + 3].to_u32() + b[i].to_u32() + b[i + 3].to_u32() + 2) >> 2).to_u8())
+            }
+        }
+    }
+    c.rgb = move out
+    c.width = w
+    c.height = h
+}
+
+/// The 15 dots of a character, 3 wide and 5 high, from the top left as the highest bit.
+fn dots_of(ch: u8) -> u32 {
+    match std.text.ascii_upper(ch) {
+        'A' => 0b111_101_111_101_101
+        'B' => 0b111_101_110_101_111
+        'C' => 0b111_100_100_100_111
+        'D' => 0b110_101_101_101_110
+        'E' => 0b111_100_111_100_111
+        'F' => 0b111_100_111_100_100
+        'G' => 0b111_100_101_101_111
+        'H' => 0b101_101_111_101_101
+        'I' => 0b010_010_010_010_010
+        'J' => 0b001_001_001_101_111
+        'K' => 0b101_110_100_110_101
+        'L' => 0b100_100_100_100_111
+        'M' => 0b101_111_111_101_101
+        'N' => 0b111_101_101_101_101
+        'O' => 0b010_101_101_101_010
+        'P' => 0b111_101_111_100_100
+        'Q' => 0b111_101_101_111_001
+        'R' => 0b111_101_110_110_101
+        'S' => 0b011_100_111_001_110
+        'T' => 0b111_010_010_010_010
+        'U' => 0b101_101_101_101_111
+        'V' => 0b101_101_101_010_010
+        'W' => 0b101_101_111_111_101
+        'X' => 0b101_101_010_101_101
+        'Y' => 0b101_101_111_010_010
+        'Z' => 0b111_001_010_100_111
+        '0' => 0b111_101_101_101_111
+        '1' => 0b010_110_010_010_111
+        '2' => 0b111_001_111_100_111
+        '3' => 0b111_001_111_001_111
+        '4' => 0b101_101_111_001_001
+        '5' => 0b111_100_111_001_111
+        '6' => 0b111_100_111_101_111
+        '7' => 0b111_001_010_010_010
+        '8' => 0b111_101_111_101_111
+        '9' => 0b111_101_111_001_111
+        '+' => 0b000_010_111_010_000
+        '-' => 0b000_000_111_000_000
+        '.' => 0b000_000_000_000_010
+        ':' => 0b000_010_000_010_000
+        '/' => 0b001_001_010_100_100
+        _ => 0
+    }
+}
+
+/// Write `text` with dots of `size` pixels.
+fn Canvas.write(mut c: Canvas, x: i64, y: i64, text: str, size: i64, color: [u8; 3]) {
+    let all = c.all()
+    let left = x
+    for i in 0..text.len() {
+        let dots = dots_of(text.byte(i))
+        for k in 0i64..15 {
+            if dots >> (14 - k).to_u32() & 1 == 0 { continue }
+            let px = left + k % 3 * size
+            let py = y + k / 3 * size
+            c.bar(px, py, px + size - 1, py + size - 1, color, all)
+        }
+        left += 4 * size
+    }
+}

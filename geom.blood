@@ -13,6 +13,7 @@ pub extern service Libm {
     fn exp(x: f64) -> f64 = "exp"
     fn expm1(x: f64) -> f64 = "expm1"
     fn log(x: f64) -> f64 = "log"
+    fn log10(x: f64) -> f64 = "log10"
     fn pow(x: f64, y: f64) -> f64 = "pow"
     fn powf(x: f32, y: f32) -> f32 = "powf"
     fn hypot(x: f64, y: f64) -> f64 = "_hypot"

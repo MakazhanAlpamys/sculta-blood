@@ -1,0 +1,2 @@
+# flags: --mode scale --view front --size 2048
+tower = box(120000, 90000, 3456789) | move(250000, 0, 0)

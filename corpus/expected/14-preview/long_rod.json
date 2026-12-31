@@ -1,0 +1,45 @@
+{
+ "exit": 0,
+ "ok": true,
+ "parts": {
+  "rod": {
+   "bbox_max": [
+    15.0,
+    0.4,
+    0.40000000000000097
+   ],
+   "bbox_min": [
+    -15.0,
+    -0.4,
+    -0.40000000000000097
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 96,
+   "euler": 2,
+   "faces": 34,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 14.982936730838652,
+   "size": [
+    30.0,
+    0.8,
+    0.8000000000000019
+   ],
+   "surface_area": 76.27602622182509,
+   "tags": {
+    "bottom": 1,
+    "side": 32,
+    "top": 1
+   },
+   "tris": 124,
+   "verts": 64,
+   "volume": 14.982936730838652,
+   "watertight": true
+  }
+ }
+}

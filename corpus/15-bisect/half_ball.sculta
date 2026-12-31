@@ -1,0 +1,2 @@
+a = sphere(2) | bisect((0, 0, 1), 0.5)
+b = sphere(2) | move(5, 0, 0) | bisect((0, 0, 1), 0.5, clear_inner=true)

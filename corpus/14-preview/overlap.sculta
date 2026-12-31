@@ -1,0 +1,5 @@
+# flags: --mode section --scene
+# Parts that pass through each other are cut together.
+a = box(2, 2, 2)
+b = sphere(1.2) | move(0.8, 0.2, 0.4)
+c = cyl(0.3, 5) | color((0.9, 0.1, 0.1))

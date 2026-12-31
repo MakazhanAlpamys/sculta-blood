@@ -4,19 +4,21 @@
   python scripts/fuzz.py booleans 200        # 200 scripts, seeds 0..199
   python scripts/fuzz.py booleans 50 1000    # seeds 1000..1049
 With --text the messages have to match too, and with --exact numbers may differ by rounding only.
-With --files, and always for the kind `exports`, the exported files are compared as well.
+With --files, and always for the kind `exports`, the exported files are compared as well. With
+--pictures, three previews with random options are compared.
 Scripts that differ are kept in the folder that is printed at the end.
 """
 import math, os, pathlib, random, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 import parity
-from parity import ORACLE, OURS, compare_files, diff, run
+from parity import ORACLE, OURS, compare_files, diff, run, compare_preview
 
 if "--exact" in sys.argv:
     parity.TOL = 1e-13
 
 TEXT = "--text" in sys.argv
 FILES = "--files" in sys.argv or "exports" in sys.argv
+PICTURES = "--pictures" in sys.argv
 
 def num(r, lo, hi):
     """Round numbers often make faces touch, which is the hard case."""
@@ -212,12 +214,35 @@ def exports(r):
     text += r.choice(["", "", f'group("g/h", {some}, pivot="base")\n', f'group("g", {some}, pivot={point(r, 2)})\n', 'pivot("center")\n', "smooth(80)\n", 'units("cm")\n'])
     return text
 
+def picture(r):
+    """Options of a preview."""
+    views = ["quad", "quad", "quad", "iso", "iso", "front", "back", "left", "right", "top"]
+    modes = ["shaded", "shaded", "section", "wire", "scale"]
+    size = r.choice([128, 256, 512, 512, r.randint(128, 700)])
+    return f"--view {r.choice(views)} --mode {r.choice(modes)} --size {size}" + r.choice(["", " --aa"]) + r.choice(["", " --scene"])
+
+def bisect(r):
+    """Solids, and overlapping copies of them, cut by planes. Some planes touch corners or faces."""
+    size = r.choice([1.0, 1.0, 0.05, 40.0])
+    text = start(r, size)
+    if r.random() < 0.3: text += f" | cut({solid(r, size)})"
+    if r.random() < 0.3: text += f" | array({r.randint(2, 3)}, {point(r, size)}, union=false)"
+    for _ in range(r.choice([1, 1, 2, 3])):
+        normal = r.choice(["(0, 0, 1)", "(1, 0, 0)", "(0, -1, 0)", "(1, 1, 0)", point(r, 1)])
+        offset = r.choice([0, 0, round(r.uniform(-size, size), 3), size / 2])
+        text += f" | bisect({normal}, {offset}{r.choice(['', '', ', true', ', clear_inner=true'])})"
+    return text + "\n"
+
 def check(script):
     """The exit code of the reference, and what our result has different."""
     want = run(ORACLE, script, TEXT)
-    return want["exit"], diff(want, run(OURS, script, TEXT)) + (compare_files(script, TEXT) if FILES else [])
+    out = diff(want, run(OURS, script, TEXT)) + (compare_files(script, TEXT) if FILES else [])
+    if PICTURES:
+        r = random.Random(script.stem)
+        out += [d for _ in range(3) for d in compare_preview(script, picture(r), TEXT)]
+    return want["exit"], out
 
-KINDS = {"booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "queries": queries, "exports": exports}
+KINDS = {"booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "queries": queries, "exports": exports, "bisect": bisect}
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]

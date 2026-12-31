@@ -1,0 +1,1 @@
+a = sheet([[(x, y, 0.3 * x * y) for x in range(4)] for y in range(4)], open=true) | bisect((1, 0, 0), 1.5)

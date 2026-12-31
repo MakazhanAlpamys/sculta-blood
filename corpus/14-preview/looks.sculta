@@ -1,0 +1,6 @@
+# Metal, rough and glowing materials next to the default look.
+a = sphere(1)
+b = sphere(1) | move(2.5, 0, 0) | mat("steel", (0.8, 0.8, 0.85), metallic=1, roughness=0.15)
+c = sphere(1) | move(5, 0, 0) | mat("clay", (0.7, 0.4, 0.3), roughness=1)
+d = sphere(1) | move(0, 2.5, 0) | mat("lamp", (0.1, 0.1, 0.1), emissive=(1, 0.6, 0.1), emissive_strength=3)
+e = box(1.5, 1.5, 1.5) | move(2.5, 2.5, 0) | mat("lid", (0.1, 0.5, 0.2), faces="top")

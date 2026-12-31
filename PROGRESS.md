@@ -9,7 +9,7 @@ State of the Blood rewrite of Sculta v0.6.0. Read this first, then `git log`.
 | 1. `eval` core | done, see the list of known differences |
 | 2. Booleans, bevel, shell and the rest of the core `spec` | done, see its list of known differences |
 | 3. GLB, STL, OBJ | done, the files are equal byte for byte |
-| 4. PNG preview | not started |
+| 4. PNG preview | done, all pixels are equal |
 | 5. lint, spec, MCP | not started |
 | 6. The rest | not started (needs the owner's choice) |
 
@@ -138,6 +138,37 @@ Speed (`python scripts/bench.py --files FILE...`, best of 7, extra time for the 
 | Plate with 100 holes | 7.2 / 7.1 ms | 0.5 / 0.6 ms | 3.8 / 6.1 ms |
 
 `std.sys.Fs.write` takes 11 ms for 7 MB, `open` + `write_all` + `close` 2 ms (`write_file` in `main.blood`).
+
+## Phase 4
+`eval --render PNG`, `eval --out x.png` and `render --out PNG` draw previews, with `--view`, `--mode`, `--size`, `--aa` and
+`--scene`. `bisect` (section mode needs it) also works as an operation now.
+
+**Tolerance: none.** `parity.py` draws every corpus script with both programs in seven ways (`PICTURES`) and all pixels
+have to be equal. The PNG files themselves differ, since upstream compresses with its own code; the rows inside are
+equal. 185 of 185 scripts match; with `--text` 182, the others are the hint texts from phase 1. `fuzz.py KIND COUNT
+FIRSTSEED --pictures` draws three previews per random script with random options: 5900 scripts of all kinds but `queries`,
+no pixel differs. `fuzz.py bisect`: 2000 scripts with `--files --text`, no difference.
+
+How the code is laid out:
+- `preview` what is drawn and from where; `canvas` pixels: triangles, lines, outlines, text; `light` how a surface looks;
+  `shadow` the shadow on the ground in the view "ISO"; `ruler` mode `scale`; `png` the file.
+- Colours and depths are `f32`. The order in which they are added up along a row (four lanes at a time, then the rest from
+  its own start) shows in the last bit, so `canvas` keeps it.
+- Upstream draws the four views on four threads and skips hidden areas early. We do neither.
+- A cut keeps the smoothing ranges of the uncut mesh although its faces have other numbers (`Mesh.full_spans`). That is
+  upstream's behaviour and shows in sections of scenes with different `smooth()` angles.
+
+Not there: `render --camera FILE` and `render --turntable N` (perspective, phase 6). They are refused with exit code 2.
+Textures and vertex colours are not drawn, since nothing can make them yet.
+
+Speed (`python scripts/bench.py --pictures FILE...`, best of 7, extra time for the preview, reference / ours):
+
+| Scene | 512 px, four views | 512 px, `iso` | 2048 px, `--aa` |
+|---|---|---|---|
+| Box | 1.3 / 1.8 ms | 1.7 / 2.1 ms | 61 / 62 ms |
+| `14-preview/glass` | 3.5 / 4.0 ms | 3.3 / 3.8 ms | 99 / 104 ms |
+| Smooth ball, 4 600 quads | 6.3 / 9.4 ms | 7.3 / 7.5 ms | 97 / 125 ms |
+| Smooth part, 73 000 quads | 41 / 76 ms | 49 / 52 ms | 223 / 247 ms |
 
 ## Notes on upstream
 - `docs/upstream-boolean-map.md`: call map of `boolean.rs`, made by a small model. Check a line before relying on it.

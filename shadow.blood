@@ -1,0 +1,125 @@
+namespace sculta
+
+/// The shadow on the ground is computed on a square grid with this many points per side.
+const SHADOW_GRID: u64 = 96
+
+/// How dark the ground below the model is, before it is blurred: the lower a triangle, the darker.
+struct Shadow {
+    from: V3
+    /// Grid steps per unit.
+    kx: f64
+    ky: f64
+    dark: Vec<f32>
+}
+
+fn Shadow.darken(mut s: Shadow, i: u64, x: f32) {
+    if x > s.dark[i] { s.dark[i] = x }
+}
+
+/// Add the triangle `p`, which is `strength` dark.
+fn Shadow.add(mut s: Shadow, p: [V3; 3], strength: f32) {
+    let last = (SHADOW_GRID - 1).to_f64()
+    let x = [(p[0].x - s.from.x) * s.kx, (p[1].x - s.from.x) * s.kx, (p[2].x - s.from.x) * s.kx]
+    let y = [(p[0].y - s.from.y) * s.ky, (p[1].y - s.from.y) * s.ky, (p[2].y - s.from.y) * s.ky]
+    let area = (x[1] - x[0]) * (y[2] - y[0]) - (y[1] - y[0]) * (x[2] - x[0])
+    if area.abs() <= 1e-6 {
+        s.darken(y[0].round().clamp(0.0, last).to_u64() * SHADOW_GRID + x[0].round().clamp(0.0, last).to_u64(), strength)
+        return
+    }
+    let sign: f64 = if area > 0.0 { 1.0 } else { -1.0 }
+    let x0 = x[0].min(x[1]).min(x[2]).floor().max(0.0).to_u64()
+    let x1 = x[0].max(x[1]).max(x[2]).ceil().min(last).to_u64()
+    let y0 = y[0].min(y[1]).min(y[2]).floor().max(0.0).to_u64()
+    let y1 = y[0].max(y[1]).max(y[2]).ceil().min(last).to_u64()
+    for j in y0..=y1 {
+        let py = j.to_f64() + 0.5
+        for i in x0..=x1 {
+            let px = i.to_f64() + 0.5
+            let e0 = ((x[1] - x[0]) * (py - y[0]) - (y[1] - y[0]) * (px - x[0])) * sign
+            let e1 = ((x[2] - x[1]) * (py - y[1]) - (y[2] - y[1]) * (px - x[1])) * sign
+            let e2 = ((x[0] - x[2]) * (py - y[2]) - (y[0] - y[2]) * (px - x[2])) * sign
+            if e0 >= -0.5 && e1 >= -0.5 && e2 >= -0.5 { s.darken(j * SHADOW_GRID + i, strength) }
+        }
+    }
+}
+
+/// Blur along the lines of points that are `step` apart; the lines start `next` apart.
+fn blurred(from: [f32], step: u64, next: u64) -> Vec<f32> {
+    let last = (SHADOW_GRID - 1).to_i64()
+    let out = Vec.filled<f32>(from.len(), 0.0)
+    let k = [0.0625f32, 0.25, 0.375, 0.25, 0.0625]
+    for line in 0..SHADOW_GRID {
+        for i in 0..SHADOW_GRID {
+            let sum: f32 = 0.0
+            for t in 0..5 { sum += from[line * next + std.num.clamp(i.to_i64() + t.to_i64() - 2, 0, last).to_u64() * step] * k[t] }
+            out[line * next + i * step] = sum
+        }
+    }
+    out
+}
+
+/// Darken the background where the model shades the ground it stands on.
+fn Canvas.ground_shadow(mut c: Canvas, s: Subject, f: Framing, pane: Pane) {
+    let right = f.lens.right
+    let up = f.lens.up
+    let det = right.x * up.y - right.y * up.x
+    if det.abs() < 1e-4 || f.scale <= 1e-6 || !s.bounds.is_valid() { return }
+    let size = s.bounds.size()
+    let wide = size.x.max(size.y).max(1e-4)
+    let floor = s.bounds.min.z
+    let fade = (size.z * 0.42).max(wide * 0.18).max(1e-4)
+    let pad = wide * 0.28
+    let lo = V3 { x: s.bounds.min.x - pad, y: s.bounds.min.y - pad, z: floor }
+    let hi = V3 { x: s.bounds.max.x + pad, y: s.bounds.max.y + pad, z: floor }
+    let last = (SHADOW_GRID - 1).to_f64()
+    let shadow = Shadow { from: lo, kx: last / (hi.x - lo.x).max(1e-4), ky: last / (hi.y - lo.y).max(1e-4), dark: Vec.filled(SHADOW_GRID * SHADOW_GRID, 0.0) }
+    for t in s.shards {
+        let mat = s.mesh.faces[t.face.to_u64()].mat.to_u64()
+        let alpha: f32 = if s.mesh.materials.get_view(mat) is .Some(m) { m.color[3] * (1.0 - m.transmission * 0.65) } else { 1.0 }
+        if alpha < 0.25 { continue }
+        let v = s.mesh.loops.view_of()
+        let p = [s.mesh.at(v[t.corners[0].to_u64()]), s.mesh.at(v[t.corners[1].to_u64()]), s.mesh.at(v[t.corners[2].to_u64()])]
+        let h = ((p[0].z + p[1].z + p[2].z) * (1.0 / 3.0) - floor).max(0.0) / fade
+        let strength = (1.0 / (1.0 + h * h)).to_f32() * alpha
+        if !(strength < 0.02) { shadow.add(p, strength) }
+    }
+    let dark = move shadow.dark
+    for _ in 0..3 { dark = blurred(blurred(dark, 1, SHADOW_GRID), SHADOW_GRID, 1) }
+
+    let x0 = pane.x1.to_f64()
+    let x1 = pane.x0.to_f64()
+    let y0 = pane.y1.to_f64()
+    let y1 = pane.y0.to_f64()
+    for p in [lo, V3 { x: hi.x, ..lo }, hi, V3 { y: hi.y, ..lo }] {
+        let x = f.x + (p.dot(right) - f.mid_u) * f.scale
+        let y = f.y - (p.dot(up) - f.mid_v) * f.scale
+        x0 = x0.min(x)
+        x1 = x1.max(x)
+        y0 = y0.min(y)
+        y1 = y1.max(y)
+    }
+    let r = Pane { x0: x0.floor().to_i64(), y0: y0.floor().to_i64(), x1: x1.ceil().to_i64(), y1: y1.ceil().to_i64() }.meet(pane).meet(c.all())
+    let inv_scale = 1.0 / f.scale
+    let inv_det = 1.0 / det
+    for y in r.y0..r.y1 {
+        let v = (f.y - (y.to_f64() + 0.5)) * inv_scale + f.mid_v - floor * up.z
+        for x in r.x0..r.x1 {
+            let i = y.to_u64() * c.width + x.to_u64()
+            if c.depth[i] <= BEHIND { continue }
+            let u = (x.to_f64() + 0.5 - f.x) * inv_scale + f.mid_u - floor * right.z
+            // The point on the ground that is seen here.
+            let gx = ((up.y * u - right.y * v) * inv_det - lo.x) * shadow.kx
+            let gy = ((right.x * v - up.x * u) * inv_det - lo.y) * shadow.ky
+            if gx < 0.0 || gy < 0.0 || gx >= last || gy >= last { continue }
+            let a = gy.to_u64() * SHADOW_GRID + gx.to_u64()
+            let tx = (gx - gx.floor()).to_f32()
+            let ty = (gy - gy.floor()).to_f32()
+            let b = a + SHADOW_GRID
+            let d = (dark[a] * (1.0 - tx) + dark[a + 1] * tx) * (1.0 - ty) + (dark[b] * (1.0 - tx) + dark[b + 1] * tx) * ty
+            if d > 0.005 {
+                let k = 1.0 - (d * 0.16).min(0.18)
+                for j in 0..3 { c.rgb[i * 3 + j] = (c.rgb[i * 3 + j].to_f32() * k).to_u8() }
+            }
+        }
+    }
+}

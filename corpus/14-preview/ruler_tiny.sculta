@@ -1,0 +1,2 @@
+# flags: --mode scale --view iso -u in
+pin = cyl(0.0021, 0.013) | add(sphere(0.004) | move(0, 0, 0.007))

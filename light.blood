@@ -1,0 +1,141 @@
+namespace sculta
+
+/// The lights of a preview, fixed to the camera, and a table from linear light to display values.
+struct Studio {
+    right: [f32; 3]
+    up: [f32; 3]
+    /// Direction and strength.
+    lamps: [([f32; 3], f32); 3]
+    display: Vec<u8>
+}
+
+/// The directions of a camera. `ahead` points into the scene.
+@derive(Copy)
+struct Lens {
+    right: V3
+    up: V3
+    ahead: V3
+}
+
+fn Lens.along(dir: V3, up: V3) -> Lens {
+    let ahead = dir.normalized()
+    let right = ahead.cross(up).normalized()
+    Lens { right, up: right.cross(ahead).normalized(), ahead }
+}
+
+fn to_f32s(p: V3) -> [f32; 3] { [p.x.to_f32(), p.y.to_f32(), p.z.to_f32()] }
+
+@inline
+fn dot32(a: [f32; 3], b: [f32; 3]) -> f32 { a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
+
+fn direction32(v: [f32; 3]) -> [f32; 3] {
+    let l = dot32(v, v)
+    if !(l > 1e-12) { return [0.0, 0.0, 1.0] }
+    let k = 1.0 / l.sqrt()
+    [v[0] * k, v[1] * k, v[2] * k]
+}
+
+fn Studio.around(c: Lens) -> Studio needs { Libm } {
+    let key = c.right.mul(0.48).add(c.up.mul(0.62)).sub(c.ahead.mul(0.62)).normalized()
+    let fill = c.right.neg().mul(0.66).add(c.up.mul(0.30)).sub(c.ahead.mul(0.52)).normalized()
+    let rim = c.right.neg().mul(0.32).add(c.up.mul(0.72)).add(c.ahead.mul(0.62)).normalized()
+    let display = Vec.with_capacity<u8>(1025)
+    for i in 0..1025 {
+        let x = i.to_f32() / 1024.0
+        let s = if x <= 0.0031308 { 12.92 * x } else { 1.055 * Libm.powf(x, 1.0 / 2.4) - 0.055 }
+        display.push((s.clamp(0.0, 1.0) * 255.0 + 0.5).to_u8())
+    }
+    Studio { right: to_f32s(c.right), up: to_f32s(c.up), lamps: [(to_f32s(key), 2.35), (to_f32s(fill), 0.48), (to_f32s(rim), 0.85)], display }
+}
+
+/// 0 below `low`, 1 above `high`, and a smooth step between them.
+@inline
+fn ramp(low: f32, high: f32, x: f32) -> f32 {
+    let t = ((x - low) / (high - low)).clamp(0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// How bright the studio is in direction `r`, blurred for rough surfaces.
+fn Studio.reflection(s: Studio, r: [f32; 3], roughness: f32) -> f32 {
+    let u = dot32(r, s.right)
+    let v = dot32(r, s.up)
+    let sky = 0.24 + 0.52 * ramp(-0.18, 0.65, v)
+    let top = 1.35 * ramp(0.42, 0.84, v) * (1.0 - 0.35 * ramp(0.55, 0.95, u.abs()))
+    let key = 0.78 * ramp(0.24, 0.78, u) * ramp(-0.08, 0.48, v)
+    let fill = 0.34 * ramp(0.30, 0.85, -u) * ramp(-0.15, 0.45, v)
+    let horizon = 0.14 * (1.0 - ramp(0.0, 0.22, v.abs()))
+    let sharp = (sky + top + key + fill - horizon).max(0.10)
+    sharp + (0.56 - sharp) * (roughness * roughness).clamp(0.0, 1.0)
+}
+
+/// A surface as the shading sees it, in linear light.
+@derive(Copy)
+struct Finish {
+    diffuse: [f32; 3]
+    /// Reflection when looked at straight, and at a grazing angle.
+    front: [f32; 3]
+    graze: [f32; 3]
+    glow: [f32; 3]
+    roughness: f32
+    /// Width of the highlight, and the shadowing between the facets of a rough surface.
+    spread: f32
+    shadowing: f32
+}
+
+fn unlit(c: f32) -> f32 needs { Libm } { to_linear(c.clamp(0.0, 1.0)) }
+
+fn Finish.of(color: [f32; 3], glow: [f32; 3], metallic: f32, roughness: f32) -> Finish needs { Libm } {
+    let m = metallic.clamp(0.0, 1.0)
+    let r = roughness.clamp(0.08, 1.0)
+    let out = Finish {
+        diffuse: color, front: color, graze: color, glow, roughness: r
+        spread: (r * r * (r * r)).max(1e-4)
+        shadowing: (r + 1.0) * (r + 1.0) * 0.125
+    }
+    for i in 0..3 {
+        let c = unlit(color[i])
+        out.front[i] = 0.04 + (c - 0.04) * m
+        out.diffuse[i] = c * (1.0 - m)
+        out.graze[i] = (1.0 - r).max(out.front[i])
+        out.glow[i] = if glow[i] <= 1.0 { unlit(glow[i]) } else { glow[i] * glow[i] }
+    }
+    out
+}
+
+/// The display colour, 0 to 255, of a surface with normal `n` seen from direction `v`.
+fn Studio.shade(s: Studio, m: Finish, n: [f32; 3], v: [f32; 3]) -> [f32; 3] {
+    let facing = dot32(n, v).max(0.001)
+    let seen = facing * (1.0 - m.shadowing) + m.shadowing
+    let sum = [0.0f32, 0.0, 0.0]
+    for (l, strength) in s.lamps {
+        let lit = dot32(n, l)
+        if lit <= 0.0 { continue }
+        let h = direction32([l[0] + v[0], l[1] + v[1], l[2] + v[2]])
+        let nh = dot32(n, h).max(0.0)
+        let vh = dot32(v, h).max(0.0)
+        let d = nh * nh * (m.spread - 1.0) + 1.0
+        let facets = m.spread / (std.f32.PI * d * d).max(1e-6)
+        let visible = 0.25 / (seen * (lit * (1.0 - m.shadowing) + m.shadowing)).max(1e-5)
+        let shine = (facets * visible).min(12.0)
+        let t = 1.0 - vh
+        let grazing = t * t * t * t * t
+        for i in 0..3 {
+            let f = m.front[i] + (1.0 - m.front[i]) * grazing
+            sum[i] += ((1.0 - f) * m.diffuse[i] * std.f32.INV_PI + f * shine) * (strength * lit)
+        }
+    }
+    let ambient = 0.16 + 0.42 * (0.5 + 0.5 * dot32(n, s.up))
+    let t = 1.0 - facing
+    let grazing = t * t * t * t * t
+    let mirror = [2.0 * facing * n[0] - v[0], 2.0 * facing * n[1] - v[1], 2.0 * facing * n[2] - v[2]]
+    let room = s.reflection(mirror, m.roughness)
+    let dim = 1.0 / (1.0 + 0.65 * m.roughness * m.roughness)
+    let out = [0.0f32, 0.0, 0.0]
+    for i in 0..3 {
+        let f = m.front[i] + (m.graze[i] - m.front[i]) * grazing
+        let x = ((sum[i] + (1.0 - f) * m.diffuse[i] * ambient + f * room * dim + m.glow[i]) * 1.15).max(0.0)
+        let film = ((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)).clamp(0.0, 1.0)
+        out[i] = s.display[(film * 1024.0 + 0.5).to_u64()].to_f32()
+    }
+    out
+}

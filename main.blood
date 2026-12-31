@@ -14,19 +14,28 @@ struct Options {
     whole_scene: bool
     pivot: Pivot
     smooth_deg: Option<f64>
+    /// The previews to draw, besides the PNG files in `outs`.
+    renders: Vec<str>
+    shot: Shot
 }
 
 const USAGE: str = """
 sculta (Blood) - headless 3D modelling
 
   sculta eval [OPTIONS] [FILE]    run a Sculta-Pipe script; without FILE it is read from stdin
+  sculta render [OPTIONS] -o PNG [FILE]    the same, and draw a preview
 
   --json                 print the full report as JSON
   --strict, --no-strict  refuse parts that are not closed solids (default: refuse)
-  -o, --out FILE[,FILE]  export the part that was changed last as .glb, .stl or .obj
-  --scene                export every part and instance
+  -o, --out FILE[,FILE]  export the part that was changed last as .glb, .stl, .obj or .png
+  --scene                export and draw every part and instance
   --pivot NAME           put the origin of exported parts at origin, center or base
   --smooth DEGREES       smooth exported edges up to this angle (default 35; 0 = flat)
+  --render PNG           draw a preview of the part that was changed last
+  --view NAME            quad (default), front, back, right, left, top or iso
+  --mode NAME            shaded (default), section, wire or scale
+  --size PIXELS          width and height of previews, 128 to 2048 (default 512)
+  --aa                   smooth previews
   -u, --unit UNIT        m, cm, mm, um, in or ft
   --chord-tol X          give round shapes enough sides to stay within X of the true surface
 
@@ -45,8 +54,8 @@ fn value_of(args: [str], i: u64, need: str) -> str fails { Misuse } {
     v
 }
 
-fn parse_options(args: [str]) -> Options fails { Misuse } {
-    let o = Options { file: "-", strict: true, json: false, unit: .None, chord_tol: .None, outs: [], whole_scene: false, pivot: .Origin, smooth_deg: .None }
+fn parse_options(args: [str], is_render: bool) -> Options fails { Misuse } {
+    let o = Options { file: "-", strict: true, json: false, unit: .None, chord_tol: .None, outs: [], whole_scene: false, pivot: .Origin, smooth_deg: .None, renders: [], shot: Shot {} }
     let ended = false
     let i: u64 = 0
     while i < args.len() {
@@ -65,12 +74,39 @@ fn parse_options(args: [str]) -> Options fails { Misuse } {
             "--scene" => { o.whole_scene = true }
             "--out" | "-o" => {
                 let list = value_of(args, i - 1, "path") catch { Misuse { .. } => fail Misuse { why: "--out requires path" } }
+                i += 1
+                if is_render {
+                    o.renders.push(list)
+                    continue
+                }
                 for path in list.split(",") {
                     if path.trim().is_empty() { fail Misuse { why: "--out list contains an empty path ('$list')" } }
                     o.outs.push(path.trim().clone())
                 }
+            }
+            "--render" => {
+                o.renders.push(value_of(args, i - 1, "PNG path")?)
                 i += 1
             }
+            "--view" => {
+                o.shot.view = value_of(args, i - 1, "value (quad|front|back|right|left|top|iso)")?
+                i += 1
+            }
+            "--mode" => {
+                let name = value_of(args, i - 1, "value (shaded|section|wire|scale)")?
+                o.shot.look = Look.parse(name) catch { Fault { msg, .. } => fail Misuse { why: msg } }
+                i += 1
+            }
+            "--size" => {
+                let text = value_of(args, i - 1, "pixel integer")?
+                let n = std.num.parse_u64(text) catch { std.Malformed { .. } | std.Overflow { .. } => std.u64.MAX }
+                if n > std.u32.MAX.to_u64() { fail Misuse { why: "invalid --size '$text': expected positive integer up to 4294967295" } }
+                if n == 0 { fail Misuse { why: "invalid --size '0': expected positive integer" } }
+                o.shot.size = n
+                i += 1
+            }
+            "--aa" => { o.shot.is_fine = true }
+            "--camera" | "--turntable" if is_render => fail Misuse { why: "$a is not implemented in sculta-blood yet" }
             "--pivot" => {
                 let name = value_of(args, i - 1, "value (origin|center|base)")?
                 o.pivot = Pivot.parse(name) catch { Fault { msg, .. } => fail Misuse { why: msg } }
@@ -102,6 +138,10 @@ fn parse_options(args: [str]) -> Options fails { Misuse } {
             }
             _ => fail Misuse { why: "unknown flag '$a'. Run `sculta --help`." }
         }
+    }
+    if is_render && o.renders.is_empty() { fail Misuse { why: "`sculta render` requires `--out preview.png` or `--turntable N`" } }
+    for path in o.renders {
+        if extension_of(path) != "png" { fail Misuse { why: "${if is_render { "--out" } else { "--render" }} expects a .png path (got '$path')" } }
     }
     o
 }
@@ -149,13 +189,26 @@ fn write_file(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoErr
 fn export_files(mut s: Scene, o: Options) needs { std.sys.Fs, Libm } fails { Fault } {
     // Refuse an unknown format before replacing any file.
     if o.outs.len() > 1 {
-        for path in o.outs { check_format(path, o.whole_scene) catch { Fault { msg, .. } => fail fault("$path: $msg") } }
+        for path in o.outs {
+            if extension_of(path) != "png" { check_format(path, o.whole_scene) catch { Fault { msg, .. } => fail fault("$path: $msg") } }
+        }
     }
+    let shot = Shot { unit: s.state.unit.symbol(), ..o.shot.clone() }
     for path in o.outs {
+        if extension_of(path) == "png" {
+            draw_preview(s, shot, path, o.whole_scene)?
+            continue
+        }
         let what = if o.whole_scene { "scene export" } else { "export" }
         let bytes = s.file_for(path, o.whole_scene) catch { Fault { msg, .. } => fail fault("$what failed: $msg") }
         write_file(path, bytes) catch { std.sys.IoError { .. } => fail fault("$what failed: operation failed: create $path: cannot write the file") }
     }
+    for path in o.renders { draw_preview(s, shot, path, o.whole_scene)? }
+}
+
+fn draw_preview(s: Scene, shot: Shot, path: str, whole_scene: bool) needs { std.sys.Fs, Libm } fails { Fault } {
+    let bytes = s.preview(shot, whole_scene) catch { Fault { msg, .. } => fail fault("render failed: $msg") }
+    write_file(path, bytes) catch { std.sys.IoError { .. } => fail fault("render failed: write $path: cannot write the file") }
 }
 
 fn evaluate(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, Libm } fails { std.sys.IoError } {
@@ -179,7 +232,7 @@ fn evaluate(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, Libm } fails { 
         }
     }
     let report = e.scene.observe((std.perf.now_ns() - start).to_f64() / 1e6, [])
-    if !o.outs.is_empty() {
+    if !o.outs.is_empty() || !o.renders.is_empty() {
         if (if o.whole_scene { e.scene.helpers_text() } else { e.scene.left_out_text() }) is .Some(note) {
             std.sys.Stdio.eprintln("NOTE: $note")
             if o.json && !o.whole_scene { report.warnings.push(note) }
@@ -207,15 +260,19 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             std.sys.Stdio.write_out("sculta-blood 0.1.0 (behaves as sculta 0.6.0)\n")?
             return 0
         }
-        if verb != "eval" {
+        if verb != "eval" && verb != "render" {
             std.sys.Stdio.eprintln("ERR: unknown subcommand '$verb'. Run `sculta --help`.")
             return 2
         }
-        let options = parse_options(args.view_of()[1..]) catch {
+        let options = parse_options(args.view_of()[1..], verb == "render") catch {
             Misuse { why } => {
                 std.sys.Stdio.eprintln("ERR: $why")
                 return 2
             }
+        }
+        let size = options.shot.size
+        if preview_size(size) != size {
+            std.sys.Stdio.eprintln("WARN: --size $size is outside 128 to 2048; previews are rendered at ${preview_size(size)} px")
         }
         evaluate(options)?
     }

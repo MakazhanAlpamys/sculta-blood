@@ -1,0 +1,34 @@
+namespace sculta
+
+fn push_chunk(mut out: std.bytes.Bytes, name: str, data: [u8]) {
+    out.push_u32_be(data.len().to_u32())
+    let from = out.len()
+    out.push_str(name)
+    out.push_bytes(data)
+    out.push_u32_be(std.hash.crc32(out.view_of()[from..]))
+}
+
+/// The picture as an RGB PNG file. Rows are stored as differences to the pixel on the left, which
+/// are zero over most of a preview.
+fn Canvas.png(c: Canvas) -> std.bytes.Bytes {
+    let row = c.width * 3
+    let raw = Vec.with_capacity<u8>((row + 1) * c.height)
+    let rgb = c.rgb.view_of()
+    for y in 0..c.height {
+        raw.push(1)
+        let line = rgb[y * row..(y + 1) * row]
+        for i in 0..3 { raw.push(line[i]) }
+        for i in 3..row { raw.push(line[i].wrapping_sub(line[i - 3])) }
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_bytes([0x89, 'P', 'N', 'G', 13, 10, 26, 10])
+    let head = std.bytes.Bytes.new()
+    head.push_u32_be(c.width.to_u32())
+    head.push_u32_be(c.height.to_u32())
+    // 8 bits per channel, RGB.
+    head.push_bytes([8, 2, 0, 0, 0])
+    push_chunk(mut out, "IHDR", head.view_of())
+    push_chunk(mut out, "IDAT", std.compress.deflate.deflate_zlib_level(raw, 1))
+    push_chunk(mut out, "IEND", [])
+    out
+}

@@ -1,0 +1,3 @@
+# Many small faces with holes, seen at the smallest size.
+# flags: --size 128 --aa
+sign = text3d("SCULTA 0.6", size=2, depth=0.3) | add(box(14, 3, 0.2) | move(0, 0, -0.2))

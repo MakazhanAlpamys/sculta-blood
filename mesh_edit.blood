@@ -197,6 +197,14 @@ fn Mesh.all_spans(m: Mesh) -> Vec<SmoothSpan> {
     [SmoothSpan { face_end: m.faces.len(), angle: m.smooth_angle, weighted: m.weighted_normals }]
 }
 
+/// The spans of all faces. A cut keeps the spans of the uncut mesh, as upstream does, so they can end
+/// before the last face; the rule of the mesh applies to the rest.
+fn Mesh.full_spans(m: Mesh) -> Vec<SmoothSpan> {
+    let out = m.all_spans()
+    if out[out.len() - 1].face_end < m.faces.len() { out.push(SmoothSpan { face_end: m.faces.len(), angle: m.smooth_angle, weighted: m.weighted_normals }) }
+    out
+}
+
 fn SmoothSpan.same_rule(a: SmoothSpan, b: SmoothSpan) -> bool {
     if a.weighted != b.weighted { return false }
     match a.angle {

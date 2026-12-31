@@ -43,7 +43,7 @@ fn Fans.at(f: Fans, v: u32) -> [u32] {
 fn before_and_after(c: u64, from: u64, end: u64) -> (u64, u64) { (if c == from { end - 1 } else { c - 1 }, if c + 1 == end { from } else { c + 1 }) }
 
 fn Mesh.shade_faces(m: Mesh) -> Vec<ShadeFace> needs { Libm } {
-    let spans = m.all_spans()
+    let spans = m.full_spans()
     let is_bevel_set = Vec.new<bool>()
     for tags in m.tag_sets { is_bevel_set.push(tags.any({ t => t is "bevel" | "bevel_corner" })) }
     let limits = Vec.new<Option<f64>>()

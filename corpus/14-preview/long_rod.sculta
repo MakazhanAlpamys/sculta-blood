@@ -1,0 +1,2 @@
+# From the front and from above there is little to see, so more isometric views take their place.
+rod = cyl(0.4, 30) | rot(0, 90, 0)

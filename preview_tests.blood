@@ -1,0 +1,124 @@
+namespace sculta
+
+/// A preview of everything a script makes, or a tiny empty canvas if that fails.
+fn drawn(src: str, shot: Shot) -> Canvas needs { Libm } {
+    let s = scene_of(src)
+    let m = s.merged() catch { Fault { .. } => return Canvas.new(1, 1) }
+    m.picture(shot) catch { Fault { .. } => Canvas.new(1, 1) }
+}
+
+fn Canvas.count(c: Canvas, color: [u8; 3]) -> u64 {
+    let n: u64 = 0
+    for i in 0..c.width * c.height {
+        if c.rgb[i * 3] == color[0] && c.rgb[i * 3 + 1] == color[1] && c.rgb[i * 3 + 2] == color[2] { n += 1 }
+    }
+    n
+}
+
+fn why_not_drawn(src: str, shot: Shot) -> str needs { Libm } {
+    let s = scene_of(src)
+    let _ = s.preview(shot, true) catch { Fault { msg, .. } => return msg }
+    ""
+}
+
+test "triangles that share a side leave no gap and share no pixel" {
+    let c = Canvas.new(40, 40)
+    let black = [0.0f32, 0.0, 0.0]
+    let corners = [[3.3f32, 2.1, 0.5], [36.7, 5.9, 0.5], [31.2, 37.4, 0.5], [4.6, 30.8, 0.5]]
+    for t in [[0u64, 1, 2], [2, 3, 0]] {
+        let shape = Shape.of([corners[t[0]], corners[t[1]], corners[t[2]]], c.all())
+        assert shape is .Some(_)
+        if shape is .Some(s) { c.blend(s, [black, black, black], 0.5) }
+    }
+    let once: u64 = 0
+    for y in 0..40 {
+        for x in 0..40 {
+            let v = c.rgb[(y * 40 + x) * 3]
+            // The background is at least 234 bright: half of it is left, or a quarter after two layers.
+            assert v >= 100
+            if v < 200 { once += 1 }
+        }
+    }
+    assert once > 850 && once < 1000
+}
+
+test "nearer triangles hide farther ones in any order" {
+    for near_first in [true, false] {
+        let c = Canvas.new(16, 16)
+        for is_near in [near_first, !near_first] {
+            let z: f32 = if is_near { 0.2 } else { 0.8 }
+            let shape = Shape.of([[-20.0, -20.0, z], [60.0, -20.0, z], [-20.0, 60.0, z]], c.all())
+            if shape is .Some(s) && c.shows(s) { c.fill(s, if is_near { [1, 2, 3] } else { [9, 9, 9] }) }
+        }
+        assert c.count([1, 2, 3]) == 256
+    }
+}
+
+test "a preview has four views, and a section shows the cut" {
+    provide { Libm } {
+        let shot = Shot { size: 128, look: .Section }
+        let c = drawn("a = box(2, 2, 2)", shot)
+        assert c.width == 128 && c.height == 128
+        // The lines between the views.
+        assert c.rgb[(64 * 128 + 5) * 3] == 196 && c.rgb[(5 * 128 + 64) * 3] == 196
+        assert c.count([238, 146, 108]) > 1000
+        assert drawn("a = box(2, 2, 2)", Shot { size: 128 }).count([238, 146, 108]) == 0
+    }
+}
+
+test "views that would only show an edge are replaced" {
+    let labels = Vec.new<str>()
+    for v in four_views(V3 { x: 30.0, y: 1.0, z: 1.0 }, 512) { labels.push(v.label.clone()) }
+    assert std.text.join(labels, " ") == "ISO-B R ISO-L ISO"
+    let plain = Vec.new<str>()
+    for v in four_views(V3 { x: 3.0, y: 1.0, z: 2.0 }, 512) { plain.push(v.label.clone()) }
+    assert std.text.join(plain, " ") == "F R T ISO"
+}
+
+test "what cannot be drawn is refused" {
+    provide { Libm } {
+        assert why_not_drawn("a = box(1, 1, 1)", Shot { view: "Side" }) == "operation failed: unknown render view 'side' (expected quad|front|back|right|left|top|iso)"
+        assert why_not_drawn("a = 1", Shot {}) == "scene has no parts to export"
+        assert why_not_drawn("a = box(1, 1, 1)", Shot { view: "HERO", size: 1 }) == ""
+    }
+}
+
+test "rulers have round steps" {
+    provide { Libm } {
+        assert round_step(0.7) == 0.5
+        assert round_step(1.4) == 1.0
+        assert round_step(26.0) == 20.0
+        assert round_step(80.0) == 100.0
+    }
+    assert tick_text(-0.0000000001) == "0"
+    assert tick_text(12.25) == "12.2"
+    assert tick_text(0.125) == "0.12"
+    assert tick_text(0.0125) == "0.013"
+    assert tick_text(-3.0) == "-3"
+}
+
+test "a PNG file holds the pixels" {
+    let c = Canvas.new(5, 3)
+    c.dot(2, 1, [255, 0, 7])
+    let file = c.png()
+    let b = file.view_of()
+    assert b[1] == 'P' && b[2] == 'N' && b[3] == 'G'
+    assert b[19] == 5 && b[23] == 3
+    let size = b[36].to_u64() + b[35].to_u64() * 256
+    let rows = std.compress.deflate.inflate_zlib(b[41..41 + size], std.compress.deflate.Options {}) ?? []
+    assert rows.len() == 3 * 16
+    // Row 1, pixel 2 as the difference to pixel 1.
+    let left = c.rgb[(5 + 1) * 3]
+    assert rows[16] == 1 && rows[16 + 1 + 6] == (255u8).wrapping_sub(left)
+}
+
+test "a bisected solid stays closed" {
+    provide { Libm } {
+        for inner in [false, true] {
+            let m = make_box(2.0, 2.0, 2.0, 1).bisect(Z_AXIS, 0.5, inner, 2) catch { Fault { .. } => Mesh.new() }
+            let s = m.stats()
+            assert s.watertight
+            assert (m.bounds().size().z - (if inner { 0.5 } else { 1.5 })).abs() < 1e-12
+        }
+    }
+}

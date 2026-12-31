@@ -1,0 +1,2 @@
+# The section shows both walls of a hollow part, and the hatching follows them.
+pot = cyl(4, 6) | shell(0.4) | add(box(1, 1, 5) | move(3, 0, 0))
