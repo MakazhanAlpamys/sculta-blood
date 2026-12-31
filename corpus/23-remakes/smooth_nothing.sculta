@@ -1,0 +1,1 @@
+a = box(1) | sintersect(box(1) | move(5, 0, 0), r=0.1)

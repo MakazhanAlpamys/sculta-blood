@@ -1,0 +1,2 @@
+a = sphere(2, segs=32) | shell(0.05) | decimate(0.2)
+b = box(4, 4, 0.1) | deform("bend", angle=60, axis=x, subdivs=20) | decimate(0.1) | move(8, 0, 0)

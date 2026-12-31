@@ -1,0 +1,1 @@
+a = sphere(2, segs=24) | mat("red", (1, 0, 0), faces="top") | decimate(0.4) | cut(box(1, 1, 9))

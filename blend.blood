@@ -1,0 +1,279 @@
+namespace sculta
+
+/// A solid that is asked for its distance to many points.
+struct Field {
+    tris: Vec<[V3; 3]>
+    boxes: Vec<Bounds>
+    tree: Bvh
+    box: Bounds
+    walk: Search
+    stack: Vec<u32>
+    near: Vec<u32>
+}
+
+fn Field.of(m: Mesh) -> Field fails { BadShape } {
+    let corners = Vec.new<Tri>()
+    for f in 0..m.faces.len() { m.triangulate(f, mut corners) }
+    if corners.is_empty() { fail BadShape { why: "smooth boolean: empty mesh" } }
+    let tris = Vec.with_capacity<[V3; 3]>(corners.len())
+    let boxes = Vec.with_capacity<Bounds>(corners.len())
+    let centers = Vec.with_capacity<V3>(corners.len())
+    let box = Bounds.empty()
+    for t in corners {
+        let v = [m.at(t.a), m.at(t.b), m.at(t.c)]
+        let b = Bounds.of(v)
+        box.join(b)
+        centers.push(b.center())
+        boxes.push(b)
+        tris.push(v)
+    }
+    let tree = Bvh.build(boxes, centers)
+    let walk = Search.new(tree, Query.box(box), 0.0, false)
+    Field { tris, boxes, tree, box, walk, stack: [], near: [] }
+}
+
+/// The distance to the surface. A `bound` that is above it makes the search shorter.
+fn Field.distance(mut s: Field, p: V3, bound: f64) -> f64 {
+    let limit = bound * bound
+    let best = limit
+    let at = Bounds { min: p, max: p }
+    s.walk.restart(s.tree, Query.box(at), at.gap_sq(s.tree.root))
+    while s.walk.next(s.tree, best) is .Some(leaf) {
+        for i in leaf.0..leaf.1 {
+            let k = s.tree.order[i].to_u64()
+            if at.gap_sq(s.boxes[k]) >= best { continue }
+            let t = s.tris[k]
+            best = best.min(closest_on(p, t[0], t[1], t[2]).sub(p).len_sq())
+        }
+    }
+    if best >= limit && limit.is_finite() { return s.distance(p, INF) }
+    best.sqrt()
+}
+
+/// Whether a ray along x from `p` leaves the solid more often than it enters it.
+fn Field.holds(mut s: Field, p: V3) -> bool {
+    if !s.box.has(p) { return false }
+    let y = p.y + 1.137e-9
+    let z = p.z + 2.713e-9
+    s.tree.near(Bounds { min: v3(p.x, y, z), max: v3(s.box.max.x + 1e-6, y, z) }, 0.0, mut s.stack, mut s.near)
+    let depth: i64 = 0
+    for i in s.near {
+        let t = s.tris[i.to_u64()]
+        let d1y = t[1].y - t[0].y
+        let d1z = t[1].z - t[0].z
+        let d2y = t[2].y - t[0].y
+        let d2z = t[2].z - t[0].z
+        let det = d1y * d2z - d1z * d2y
+        if det.abs() < 1e-18 { continue }
+        let ry = y - t[0].y
+        let rz = z - t[0].z
+        let inv = 1.0 / det
+        let u = (ry * d2z - rz * d2y) * inv
+        let v = (d1y * rz - d1z * ry) * inv
+        if u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t[0].x + u * (t[1].x - t[0].x) + v * (t[2].x - t[0].x) > p.x { depth += if det < 0.0 { 1 } else { -1 } }
+    }
+    depth != 0
+}
+
+/// The distance, negative inside.
+fn Field.signed(mut s: Field, p: V3) -> f64 {
+    let d = s.distance(p, INF)
+    if s.holds(p) { -d } else { d }
+}
+
+@inline
+fn Bounds.has(b: Bounds, p: V3) -> bool { p.x >= b.min.x && p.x <= b.max.x && p.y >= b.min.y && p.y <= b.max.y && p.z >= b.min.z && p.z <= b.max.z }
+
+/// Where two boxes overlap. The result is not valid if they do not.
+fn Bounds.shared(a: Bounds, b: Bounds) -> Bounds {
+    Bounds { min: v3(a.min.x.max(b.min.x), a.min.y.max(b.min.y), a.min.z.max(b.min.z)), max: v3(a.max.x.min(b.max.x), a.max.y.min(b.max.y), a.max.z.min(b.max.z)) }
+}
+
+fn Bounds.grown(b: Bounds, d: f64) -> Bounds { Bounds { min: b.min.sub(v3(d, d, d)), max: b.max.add(v3(d, d, d)) } }
+
+/// The lower of two values, with a smooth passage where they differ by less than `k`.
+@inline
+fn soft_min(a: f64, b: f64, k: f64) -> f64 {
+    if k <= 1e-12 { return a.min(b) }
+    let h = (k - (a - b).abs()).max(0.0) / k
+    a.min(b) - h * h * k * 0.25
+}
+
+/// Two solids that are joined with a smooth passage.
+struct Blend {
+    a: Field
+    b: Field
+    op: BoolOp
+    /// How far the passage reaches.
+    k: f64
+}
+
+@inline
+fn BoolOp.soft(op: BoolOp, a: f64, b: f64, k: f64) -> f64 {
+    match op {
+        .Union => soft_min(a, b, k)
+        .Difference => -soft_min(-a, b, k)
+        .Intersect => -soft_min(-a, -b, k)
+    }
+}
+
+/// Whether a point is in the solid, from whether it is in each operand.
+priv fn is_joined(op: BoolOp, a: bool, b: bool) -> bool {
+    match op {
+        .Union => a || b
+        .Difference => a && !b
+        .Intersect => a && b
+    }
+}
+
+fn Blend.at(mut s: Blend, p: V3) -> f64 { s.op.soft(s.a.signed(p), s.b.signed(p), s.k) }
+
+/// Which triangles the samples of a grid are inside of.
+fn Field.rasterized(s: Field, g: Voxels) -> Voxels {
+    let rays = Beams.new([g.origin.y, g.origin.z], [g.ny, g.nz], [1.137e-7, 2.713e-7], g.h)
+    for t in s.tris { rays.add([t[0].x, t[1].x, t[2].x], [t[0].y, t[1].y, t[2].y], [t[0].z, t[1].z, t[2].z]) }
+    rays.sort()
+    let out = Voxels { inside: [], ..g }
+    rays.fill(mut out)
+    out
+}
+
+/// Whether a sample that is not at the border has a neighbour on the other side of the surface.
+fn Voxels.is_near_skin(g: Voxels, id: u64) -> bool {
+    let layer = g.nx * g.ny
+    for z in [id - layer, id, id + layer] {
+        for y in [z - g.nx, z, z + g.nx] {
+            if g.inside[y - 1] != g.inside[id] || g.inside[y] != g.inside[id] || g.inside[y + 1] != g.inside[id] { return true }
+        }
+    }
+    false
+}
+
+/// The distance to the blended solid at each sample. Samples away from the surface get a rough one.
+/// Also marks the samples that are inside.
+fn Blend.sample(mut s: Blend, mut g: Voxels) -> Vec<f64> {
+    let in_a = s.a.rasterized(g)
+    let in_b = s.b.rasterized(g)
+    let h = g.h
+    let out = Vec.filled(g.nx * g.ny * g.nz, 10.0 * h)
+    g.inside = Vec.filled(out.len(), false)
+    let both = s.a.box.shared(s.b.box).grown(s.k + 2.0 * h)
+    let near_a = s.a.box.grown(2.0 * h)
+    let near_b = s.b.box.grown(2.0 * h)
+    for z in 1..g.nz - 1 {
+        for y in 1..g.ny - 1 {
+            // A step changes a distance by its own length at most, so each one limits the next.
+            let at: f64 = 0.0
+            let da = INF
+            let db = INF
+            for x in 1..g.nx - 1 {
+                let id = g.id(x, y, z)
+                let p = v3(g.origin.x + x.to_f64() * h, g.origin.y + y.to_f64() * h, g.origin.z + z.to_f64() * h)
+                let ia = in_a.inside[id]
+                let ib = in_b.inside[id]
+                if both.has(p) || (near_a.has(p) && in_a.is_near_skin(id)) || (near_b.has(p) && in_b.is_near_skin(id)) {
+                    da = s.a.distance(p, (da + (p.x - at)) * (1.0 + 1e-9) + 1e-9 * h)
+                    db = s.b.distance(p, (db + (p.x - at)) * (1.0 + 1e-9) + 1e-9 * h)
+                    at = p.x
+                    out[id] = s.op.soft(if ia { -da } else { da }, if ib { -db } else { db }, s.k)
+                } else if is_joined(s.op, ia, ib) {
+                    out[id] = -10.0 * h
+                }
+                g.inside[id] = out[id] <= 0.0
+            }
+        }
+    }
+    out
+}
+
+/// Move a point of the cube at `p` onto the surface, in two steps.
+fn Blend.settle(mut s: Blend, from: V3, p: V3, h: f64) -> V3 {
+    let q = from
+    let e = h * 0.05
+    let inv = 0.5 / e
+    for _ in 0..2 {
+        let f = s.at(q)
+        if f.abs() < h * 1e-4 { break }
+        let g = v3(
+            (s.at(q.add(v3(e, 0.0, 0.0))) - s.at(q.sub(v3(e, 0.0, 0.0)))) * inv,
+            (s.at(q.add(v3(0.0, e, 0.0))) - s.at(q.sub(v3(0.0, e, 0.0)))) * inv,
+            (s.at(q.add(v3(0.0, 0.0, e))) - s.at(q.sub(v3(0.0, 0.0, e)))) * inv
+        )
+        let sq = g.len_sq()
+        if sq < 1e-12 { break }
+        let step = g.mul(f / sq)
+        let l = step.length()
+        if l > h * 0.45 { step = step.mul(h * 0.45 / l) }
+        q = q.sub(step)
+        q = v3(q.x.max(p.x + h * 0.02).min(p.x + h * 0.98), q.y.max(p.y + h * 0.02).min(p.y + h * 0.98), q.z.max(p.z + h * 0.02).min(p.z + h * 0.98))
+    }
+    q
+}
+
+/// A boolean whose edges are rounded with radius `r`, out of small quads. `size` is the length of
+/// their sides, or 0 to choose one.
+fn Mesh.blended(a: Mesh, b: Mesh, op: BoolOp, r: f64, size: f64, op_id: u32) -> Mesh fails { BadShape } {
+    if !r.is_finite() || r < 0.0 { fail BadShape { why: "smooth boolean: radius must be finite and >= 0 (got ${num(r)})" } }
+    if !size.is_finite() || size < 0.0 { fail BadShape { why: "smooth boolean: voxel_size must be finite and >= 0 (got ${num(size)})" } }
+    let s = Blend { a: Field.of(a)?, b: Field.of(b)?, op, k: r * 2.0 }
+    let pad = r * 1.25
+    let box = match op {
+        .Union => {
+            let whole = s.a.box
+            whole.join(s.b.box)
+            whole.grown(pad)
+        }
+        .Difference => s.a.box.grown(pad * 0.5)
+        .Intersect => s.a.box.shared(s.b.box).grown(pad)
+    }
+    let span = box.size()
+    if span.x <= 1e-12 || span.y <= 1e-12 || span.z <= 1e-12 { fail BadShape { why: "smooth boolean: empty domain" } }
+    let most = span.x.max(span.y).max(span.z)
+    let across = span.length()
+    let h = if size > 1e-6 { size } else if r > 1e-6 { (r / 2.5).max(most / 72.0).min(across / 28.0) } else { across / 32.0 }
+    if most / h > MAX_BLEND { h = most / MAX_BLEND }
+    let nx = std.num.max((span.x / h).ceil().to_u64() + 5, 6)
+    let ny = std.num.max((span.y / h).ceil().to_u64() + 5, 6)
+    let nz = std.num.max((span.z / h).ceil().to_u64() + 5, 6)
+    let c = box.center()
+    let g = Voxels { nx, ny, nz, origin: v3(c.x - 0.5 * (nx - 1).to_f64() * h, c.y - 0.5 * (ny - 1).to_f64() * h, c.z - 0.5 * (nz - 1).to_f64() * h), h, inside: [] }
+    let depth = s.sample(mut g)
+    g.untangle()
+    let out = Mesh.new()
+    out.materials = a.materials.clone()
+    let from_b = if b.materials.is_empty() { 0 } else { a.materials.len().to_u16() }
+    for m in b.materials { out.materials.push(m.clone()) }
+    out.smooth_angle = a.smooth_angle
+    out.weighted_normals = a.weighted_normals
+    let cells = g.crossed()
+    let steps = g.steps()
+    for x in cells {
+        let id = x.0.to_u64()
+        let (cx, cy, cz) = g.spot(id)
+        let p = v3(g.origin.x + cx.to_f64() * h, g.origin.y + cy.to_f64() * h, g.origin.z + cz.to_f64() * h)
+        let sum = ZERO
+        let n: f64 = 0.0
+        for e in CUBE_EDGES {
+            if ((x.1 >> e[0].to_u32()) ^ (x.1 >> e[1].to_u32())) & 1 == 0 { continue }
+            let from = depth[id + steps[e[0].to_u64()]]
+            let drop = from - depth[id + steps[e[1].to_u64()]]
+            let t: f64 = if drop.abs() > 1e-12 { (from / drop).max(0.05).min(0.95) } else { 0.5 }
+            let q = cube_corner(p, h, e[0])
+            sum = sum.add(q.add(cube_corner(p, h, e[1]).sub(q).mul(t)))
+            n += 1.0
+        }
+        let _ = out.add_vert(s.settle(sum.mul(1.0 / n), p, h))
+    }
+    g.skin(cells, mut out, "smooth", op_id)
+    if out.faces.is_empty() { fail BadShape { why: "smooth boolean produced an empty mesh" } }
+    if from_b > 0 || !b.materials.is_empty() {
+        for f in 0..out.faces.len() {
+            let q = out.corners(f)
+            let mid = out.at(q[0]).add(out.at(q[1])).add(out.at(q[2])).add(out.at(q[3])).mul(0.25)
+            if s.b.distance(mid, INF) < s.a.distance(mid, INF) { out.faces[f].mat = from_b }
+        }
+    }
+    let made = out.stats()
+    if made.boundary_edges == 0 && made.signed_volume < 0.0 { out.flip() }
+    out
+}

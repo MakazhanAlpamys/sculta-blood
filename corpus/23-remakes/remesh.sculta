@@ -1,0 +1,3 @@
+a = box(2, 1, 1) | add(sphere(0.8) | move(1, 0, 0)) | remesh(0.1)
+b = torus(1, 0.3) | remesh() | move(5, 0, 0)
+c = remesh(cone(1, 0.2, 2), size=0.15) | move(9, 0, 0)

@@ -231,6 +231,12 @@ Done, with corpus folder and kind of `fuzz.py`:
   (`noise`, `scatter`), `motion` (`swing_clear`, `slide_clear`, `connected`).
 - Deforming (`22-warps`, `warps`): `slices` (cuts a mesh so that it can curve, turns parts back that came out inside out),
   `deform` (the modes of `deform`, `offset`), `mapping` (`map_surface`, `conform`), `warps` (the calls).
+- New triangles (`23-remakes`, `remakes`): `decimate` (`decimate`, `lod`), `voxels` (`remesh`, and the grid that it shares
+  with smooth booleans), `blend` (`smooth_add` and its relatives), `heal` (`repair`), `facets`.
+
+Known differences of phase 6:
+- The sign of a zero in the bounding box of `--json`, where some vertices have 0 and others -0 (3 of 1500 mirrored parts). It
+  depends on which copy of a function upstream's compiler chose.
 
 `unstable` is the quicksort of the Rust library (ipnsort). Upstream sorts candidates with equal keys by it, so the order it
 leaves them in shows in answers: the closest points of `clearance` and the number of creases that `subsurf` reports.

@@ -1,0 +1,467 @@
+namespace sculta
+
+/// A face that is moved may not turn by more than this, as a cosine.
+const TURN_COS: f64 = 0.25
+
+/// The squared distance to some planes, as a symmetric 4x4 matrix.
+@derive(Copy)
+struct Quadric {
+    xx: f64 = 0.0
+    xy: f64 = 0.0
+    xz: f64 = 0.0
+    xw: f64 = 0.0
+    yy: f64 = 0.0
+    yz: f64 = 0.0
+    yw: f64 = 0.0
+    zz: f64 = 0.0
+    zw: f64 = 0.0
+    ww: f64 = 0.0
+}
+
+fn Quadric.of_plane(n: V3, w: f64) -> Quadric {
+    Quadric { xx: n.x * n.x, xy: n.x * n.y, xz: n.x * n.z, xw: n.x * w, yy: n.y * n.y, yz: n.y * n.z, yw: n.y * w, zz: n.z * n.z, zw: n.z * w, ww: w * w }
+}
+
+fn Quadric.add(a: Quadric, b: Quadric) -> Quadric {
+    Quadric {
+        xx: a.xx + b.xx
+        xy: a.xy + b.xy
+        xz: a.xz + b.xz
+        xw: a.xw + b.xw
+        yy: a.yy + b.yy
+        yz: a.yz + b.yz
+        yw: a.yw + b.yw
+        zz: a.zz + b.zz
+        zw: a.zw + b.zw
+        ww: a.ww + b.ww
+    }
+}
+
+@inline
+fn Quadric.at(q: Quadric, p: V3) -> f64 {
+    (p.x * (q.xx * p.x + 2.0 * (q.xy * p.y + q.xz * p.z + q.xw)) + p.y * (q.yy * p.y + 2.0 * (q.yz * p.z + q.yw)) + p.z * (q.zz * p.z + 2.0 * q.zw) + q.ww).max(0.0)
+}
+
+/// The point where the matrix has its lowest value, if there is just one.
+fn Quadric.lowest(q: Quadric) -> Option<V3> {
+    let c00 = q.yy * q.zz - q.yz * q.yz
+    let c01 = q.xz * q.yz - q.xy * q.zz
+    let c02 = q.xy * q.yz - q.xz * q.yy
+    let det = q.xx * c00 + q.xy * c01 + q.xz * c02
+    if !(det.abs() > 1e-8) { return .None }
+    let inv = 1.0 / det
+    let c11 = q.xx * q.zz - q.xz * q.xz
+    let c12 = q.xy * q.xz - q.xx * q.yz
+    let c22 = q.xx * q.yy - q.xy * q.xy
+    let b = v3(-q.xw, -q.yw, -q.zw)
+    .Some(v3(
+        (c00 * b.x + c01 * b.y + c02 * b.z) * inv,
+        (c01 * b.x + c11 * b.y + c12 * b.z) * inv,
+        (c02 * b.x + c12 * b.y + c22 * b.z) * inv
+    ))
+}
+
+/// An edge that can be drawn together in one point. It is out of date once one of its ends has
+/// another age.
+@derive(Copy, Eq)
+struct EdgeJoin {
+    cost: f64
+    u: u32
+    v: u32
+    age_u: u32
+    age_v: u32
+    to: V3
+}
+
+impl std.Ord for EdgeJoin {
+    /// The greatest one is the next to do: the lowest cost, then the later vertices.
+    fn cmp(a: EdgeJoin, b: EdgeJoin) -> Ordering {
+        if a.cost != b.cost { return if a.cost < b.cost { .Greater } else { .Less } }
+        if a.u != b.u { return std.Ord.cmp(a.u, b.u) }
+        std.Ord.cmp(a.v, b.v)
+    }
+    fn unordered(v: EdgeJoin) -> bool { false }
+}
+
+/// The triangles that are left while a mesh gets simpler, and which of them are at each vertex.
+struct Crumple {
+    verts: Vec<V3>
+    tris: Vec<Tri>
+    is_gone: Vec<bool>
+    at: Vec<Vec<u32>>
+    age: Vec<u32>
+    is_lost: Vec<bool>
+    quadrics: Vec<Quadric>
+}
+
+/// What the edge from `u` to `v` costs, and where it goes.
+fn Crumple.rate(c: Crumple, u: u32, v: u32) -> EdgeJoin {
+    let q = c.quadrics[u.to_u64()].add(c.quadrics[v.to_u64()])
+    let pu = c.verts[u.to_u64()]
+    let pv = c.verts[v.to_u64()]
+    let to = pu.add(pv).mul(0.5)
+    let cost = q.at(to)
+    for p in [pu, pv] {
+        let x = q.at(p)
+        if x < cost {
+            cost = x
+            to = p
+        }
+    }
+    let len_sq = pu.sub(pv).len_sq()
+    if q.lowest() is .Some(p) {
+        let pad = len_sq.sqrt() * 0.25
+        let is_near = p.is_finite() && p.x >= pu.x.min(pv.x) - pad && p.x <= pu.x.max(pv.x) + pad && p.y >= pu.y.min(pv.y) - pad && p.y <= pu.y.max(pv.y) + pad && p.z >= pu.z.min(pv.z) - pad && p.z <= pu.z.max(pv.z) + pad
+        if is_near {
+            let x = q.at(p)
+            if x < cost {
+                cost = x
+                to = p
+            }
+        }
+    }
+    EdgeJoin { cost: cost + len_sq * 1e-10, u, v, age_u: c.age[u.to_u64()], age_v: c.age[v.to_u64()], to }
+}
+
+@inline
+fn Tri.has(t: Tri, v: u32) -> bool { t.a == v || t.b == v || t.c == v }
+
+@inline
+fn Tri.renamed(t: Tri, from: u32, to: u32) -> Tri { Tri { a: if t.a == from { to } else { t.a }, b: if t.b == from { to } else { t.b }, c: if t.c == from { to } else { t.c } } }
+
+/// Where the corners of a triangle are once `u` and `v` are at `p`.
+@inline
+fn Crumple.moved(c: Crumple, t: Tri, u: u32, v: u32, p: V3) -> [V3; 3] {
+    [
+        if t.a == u || t.a == v { p } else { c.verts[t.a.to_u64()] }
+        if t.b == u || t.b == v { p } else { c.verts[t.b.to_u64()] }
+        if t.c == u || t.c == v { p } else { c.verts[t.c.to_u64()] }
+    ]
+}
+
+/// Whether a triangle still looks the same way when `u` and `v` go to `p`.
+fn Crumple.keeps_side(c: Crumple, t: Tri, u: u32, v: u32, p: V3) -> bool {
+    if t.has(u) && t.has(v) { return true }
+    let a = c.verts[t.a.to_u64()]
+    let before = c.verts[t.b.to_u64()].sub(a).cross(c.verts[t.c.to_u64()].sub(a))
+    let l = before.length()
+    if l < 1e-12 { return true }
+    let m = c.moved(t, u, v, p)
+    let after = m[1].sub(m[0]).cross(m[2].sub(m[0]))
+    let k = after.length()
+    k >= 1e-12 && before.dot(after) >= TURN_COS * l * k
+}
+
+/// The live triangles in a tree of boxes, to find out whether a moved one passes through another.
+struct Guard {
+    is_on: bool
+    unit: Unit1
+    /// `None` for triangles that are gone or have no area.
+    facets: Vec<Option<Facet>>
+    /// Triangles that are near each other are next to each other here.
+    order: Vec<u32>
+    place: Vec<u32>
+    /// The children of box `n` are `2n + 1` and `2n + 2`. The last `leaves` boxes hold `GUARD_LEAF` entries of
+    /// `order` each.
+    boxes: Vec<Bounds>
+    leaves: u64
+    stack: Vec<u32>
+}
+
+const GUARD_LEAF: u64 = 4
+
+fn Guard.of(c: Crumple, is_wanted: bool) -> Guard {
+    let g = Guard { is_on: false, unit: Unit1 { shift: ZERO, inv: 1.0, axes: .None }, facets: [], order: [], place: [], boxes: [], leaves: 1, stack: [] }
+    if !is_wanted { return g }
+    let .Some(unit) = Unit1.of(Bounds.of(c.verts), .None) else { return g }
+    g.is_on = true
+    g.unit = unit
+    g.place = Vec.filled<u32>(c.tris.len(), 0)
+    for t in c.tris { g.facets.push(Facet.of_any_size(g.unit.place(c.verts[t.a.to_u64()]), g.unit.place(c.verts[t.b.to_u64()]), g.unit.place(c.verts[t.c.to_u64()]))) }
+    g.plant(c)
+    g
+}
+
+/// Build the tree over the triangles that are left.
+fn Guard.plant(mut g: Guard, c: Crumple) {
+    let ids = Vec.new<u32>()
+    let boxes = Vec.new<Bounds>()
+    let centers = Vec.new<V3>()
+    for i in 0..c.tris.len() {
+        if c.is_gone[i] { continue }
+        ids.push(i.to_u32())
+        let b = if g.facets[i] is .Some(f) { f.box } else { Bounds { min: ZERO, max: ZERO } }
+        boxes.push(b)
+        centers.push(b.min.add(b.max))
+    }
+    g.order.clear()
+    if ids.len() > 0 {
+        for k in Bvh.build(boxes, centers).order { g.order.push(ids[k.to_u64()]) }
+    }
+    for i in 0..g.order.len() { g.place[g.order[i].to_u64()] = i.to_u32() }
+    g.leaves = 1
+    while g.leaves * GUARD_LEAF < g.order.len() { g.leaves *= 2 }
+    g.boxes = Vec.filled(2 * g.leaves - 1, Bounds.empty())
+    for n in 0..g.boxes.len() { g.fit(g.boxes.len() - 1 - n) }
+}
+
+/// Work out one box anew.
+fn Guard.fit(mut g: Guard, n: u64) {
+    let b = Bounds.empty()
+    if n + 1 >= g.leaves {
+        let from = (n + 1 - g.leaves) * GUARD_LEAF
+        for i in from..std.num.max(from, std.num.min(from + GUARD_LEAF, g.order.len())) {
+            if g.facets[g.order[i].to_u64()] is .Some(f) { b.join(f.box) }
+        }
+    } else {
+        b = g.boxes[2 * n + 1]
+        b.join(g.boxes[2 * n + 2])
+    }
+    g.boxes[n] = b
+}
+
+fn Guard.set(mut g: Guard, id: u32, move f: Option<Facet>) {
+    g.facets[id.to_u64()] = move f
+    let n = g.place[id.to_u64()].to_u64() / GUARD_LEAF + g.leaves - 1
+    loop {
+        g.fit(n)
+        if n == 0 { break }
+        n = (n - 1) / 2
+    }
+}
+
+/// Whether triangle `id`, now at `f`, passes through one that is at neither `u` nor `v`.
+fn Guard.is_hit(mut g: Guard, c: Crumple, id: u32, t: Tri, f: Facet, u: u32, v: u32) -> bool {
+    g.stack.clear()
+    g.stack.push(0)
+    loop {
+        let n = g.stack.pop() catch { NotFound => return false }
+        let k = n.to_u64()
+        if !g.boxes[k].overlaps(f.box, 2.0 * NEAR) { continue }
+        if k + 1 < g.leaves {
+            g.stack.push(2 * n + 2)
+            g.stack.push(2 * n + 1)
+            continue
+        }
+        let from = (k + 1 - g.leaves) * GUARD_LEAF
+        for i in from..std.num.max(from, std.num.min(from + GUARD_LEAF, g.order.len())) {
+            let other = g.order[i]
+            let s = c.tris[other.to_u64()]
+            if s.has(u) || s.has(v) { continue }
+            if g.facets[other.to_u64()] is .Some(o) {
+                // For almost flat pairs the order matters. It is that of the check of the whole mesh.
+                if if id < other { is_crossing(t, f, s, o) } else { is_crossing(s, o, t, f) } { return true }
+            }
+        }
+    }
+}
+
+/// Triangles at an edge, before it is drawn together.
+struct EdgeFaces {
+    /// First those at `u`, then those at `v`; the ones at both are in there twice.
+    ids: Vec<u32>
+    /// How many are at `u`.
+    split: u64
+    near_u: Vec<u32>
+    near_v: Vec<u32>
+}
+
+fn Crumple.collect(c: Crumple, u: u32, mut ids: Vec<u32>, mut near: Vec<u32>) {
+    near.clear()
+    for i in c.at[u.to_u64()] {
+        if c.is_gone[i.to_u64()] { continue }
+        ids.push(i)
+        let t = c.tris[i.to_u64()]
+        for w in [t.a, t.b, t.c] {
+            if w != u && !near.contains(w) { near.push(w) }
+        }
+    }
+}
+
+/// Whether the surface stays closed without the edge from `u` to `v`: it has two triangles, and the ends
+/// have no other neighbours in common than the tips of those.
+fn Crumple.can_join(c: Crumple, u: u32, v: u32, mut s: EdgeFaces) -> bool {
+    s.ids.clear()
+    c.collect(u, mut s.ids, mut s.near_u)
+    s.split = s.ids.len()
+    let shared: u64 = 0
+    for i in s.ids {
+        if c.tris[i.to_u64()].has(v) { shared += 1 }
+    }
+    if shared != 2 { return false }
+    c.collect(v, mut s.ids, mut s.near_v)
+    let tips: [u32; 2] = [0, 0]
+    let n: u64 = 0
+    for w in s.near_u {
+        if w == v || !s.near_v.contains(w) { continue }
+        if n == 2 { return false }
+        tips[n] = w
+        n += 1
+    }
+    if n != 2 { return false }
+    // A tetrahedron would become two triangles back to back.
+    let joins_u = false
+    let joins_v = false
+    for k in 0..s.ids.len() {
+        let t = c.tris[s.ids[k].to_u64()]
+        if t.has(tips[0]) && t.has(tips[1]) { if k < s.split { joins_u = true } else { joins_v = true } }
+    }
+    !(joins_u && joins_v)
+}
+
+/// Try to put `u` and `v` at `p`. Nothing changes if a face would turn over or, with a guard, pass
+/// through another one.
+fn Crumple.try_join(mut c: Crumple, u: u32, v: u32, p: V3, s: EdgeFaces, mut g: Guard, mut moved: Vec<(u32, Facet)>) -> bool {
+    if !p.is_finite() { return false }
+    for i in s.ids {
+        if !c.keeps_side(c.tris[i.to_u64()], u, v, p) { return false }
+    }
+    if g.is_on {
+        moved.clear()
+        for i in s.ids {
+            let t = c.tris[i.to_u64()]
+            if t.has(u) && t.has(v) { continue }
+            let q = c.moved(t, u, v, p)
+            let .Some(f) = Facet.of_any_size(g.unit.place(q[0]), g.unit.place(q[1]), g.unit.place(q[2])) else { return false }
+            moved.push((i, f))
+        }
+        for x in moved {
+            if g.is_hit(c, x.0, c.tris[x.0.to_u64()].renamed(v, u), x.1, u, v) { return false }
+        }
+        for i in s.ids {
+            let t = c.tris[i.to_u64()]
+            if t.has(u) && t.has(v) { g.set(i, .None) }
+        }
+        for x in moved { g.set(x.0, .Some(x.1)) }
+    }
+    c.verts[u.to_u64()] = p
+    c.quadrics[u.to_u64()] = c.quadrics[u.to_u64()].add(c.quadrics[v.to_u64()])
+    c.is_lost[v.to_u64()] = true
+    c.age[u.to_u64()] += 1
+    let left = Vec.with_capacity<u32>(s.ids.len())
+    for i in s.ids {
+        let t = c.tris[i.to_u64()]
+        if t.has(u) && t.has(v) {
+            c.is_gone[i.to_u64()] = true
+        } else {
+            c.tris[i.to_u64()] = t.renamed(v, u)
+            left.push(i)
+        }
+    }
+    c.at[u.to_u64()] = left
+    c.at[v.to_u64()] = []
+    true
+}
+
+/// Draw edges together, the cheapest first, until there are `goal` triangles or no edge is left that
+/// can go.
+fn Mesh.crumpled(m: Mesh, tris: [Tri], from: [u32], goal: u64, is_guarded: bool, op: u32) -> Mesh {
+    let c = Crumple { verts: m.verts.clone(), tris: tris.to_vec(), is_gone: Vec.filled(tris.len(), false), at: [], age: Vec.filled<u32>(m.verts.len(), 0), is_lost: Vec.filled(m.verts.len(), false), quadrics: Vec.filled(m.verts.len(), Quadric {}) }
+    for _ in 0..m.verts.len() { c.at.push([]) }
+    for i in 0..tris.len() {
+        let t = tris[i]
+        let a = m.at(t.a)
+        let n = m.at(t.b).sub(a).cross(m.at(t.c).sub(a))
+        let area2 = n.length()
+        if area2 > 1e-12 {
+            n = n.mul((area2 * 0.5).sqrt().max(1e-4) / area2)
+            let q = Quadric.of_plane(n, -n.dot(a))
+            for v in [t.a, t.b, t.c] { c.quadrics[v.to_u64()] = c.quadrics[v.to_u64()].add(q) }
+        }
+        for v in [t.a, t.b, t.c] { c.at[v.to_u64()].push(i.to_u32()) }
+    }
+    let guard = Guard.of(c, is_guarded)
+    let planted = tris.len()
+    let edges = Set.new<(u32, u32)>()
+    let first = Vec.with_capacity<EdgeJoin>(tris.len() * 2)
+    for t in tris {
+        for e in [(t.a, t.b), (t.b, t.c), (t.c, t.a)] {
+            let u = std.num.min(e.0, e.1)
+            let v = std.num.max(e.0, e.1)
+            if edges.insert((u, v)) { first.push(c.rate(u, v)) }
+        }
+    }
+    let queue = std.BinaryHeap.from_vec<EdgeJoin>(move first)
+    let live = tris.len()
+    let s = EdgeFaces { ids: [], split: 0, near_u: [], near_v: [] }
+    let moved = Vec.new<(u32, Facet)>()
+    let near = Vec.new<u32>()
+    let ids = Vec.new<u32>()
+    while live > goal {
+        let .Some(x) = queue.pop() else { break }
+        let u = x.u
+        let v = x.v
+        if c.is_lost[u.to_u64()] || c.is_lost[v.to_u64()] || c.age[u.to_u64()] != x.age_u || c.age[v.to_u64()] != x.age_v { continue }
+        if !c.can_join(u, v, mut s) { continue }
+        // The best point may be refused where one of the ends is fine.
+        let pu = c.verts[u.to_u64()]
+        let pv = c.verts[v.to_u64()]
+        let is_done = c.try_join(u, v, x.to, s, mut guard, mut moved)
+        if !is_done && is_guarded && pu != x.to { is_done = c.try_join(u, v, pu, s, mut guard, mut moved) }
+        if !is_done && is_guarded && pv != x.to { is_done = c.try_join(u, v, pv, s, mut guard, mut moved) }
+        if !is_done { continue }
+        live -= 2
+        if guard.is_on && live * 2 < planted {
+            guard.plant(c)
+            planted = live
+        }
+        ids.clear()
+        c.collect(u, mut ids, mut near)
+        for w in near { queue.push(c.rate(std.num.min(u, w), std.num.max(u, w))) }
+    }
+    let out = Mesh.new()
+    out.tag_sets = m.tag_sets.clone()
+    out.dress_like(m)
+    let names = Vec.filled<u32>(m.verts.len(), NONE)
+    for i in 0..c.tris.len() {
+        if c.is_gone[i] { continue }
+        let t = c.tris[i]
+        let q: [u32; 3] = [t.a, t.b, t.c]
+        for k in 0..3 {
+            let v = q[k].to_u64()
+            if names[v] == NONE { names[v] = out.add_vert(c.verts[v]) }
+            q[k] = names[v]
+        }
+        out.add_piece(m, from[i].to_u64(), q, op)
+    }
+    out.ensure_outward()
+    out
+}
+
+/// The mesh with fewer triangles: `ratio` of them, or `count`. One that does not pass through itself
+/// never comes to do so, and may keep more triangles for that reason.
+fn Mesh.decimated(m: Mesh, ratio: f64, count: Option<u64>, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    if m.faces.is_empty() || m.verts.is_empty() { fail BadShape { why: "decimate: empty mesh" } }
+    if !(ratio > 0.0 && ratio <= 1.0) {
+        fail BadShape { why: "decimate: ratio must be greater than 0 and at most 1 (got ${num(ratio)}); use faces= for an absolute triangle target" }
+    }
+    let tris = Vec.new<Tri>()
+    let from = Vec.new<u32>()
+    let some = Vec.new<Tri>()
+    for f in 0..m.faces.len() {
+        some.clear()
+        m.triangulate(f, mut some)
+        for t in some {
+            if t.a == t.b || t.b == t.c || t.c == t.a { continue }
+            tris.push(t)
+            from.push(f.to_u32())
+        }
+    }
+    let n = tris.len()
+    let goal = if count is .Some(k) { std.num.max(k, 4) } else { (n.to_f64() * ratio.max(0.05)).round().max(4.0).to_u64() }
+    if n <= goal { return m.clone() }
+    if m.find_crossing(FULL_BUDGET).0 != .Clear { return m.crumpled(tris, from, goal, false, op) }
+    // The guard works in the space of the given mesh. The result has one of its own, where a check
+    // can come out differently. Then fewer edges have to do.
+    let out = m.crumpled(tris, from, goal, true, op)
+    while out.find_crossing(FULL_BUDGET).0 != .Clear {
+        let joins = (n - std.num.min(n, out.faces.len())) / 4
+        if joins <= 1 {
+            out = m.clone()
+            break
+        }
+        out = m.crumpled(tris, from, n - 2 * joins, true, op)
+    }
+    out.is_clear = true
+    out
+}

@@ -260,6 +260,59 @@ def warps(r):
     if r.random() < 0.1: text = text[:-1] + " | subsurf(1)\n"
     return text
 
+def facets(r, size):
+    """Folded plates and closed solids from points and faces, now and then with a mistake."""
+    if r.random() < 0.4:
+        n = r.randint(3, 7)
+        points = [(round(size * math.cos(6.2832 * i / n), 4), round(size * math.sin(6.2832 * i / n), 4), num(r, -0.1, 0.1) * size) for i in range(n)] + [(0, 0, num(r, 0.3, 2) * size), (0, 0, -num(r, 0.3, 2) * size)]
+        faces = [(i, (i + 1) % n, n) for i in range(n)] + [((i + 1) % n, i, n + 1) for i in range(n)]
+        wall = ""
+    else:
+        cols, rows = r.randint(1, 3), r.randint(1, 3)
+        points = [(x * size, y * size, num(r, -0.5, 0.5) * size) for y in range(rows + 1) for x in range(cols + 1)]
+        faces = []
+        for y in range(rows):
+            for x in range(cols):
+                a = y * (cols + 1) + x
+                quad = (a, a + 1, a + cols + 2, a + cols + 1)
+                faces += [quad] if r.random() < 0.6 else [quad[:3], (quad[0], quad[2], quad[3])]
+        wall = f", t={size * r.choice([0.02, 0.1, 0.3])}{r.choice(['', ', offset=1', ', offset=-0.5'])}"
+    if r.random() < 0.15: faces[r.randrange(len(faces))] = tuple(r.randrange(len(points) + 1) for _ in range(r.randint(2, 5)))
+    if r.random() < 0.15: faces[0] = faces[0][::-1]
+    if r.random() < 0.2: wall += ", tags=[" + ", ".join(r.choice(['"a"', '"b"', '""', '"outer"']) for _ in faces) + "]"
+    if r.random() < 0.05: wall = r.choice(["", ", t=0", ", t=1, offset=[2]"])
+    text = ", ".join("(" + ", ".join(map(str, f)) + ")" for f in faces)
+    return f"facets([{', '.join(map(str, points))}], [{text}]{wall})"
+
+def remakes(r):
+    """Solids that are repaired, or have fewer triangles or new ones."""
+    size = r.choice([1.0, 1.0, 2.5, 0.05, 40.0])
+    if r.random() < 0.4:
+        def grid(turn):
+            return "[" + ", ".join("[" + ", ".join(f"({(c if turn < 2 else 2) * size}, {(w if turn != 1 else -c * 0.5) * size}, {(num(r, -0.1, 0.1) if turn == 0 else c * 0.5) * size})" for c in range(3)) + "]" for w in range(r.choice([2, 3])))  + "]"
+        plane = r.choice(["(1, 0, 0)", "(0, 0, 1)", "(1, 1, 0.3)"])
+        parts = [solid(r, size), solid(r, size), f"({solid(r, size)} | bisect({plane}, {num(r, -0.5, 0.5) * size:.4g}))", f"sheet({grid(0)}, open=true)", f"sheet({grid(1)}, open=true)", f"sheet({grid(2)}, open=true)", facets(r, size)]
+        one = r.choice(parts)
+        some = r.choice([[one], [one, one], [one, r.choice(parts)], r.sample(parts, 3), [one, f"({one} | mirror({r.choice('xyz')}, union=false))"], [one, f"({one} | move({size}, 0, 0))"], [one, f"({one} | move({size * 1e-7}, 0, 0))"]])
+        fix = r.choice(["", "", "", f"{size * r.choice([1e-3, 0.05, 0.3, 1])}", "fill_holes=false", "fix_winding=false", f"tol={size * 0.01}, fill_holes=true"])
+        text = r.choice([f"a = merge([{', '.join(some)}]) | repair({fix})\n", f"a = {one}\n", f"a = {one} | repair({fix})\n"])
+        if r.random() < 0.2: text = text[:-1] + f" | {r.choice(['cut', 'add', 'intersect'])}({solid(r, size)})\n"
+        return text
+    base = r.choice([start(r, size), start(r, size) + " | subsurf(1)", f"a = sphere({size}, segs={r.randint(8, 24)}, rings={r.randint(6, 16)})", f"a = torus({size}, {size * num(r, 0.1, 0.4)}, segs={r.randint(8, 30)})",
+                     f"a = {solid(r, size)} | {r.choice(['add', 'cut'])}({solid(r, size * 0.6)})", f"a = {solid(r, size)} | subsurf(2)", f"a = box({size}) | deform({chr(34)}noise{chr(34)}, {size * 0.1}, scale={2 / size}, subdivs=2)"])
+    if r.random() < 0.2: base += f' | mat("m", (1, 0, 0), faces="{r.choice(["top", "sides", "+x"])}")'
+    if r.random() < 0.15: base = f"b = {base[4:]}\na = merge([b, {solid(r, size)} | move{point(r, size)}])"
+    fewer = r.choice(["decimate()", f"decimate({r.choice([0.05, 0.1, 0.3, 0.5, 0.75, 0.9, 1])})", f"lod(ratio={num(r, 0.05, 1)})", f"decimate(faces={r.randint(2, 200)})", f"lod(target_faces={r.randint(4, 60)})"])
+    if r.random() < 0.6:
+        # Small sides take long, so they are rare.
+        side = r.choice(["", "", "", f"{size * r.choice([0.05, 0.1, 0.2, 0.2, 0.7, 3])}"])
+        blend = r.choice(["smooth_add", "sadd", "smooth_cut", "scut", "smooth_intersect", "sintersect"])
+        other = r.choice([solid(r, size), solid(r, size), solid(r, size * 0.5) + " | mat(" + chr(34) + "n" + chr(34) + ", (0, 1, 0))", f"[{solid(r, size)}, {solid(r, size * 0.5)}]"])
+        fewer = r.choice([f"remesh({side})", f"{blend}({other}, {r.choice(['', 'r='])}{size * r.choice([0, 0.02, 0.1, 0.1, 0.3, 1])}{side and ', voxel_size=' + side}{r.choice(['', '', f', at={point(r, size)}'])})"])
+    text = f"{base} | {fewer}\n"
+    if r.random() < 0.2: text = text[:-1] + f" | {r.choice(['cut', 'add', 'intersect'])}({solid(r, size)})\n"
+    return text
+
 def queries(r):
     """Instances, sections, distances between parts, and lists of features."""
     size = r.choice([1.0, 1.0, 1.0, 0.05, 40.0])
@@ -437,7 +490,7 @@ def check(script):
         out += compare_lint(script, "--no-strict " + random.Random(script.stem).choice(parity.LINTS)) + compare_lint(script, "")
     return want["exit"], out
 
-KINDS = {"booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "warps": warps, "queries": queries, "exports": exports, "bisect": bisect,
+KINDS = {"booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "warps": warps, "remakes": remakes, "queries": queries, "exports": exports, "bisect": bisect,
          "assembly": assembly, "mistakes": mistakes, "sessions": sessions}
 
 def main():

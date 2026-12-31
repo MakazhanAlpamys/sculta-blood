@@ -1,0 +1,1 @@
+a = box(2, 2, 1) | mat("red", (1, 0, 0)) | sadd(sphere(0.8) | mat("blue", (0, 0, 1)) | move(0, 0, 0.7), r=0.2)

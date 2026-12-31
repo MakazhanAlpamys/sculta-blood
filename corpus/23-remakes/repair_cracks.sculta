@@ -1,0 +1,2 @@
+a = merge(box(2) | bisect((1, 0, 0), 0.3), box(2) | bisect((-1, 0, 0), -0.3)) | repair()
+b = merge(box(1), box(1)) | repair() | move(5, 0, 0)

@@ -1,0 +1,2 @@
+a = icosphere(1, 2) | decimate(faces=2)
+b = icosphere(1, 2) | decimate(target_faces=4) | move(4, 0, 0)

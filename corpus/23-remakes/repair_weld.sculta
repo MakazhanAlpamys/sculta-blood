@@ -1,0 +1,2 @@
+a = sphere(1, segs=16) | repair(0.3)
+b = sphere(1, segs=16) | repair(tol=0.05, fix_winding=false) | move(4, 0, 0)

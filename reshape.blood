@@ -84,7 +84,7 @@ fn Eval.bevel(mut e: Eval, id: u32, a: Args, op_id: u32) -> Mesh needs { Libm } 
     let made = e.scene.meshes.at(id).beveled(sel, width, segs, shape, op_id) catch { Fault { msg, strict } => fail Fault { msg: "$ctx: $msg", strict } }
     if !made.notes.is_empty() {
         let line = ctx.split(":")[0].clone()
-        e.scene.warn("$line${if e.target == "result" { "" } else { " ('${e.target}')" }}: ${std.text.join(made.notes, "; ")}")
+        e.scene.warn("$line${if e.target.is_empty() { "" } else { " ('${e.target}')" }}: ${std.text.join(made.notes, "; ")}")
     }
     move made.mesh
 }

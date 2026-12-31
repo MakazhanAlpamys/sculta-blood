@@ -120,7 +120,7 @@ fn Eval.pipe_op(mut e: Eval, op: str, move target: Val, a: Args, line: u64, pair
     let id = e.one_mesh(target, "line $line: pipe into '$op'")?
     if target is .List(_) && bare && op is "add" | "union" { return .Mesh(id) }
     let v = e.pipe_step(op, id, a) catch { Fault { msg, strict } => fail Fault { msg: with_usage(op, msg), strict } }
-    if v is .Mesh(id) && e.scene.meshes.take_shift(id) is .Some(s) { e.accept_shift(s, "line $line: | $op()", e.target, pair)? }
+    if v is .Mesh(id) && e.scene.meshes.take_shift(id) is .Some(s) { e.accept_shift(s, "line $line: | $op()", e.target_or("result"), pair)? }
     v
 }
 
@@ -320,6 +320,36 @@ fn Eval.change(mut e: Eval, op: str, id: u32, a: Args, op_id: u32) -> Mesh needs
             let .Some(d) = a.arg(0, ["d", "dist", "distance", "offset"]) else { fail fault("$ctx: missing offset distance") }
             let distance = d.as_num(ctx)?
             e.scene.meshes.at(id).inflated(distance) catch { BadShape { why } => fail shape_fault(ctx, why) }
+        }
+        "decimate" | "lod" => {
+            let ratio = a.num_or(0, ["ratio"], 0.5)?
+            let count: Option<u64> = .None
+            if a.key(["faces", "target_faces"]) is .Some(v) {
+                let n = v.as_num(ctx)?
+                if n.is_finite() && n < 4.0 { e.scene.warn("decimate: faces=${num(n)} clamped to 4 (a closed solid has at least 4 faces)") }
+                count = .Some(if n < 1e18 { n.max(4.0).to_u64() } else { std.u64.MAX })
+            }
+            e.scene.meshes.at(id).decimated(ratio, count, op_id) catch { BadShape { why } => fail shape_fault(ctx, why) }
+        }
+        "smooth_add" | "sadd" | "smooth_cut" | "scut" | "smooth_intersect" | "sintersect" => {
+            let .Some(v) = a.pos_first(0, ["other", "b"]) else { fail fault("$ctx: missing operand mesh") }
+            let other = e.scene.meshes.at(e.one_mesh(v, ctx)?).to_owned()
+            if a.key(["at"]) is .Some(p) { other.translate(p.as_point(ctx)?) }
+            let .Some(k) = a.arg(1, ["r", "radius", "k"]) else { fail fault("$ctx: missing smooth blend radius r") }
+            let r = k.as_num(ctx)?
+            let size = a.num_or(2, ["voxel_size", "size"], 0.0)?
+            let how = if op is "smooth_add" | "sadd" { BoolOp.Union } else if op is "smooth_cut" | "scut" { BoolOp.Difference } else { BoolOp.Intersect }
+            e.scene.meshes.at(id).blended(other, how, r, size, op_id) catch { BadShape { why } => fail shape_fault(ctx, why) }
+        }
+        "remesh" => {
+            let size = a.num_or(0, ["voxel_size", "size"], 0.0)?
+            e.scene.meshes.at(id).remeshed(size, op_id) catch { BadShape { why } => fail shape_fault(ctx, why) }
+        }
+        "repair" => {
+            let how = Repairs { weld: a.num_or(0, ["weld_tol", "tol"], 0.0)?, fills_holes: a.flag_or(1, ["fill_holes"], true)?, turns_faces: a.flag_or(2, ["fix_winding"], true)? }
+            let (m, line) = e.scene.meshes.at(id).healed(how, e.target_or("mesh"))
+            e.scene.notes.push(line)
+            m
         }
         "deform" => deform_call(e.scene.meshes.at(id), a, op_id)?
         "map_surface" => e.map_call(id, a, op_id)?

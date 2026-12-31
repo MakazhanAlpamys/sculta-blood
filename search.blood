@@ -81,6 +81,15 @@ fn Search.new(t: Bvh, move probe: Query, least: f64, keeps_equal: bool) -> Searc
     Search { probe: move probe, keeps_equal, stack: move stack, inner: [], node: 0, lane: 4, least: [0.0; 4] }
 }
 
+/// Start over with another probe.
+fn Search.restart(mut w: Search, t: Bvh, move probe: Query, least: f64) {
+    w.probe = move probe
+    w.stack.clear()
+    w.inner.clear()
+    w.lane = 4
+    if !t.nodes.is_empty() { w.stack.push(Stop { node: 0, least }) }
+}
+
 /// The squared distance between two boxes.
 fn Bounds.gap_sq(a: Bounds, b: Bounds) -> f64 {
     let x = (a.min.x - b.max.x).max(b.min.x - a.max.x).max(0.0)

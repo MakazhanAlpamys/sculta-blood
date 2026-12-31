@@ -1,0 +1,396 @@
+namespace sculta
+
+/// The most samples along an axis when a solid is made anew, and for a smooth boolean.
+const MAX_REMESH: f64 = 128.0
+const MAX_BLEND: f64 = 96.0
+
+/// Edges of a cube, whose corner `k` is at x = bit 0, y = bit 1 and z = bit 2 of `k`.
+const CUBE_EDGES: [[u8; 2]; 12] = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]]
+
+/// Points in rows along the axes, `h` apart, and which of them are inside a solid.
+struct Voxels {
+    nx: u64
+    ny: u64
+    nz: u64
+    origin: V3
+    h: f64
+    inside: Vec<bool>
+}
+
+@inline
+fn Voxels.id(g: Voxels, x: u64, y: u64, z: u64) -> u64 { (z * g.ny + y) * g.nx + x }
+
+/// The column, row and layer of a sample.
+@inline
+fn Voxels.spot(g: Voxels, id: u64) -> (u64, u64, u64) { (id % g.nx, id / g.nx % g.ny, id / g.nx / g.ny) }
+
+/// How far the corners of a cube are from its first one in `inside`.
+fn Voxels.steps(g: Voxels) -> [u64; 8] {
+    let layer = g.nx * g.ny
+    [0, 1, g.nx, g.nx + 1, layer, layer + 1, layer + g.nx, layer + g.nx + 1]
+}
+
+/// Which corners of the cube at `id` are inside, as bits.
+@inline
+fn Voxels.mask(g: Voxels, id: u64, steps: [u64; 8]) -> u32 {
+    let m: u32 = 0
+    for k in 0..8 { if g.inside[id + steps[k]] { m |= 1 << k.to_u32() } }
+    m
+}
+
+/// Lines along one axis through the samples of the other two, and where they meet triangles.
+struct Beams {
+    /// The first sample and their number along the two other axes.
+    from: [f64; 2]
+    count: [u64; 2]
+    /// A shift that keeps the lines away from corners and edges.
+    shift: [f64; 2]
+    h: f64
+    /// The place along the axis, and 1 where the line enters the solid or else 0. Lines are in
+    /// order of the second axis, then of the first.
+    hits: Vec<Vec<(f64, u32)>>
+}
+
+fn Beams.new(from: [f64; 2], count: [u64; 2], shift: [f64; 2], h: f64) -> Beams {
+    let b = Beams { from, count, shift: [shift[0] * h, shift[1] * h], h, hits: Vec.with_capacity<Vec<(f64, u32)>>(count[0] * count[1]) }
+    for _ in 0..count[0] * count[1] { b.hits.push([]) }
+    b
+}
+
+/// The samples between `lo` and `hi` and one more at each end, as far as there are any.
+fn Beams.range(b: Beams, axis: u64, lo: f64, hi: f64) -> (u64, u64) {
+    let last = (b.count[axis] - 1).to_f64()
+    let inv = 1.0 / b.h
+    (((lo - b.from[axis]) * inv).floor().max(0.0).min(last).to_u64(), ((hi - b.from[axis]) * inv).ceil().max(0.0).min(last).to_u64())
+}
+
+/// Add a triangle. `r` are its corners along the lines, `p` and `q` along the two other axes.
+fn Beams.add(mut b: Beams, r: [f64; 3], p: [f64; 3], q: [f64; 3]) {
+    let ps = b.range(0, p[0].min(p[1]).min(p[2]), p[0].max(p[1]).max(p[2]))
+    let qs = b.range(1, q[0].min(q[1]).min(q[2]), q[0].max(q[1]).max(q[2]))
+    let d1p = p[1] - p[0]
+    let d1q = q[1] - q[0]
+    let d2p = p[2] - p[0]
+    let d2q = q[2] - q[0]
+    let det = d1p * d2q - d1q * d2p
+    if det.abs() < 1e-18 { return }
+    let inv = 1.0 / det
+    let enters: u32 = if det < 0.0 { 1 } else { 0 }
+    let up = d2q * inv
+    let uq = -d2p * inv
+    let vp = -d1q * inv
+    let vq = d1p * inv
+    let p0 = (b.from[0] + b.shift[0] - p[0]) + ps.0.to_f64() * b.h
+    let q0 = b.from[1] + b.shift[1] - q[0]
+    for j in qs.0..=qs.1 {
+        let dq = q0 + j.to_f64() * b.h
+        let u = p0 * up + dq * uq
+        let v = p0 * vp + dq * vq
+        for i in ps.0..=ps.1 {
+            if u >= 0.0 && v >= 0.0 && u + v <= 1.0 { b.hits[j * b.count[0] + i].push((r[0] + u * (r[1] - r[0]) + v * (r[2] - r[0]), enters)) }
+            u += up * b.h
+            v += vp * b.h
+        }
+    }
+}
+
+/// Put the hits of each line in order.
+fn Beams.sort(mut b: Beams) {
+    for own in mut b.hits {
+        if own.len() > 1 { sort_unstable(mut own, { x, y => order_key(x.0) < order_key(y.0) }) }
+    }
+}
+
+/// The samples of a grid that are inside the solid which the sorted lines along x go through. The
+/// outer ones never are.
+fn Beams.fill(b: Beams, mut g: Voxels) {
+    g.inside = Vec.filled(g.nx * g.ny * g.nz, false)
+    let last = (g.nx - 2).to_f64()
+    let inv = 1.0 / g.h
+    for z in 1..g.nz - 1 {
+        for y in 1..g.ny - 1 {
+            let row = b.hits[z * g.ny + y].view_of()
+            if row.len() < 2 { continue }
+            let depth: i64 = 0
+            for k in 0..row.len() - 1 {
+                depth += if row[k].1 == 1 { 1 } else { -1 }
+                if depth == 0 { continue }
+                let from = ((row[k].0 - g.origin.x) * inv).ceil().max(1.0).min(last).to_u64()
+                let to = ((row[k + 1].0 - g.origin.x) * inv).floor().max(1.0).min(last).to_u64()
+                if from > to { continue }
+                for x in from..=to { g.inside[g.id(x, y, z)] = true }
+            }
+        }
+    }
+}
+
+/// Whether the corners of a cube in `mask` hang together along its edges.
+fn is_linked(mask: u32) -> bool {
+    if mask == 0 { return true }
+    let seen = mask & (~mask + 1)
+    loop {
+        let next = seen
+        for i in 0..8 {
+            let k: u32 = i.to_u32()
+            if (seen >> k) & 1 == 1 { next |= (1 << (k ^ 1)) | (1 << (k ^ 2)) | (1 << (k ^ 4)) }
+        }
+        next &= mask
+        if next == seen { return seen == mask }
+        seen = next
+    }
+}
+
+/// For each set of corners, whether the surface around it is a single sheet.
+fn clean_masks() -> Vec<bool> {
+    let out = Vec.with_capacity<bool>(256)
+    for m in 0..256 {
+        let k: u32 = m.to_u32()
+        out.push(is_linked(k) && is_linked(255 - k))
+    }
+    out
+}
+
+/// The fewest corners out of `free` that make the surface around a cube a single sheet, or else all.
+fn corners_to_fill(mask: u32, free: u32, clean: [bool]) -> u32 {
+    let best = free
+    let least = std.u32.popcount(free) + 1
+    let some = free
+    while some != 0 {
+        let n = std.u32.popcount(some)
+        if (n < least || (n == least && some < best)) && clean[(mask | some).to_u64()] {
+            least = n
+            best = some
+        }
+        some = (some - 1) & free
+    }
+    best
+}
+
+/// Fill samples where the surface would touch itself at an edge or a corner.
+fn Voxels.untangle(mut g: Voxels) {
+    let clean = clean_masks()
+    let steps = g.steps()
+    for _ in 0..std.num.max(g.nx + g.ny + g.nz, 64) {
+        let is_changed = false
+        for z in 0..g.nz - 1 {
+            for y in 0..g.ny - 1 {
+                for x in 0..g.nx - 1 {
+                    let id = g.id(x, y, z)
+                    let mask = g.mask(id, steps)
+                    if clean[mask.to_u64()] { continue }
+                    let free: u32 = 0
+                    for k in 0..8 {
+                        let cx = x + (k & 1)
+                        let cy = y + ((k >> 1) & 1)
+                        let cz = z + (k >> 2)
+                        if cx >= 1 && cx <= g.nx - 2 && cy >= 1 && cy <= g.ny - 2 && cz >= 1 && cz <= g.nz - 2 { free |= 1 << k.to_u32() }
+                    }
+                    let more = corners_to_fill(mask, free & (255 - mask), clean)
+                    if more == 0 { continue }
+                    for k in 0..8 { if (more >> k.to_u32()) & 1 == 1 { g.inside[id + steps[k]] = true } }
+                    is_changed = true
+                }
+            }
+        }
+        if !is_changed { break }
+    }
+}
+
+/// The cubes that the surface goes through, with their corners that are inside.
+fn Voxels.crossed(g: Voxels) -> Vec<(u32, u32)> {
+    let out = Vec.new<(u32, u32)>()
+    let steps = g.steps()
+    for z in 0..g.nz - 1 {
+        for y in 0..g.ny - 1 {
+            for x in 0..g.nx - 1 {
+                let id = g.id(x, y, z)
+                let mask = g.mask(id, steps)
+                if mask != 0 && mask != 255 { out.push((id.to_u32(), mask)) }
+            }
+        }
+    }
+    out
+}
+
+/// Add a face between the vertices of the four cubes around each edge of the grid that the surface
+/// crosses. Vertex `i` belongs to `cells[i]`.
+fn Voxels.skin(g: Voxels, cells: [(u32, u32)], mut out: Mesh, tag: str, op: u32) {
+    let names = Vec.filled<u32>(g.inside.len(), NONE)
+    for i in 0..cells.len() { names[cells[i].0.to_u64()] = i.to_u32() }
+    let tags = out.tag_set([tag.clone()])
+    let layer = g.nx * g.ny
+    // The step along an edge, and those to its neighbours.
+    let axes: [(u64, u64, u64); 3] = [(1, g.nx, layer), (g.nx, layer, 1), (layer, 1, g.nx)]
+    for z in 1..g.nz - 1 {
+        for y in 1..g.ny - 1 {
+            for x in 1..g.nx - 1 {
+                let id = g.id(x, y, z)
+                let is_in = g.inside[id]
+                for e in axes {
+                    if is_in == g.inside[id + e.0] { continue }
+                    let a = names[id - e.1 - e.2]
+                    let b = names[id - e.2]
+                    let c = names[id]
+                    let d = names[id - e.1]
+                    out.add_face(if is_in { [a, b, c, d] } else { [a, d, c, b] }, tags, op, NO_SURFACE)
+                }
+            }
+        }
+    }
+}
+
+/// Where the samples along an axis start, and how many there are. They are placed so that the ends
+/// of the solid are between them.
+fn sample_row(center: f64, span: f64, h: f64) -> (f64, u64) {
+    let inv = 1.0 / h
+    let half = 0.5 * span * inv
+    let to_whole = (half - half.round()).abs()
+    let to_half = (half - 0.5 - (half - 0.5).round()).abs()
+    let shift: f64 = if span < h || to_half < to_whole { 0.0 } else { 0.5 }
+    let n = ((0.5 * span + 2.0 * h) * inv).ceil().to_u64() + 1
+    (center - (n.to_f64() + shift) * h, 2 * n + if shift > 0.0 { 2 } else { 1 })
+}
+
+/// The hit closest to the middle of an edge from `lo` to `hi`, or the middle.
+fn snapped(hits: [(f64, u32)], lo: f64, hi: f64, mid: f64, h: f64) -> f64 {
+    let best = mid
+    let least = h * 0.6
+    for x in hits {
+        if !(x.0 >= lo - 1e-9 && x.0 <= hi + 1e-9) { continue }
+        let d = (x.0 - mid).abs()
+        if d < least {
+            least = d
+            best = x.0
+        }
+    }
+    best
+}
+
+/// A surface out of small quads that follows that of `m`. `size` is the length of their sides, or 0
+/// to choose one.
+fn Mesh.remeshed(m: Mesh, size: f64, op: u32) -> Mesh fails { BadShape } {
+    if !size.is_finite() || size < 0.0 { fail BadShape { why: "remesh: voxel_size must be finite and >= 0 (got ${num(size)}); 0 selects automatic sizing" } }
+    if m.faces.is_empty() || m.verts.is_empty() { fail BadShape { why: "remesh: empty mesh" } }
+    let h = if size > 1e-5 { size } else { m.bounds().size().length().max(1e-4) / 28.0 }
+    // The surface can touch itself with one grid and not with another.
+    let first: Option<Mesh> = .None
+    for k in [1.0f64, 0.87, 1.13, 0.77] {
+        if m.remeshed_at(h * k, op) is .Some(out) {
+            if out.stats().is_solid() { return out }
+            if first is .None { first = .Some(out) }
+        }
+    }
+    if first is .Some(out) { return out }
+    fail BadShape { why: "remesh produced empty surface (voxel_size may be too large)" }
+}
+
+fn Mesh.remeshed_at(m: Mesh, size: f64, op: u32) -> Option<Mesh> {
+    let box = m.bounds()
+    let span = box.size()
+    let most = span.x.max(span.y).max(span.z)
+    let h = size
+    if most / h > MAX_REMESH { h = most / MAX_REMESH }
+    let limit = span.length().max(1e-4) * 2.0
+    if !h.is_finite() || h > limit { h = limit }
+    let c = box.center()
+    let xs = sample_row(c.x, span.x, h)
+    let ys = sample_row(c.y, span.y, h)
+    let zs = sample_row(c.z, span.z, h)
+    let g = Voxels { nx: xs.1, ny: ys.1, nz: zs.1, origin: v3(xs.0, ys.0, zs.0), h, inside: [] }
+    let along_x = Beams.new([ys.0, zs.0], [g.ny, g.nz], [1.137e-7, 2.713e-7], h)
+    let along_y = Beams.new([xs.0, zs.0], [g.nx, g.nz], [1.793e-7, 2.713e-7], h)
+    let along_z = Beams.new([xs.0, ys.0], [g.nx, g.ny], [1.793e-7, 1.137e-7], h)
+    let tris = Vec.new<Tri>()
+    for f in 0..m.faces.len() { m.triangulate(f, mut tris) }
+    for t in tris {
+        let a = m.at(t.a)
+        let b = m.at(t.b)
+        let d = m.at(t.c)
+        along_x.add([a.x, b.x, d.x], [a.y, b.y, d.y], [a.z, b.z, d.z])
+        along_y.add([a.y, b.y, d.y], [a.x, b.x, d.x], [a.z, b.z, d.z])
+        along_z.add([a.z, b.z, d.z], [a.x, b.x, d.x], [a.y, b.y, d.y])
+    }
+    along_x.sort()
+    along_x.fill(mut g)
+    g.untangle()
+    let out = Mesh.new()
+    out.dress_like(m)
+    let cells = g.crossed()
+    for x in cells {
+        let (cx, cy, cz) = g.spot(x.0.to_u64())
+        let p = v3(g.origin.x + cx.to_f64() * h, g.origin.y + cy.to_f64() * h, g.origin.z + cz.to_f64() * h)
+        let sum = ZERO
+        let n: f64 = 0.0
+        for e in CUBE_EDGES {
+            if ((x.1 >> e[0].to_u32()) ^ (x.1 >> e[1].to_u32())) & 1 == 0 { continue }
+            let mid = cube_corner(p, h, e[0]).add(cube_corner(p, h, e[1])).mul(0.5)
+            let dx = (e[0] & 1).to_u64()
+            let dy = ((e[0] >> 1) & 1).to_u64()
+            let dz = (e[0] >> 2).to_u64()
+            match e[0] ^ e[1] {
+                1 => mid.x = snapped(along_x.hits[(cz + dz) * g.ny + cy + dy], p.x, p.x + h, mid.x, h)
+                2 => mid.y = snapped(along_y.hits[(cz + dz) * g.nx + cx + dx], p.y, p.y + h, mid.y, h)
+                _ => mid.z = snapped(along_z.hits[(cy + dy) * g.nx + cx + dx], p.z, p.z + h, mid.z, h)
+            }
+            sum = sum.add(mid)
+            n += 1.0
+        }
+        let _ = out.add_vert(sum.div(n))
+    }
+    g.skin(cells, mut out, "remesh", op)
+    if out.faces.is_empty() { return .None }
+    out.relax()
+    out.ensure_outward()
+    out.swell_to(m.signed_volume().abs(), h)
+    .Some(out)
+}
+
+@inline
+fn cube_corner(p: V3, h: f64, k: u8) -> V3 { v3(if (k & 1) == 1 { p.x + h } else { p.x }, if (k & 2) == 2 { p.y + h } else { p.y }, if (k & 4) == 4 { p.z + h } else { p.z }) }
+
+/// Even out the vertices without shrinking the solid (Taubin smoothing).
+fn Mesh.relax(mut m: Mesh) {
+    let near = Vec.with_capacity<Vec<u32>>(m.verts.len())
+    for _ in 0..m.verts.len() { near.push([]) }
+    for f in 0..m.faces.len() {
+        let c = m.corners(f)
+        for i in 0..c.len() {
+            let a = c[i]
+            let b = c[(i + 1) % c.len()]
+            if !near[a.to_u64()].contains(b) { near[a.to_u64()].push(b) }
+            if !near[b.to_u64()].contains(a) { near[b.to_u64()].push(a) }
+        }
+    }
+    for k in [0.2863f64, -0.3008, 0.2863, -0.3008] {
+        let before = m.verts.clone()
+        for v in 0..before.len() {
+            if near[v].is_empty() { continue }
+            let sum = ZERO
+            for n in near[v] { sum = sum.add(before[n.to_u64()]) }
+            m.verts[v] = before[v].add(sum.div(near[v].len().to_f64()).sub(before[v]).mul(k))
+        }
+    }
+}
+
+/// Move the vertices along their normals until the volume is about `goal`.
+fn Mesh.swell_to(mut m: Mesh, goal: f64, h: f64) {
+    if !(goal > 1e-6) { return }
+    for _ in 0..2 {
+        let now = m.signed_volume().abs()
+        if now < 1e-6 || (goal - now).abs() / goal < 1e-4 { break }
+        let normals = Vec.filled(m.verts.len(), ZERO)
+        let whole: f64 = 0.0
+        for f in 0..m.faces.len() {
+            let area = 0.5 * m.area_vector(f).length()
+            let n = m.normal(f).mul(area)
+            whole += area
+            for v in m.corners(f) { normals[v.to_u64()] = normals[v.to_u64()].add(n) }
+        }
+        if !(whole > 1e-6) { continue }
+        let d = ((goal - now) / whole * 0.9641).max(-h * 0.45).min(h * 0.45)
+        for v in 0..normals.len() {
+            let l = normals[v].length()
+            if l > 1e-12 { m.verts[v] = m.verts[v].add(normals[v].div(l).mul(d)) }
+        }
+    }
+}

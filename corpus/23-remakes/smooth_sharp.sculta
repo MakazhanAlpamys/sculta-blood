@@ -1,0 +1,2 @@
+a = box(2) | sadd(box(1) | move(1, 0, 0), r=0)
+b = box(1) | sadd(sphere(0.3) | move(9, 0, 0), r=0.2) | move(0, 5, 0)

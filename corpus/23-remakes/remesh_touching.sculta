@@ -1,0 +1,1 @@
+a = merge(box(1), box(1) | move(1, 1, 0)) | remesh(0.1)

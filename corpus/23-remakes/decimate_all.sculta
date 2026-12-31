@@ -1,0 +1,2 @@
+a = box(1) | decimate(1)
+b = box(1) | decimate(0.01) | move(3, 0, 0)

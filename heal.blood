@@ -1,0 +1,455 @@
+namespace sculta
+
+/// What `repair` is asked to do.
+@derive(Copy)
+struct Repairs {
+    /// Vertices closer than this are made one; 0 stands for a millionth of the size.
+    weld: f64
+    fills_holes: bool
+    turns_faces: bool
+}
+
+/// What `repair` did to a mesh.
+@derive(Copy)
+struct Healing {
+    welded: u64 = 0
+    degenerate: u64 = 0
+    repeated: u64 = 0
+    split: u64 = 0
+    turned: u64 = 0
+    holes: u64 = 0
+    caps: u64 = 0
+}
+
+fn Healing.text(h: Healing, name: str, before: Stats, after: Stats) -> str {
+    "repair($name): WT=${if after.watertight { "ok" } else { "OPEN" }} NM=${before.non_manifold_edges}->${after.non_manifold_edges} B=${before.boundary_edges}->${after.boundary_edges} (welded=${h.welded} degen=${h.degenerate} dup=${h.repeated} tjunc=${h.split} flipped=${h.turned} holes=${h.holes} fill_tris=${h.caps})"
+}
+
+@inline
+fn edge_key(a: u32, b: u32) -> (u32, u32) { if a < b { (a, b) } else { (b, a) } }
+
+/// A ring without corners that repeat the one before.
+fn unrepeated(ring: [u32]) -> Vec<u32> {
+    let out = Vec.with_capacity<u32>(ring.len())
+    for v in ring {
+        if out.is_empty() || out[out.len() - 1] != v { out.push(v) }
+    }
+    while out.len() >= 2 && out[0] == out[out.len() - 1] { out.truncate(out.len() - 1) }
+    out
+}
+
+/// The area of a ring, as a vector along its normal.
+fn Mesh.ring_area(m: Mesh, ring: [u32]) -> f64 {
+    if ring.len() < 3 { return 0.0 }
+    let p = m.at(ring[0])
+    let sum = ZERO
+    for i in 1..ring.len() - 1 { sum = sum.add(m.at(ring[i]).sub(p).cross(m.at(ring[i + 1]).sub(p))) }
+    sum.mul(0.5).length()
+}
+
+/// Take over the faces of `m`, with vertices that are closer than `tol` made one. Faces without an
+/// area and repeated ones are left out.
+fn Mesh.welded_copy(m: Mesh, tol: f64, least: f64, mut h: Healing) -> Mesh {
+    let out = Mesh.new()
+    out.tag_sets = m.tag_sets.clone()
+    out.materials = m.materials.clone()
+    out.smooth_angle = m.smooth_angle
+    out.weighted_normals = m.weighted_normals
+    let names = Vec.filled<u32>(m.verts.len(), NONE)
+    let cells = Map.new<(i64, i64, i64), Vec<u32>>()
+    let inv = 1.0 / tol.max(1e-12)
+    for i in 0..m.verts.len() {
+        let p = m.verts[i]
+        if !p.is_finite() { continue }
+        let c = (grid_cell(p.x * inv), grid_cell(p.y * inv), grid_cell(p.z * inv))
+        let same = out.near_vertex(cells, c, p, tol)
+        if same != NONE {
+            h.welded += 1
+        } else {
+            same = out.add_vert(p)
+            let own = cells.remove(c) ?? []
+            own.push(same)
+            cells.insert(c, own)
+        }
+        names[i] = same
+    }
+    let seen = Set.new<Vec<u32>>()
+    for f in 0..m.faces.len() {
+        let ring = Vec.new<u32>()
+        for v in m.corners(f) { ring.push(names[v.to_u64()]) }
+        let is_lost = ring.contains(NONE)
+        ring = unrepeated(ring)
+        let key = ring.clone()
+        key.sort()
+        let kinds: u64 = 0
+        for i in 0..key.len() { if i == 0 || key[i] != key[i - 1] { kinds += 1 } }
+        if is_lost || kinds < 3 || out.ring_area(ring) <= least {
+            h.degenerate += 1
+        } else if !seen.insert(key) {
+            h.repeated += 1
+        } else {
+            let face = m.faces[f]
+            out.add_face(ring, face.tags, 0, NO_SURFACE)
+            let last = out.faces.len() - 1
+            out.faces[last].lineage = face.lineage
+            out.faces[last].mat = face.mat
+        }
+    }
+    out
+}
+
+/// The first vertex within `tol` of `p`, looking through the cells around `c`.
+fn Mesh.near_vertex(m: Mesh, cells: Map<(i64, i64, i64), Vec<u32>>, c: (i64, i64, i64), p: V3, tol: f64) -> u32 {
+    let steps: [i64; 3] = [-1, 0, 1]
+    for x in steps {
+        for y in steps {
+            for z in steps {
+                if cells.get_view((c.0 + x, c.1 + y, c.2 + z)) is .Some(own) {
+                    for v in own {
+                        if m.at(v).sub(p).length() <= tol { return v }
+                    }
+                }
+            }
+        }
+    }
+    NONE
+}
+
+/// How many times each edge is used.
+fn Mesh.edge_uses(m: Mesh) -> Map<(u32, u32), u64> {
+    let uses = Map.new<(u32, u32), u64>()
+    for f in 0..m.faces.len() {
+        let c = m.corners(f)
+        for i in 0..c.len() {
+            let k = edge_key(c[i], c[(i + 1) % c.len()])
+            uses.insert(k, (uses.lookup(k) ?? 0) + 1)
+        }
+    }
+    uses
+}
+
+/// Put open edges through the vertices of other open edges that lie on them.
+fn Mesh.split_open_edges(mut m: Mesh, tol: f64, mut h: Healing) {
+    let uses = m.edge_uses()
+    let is_open = Vec.filled(m.verts.len(), false)
+    let open = Vec.new<u32>()
+    for f in 0..m.faces.len() {
+        let c = m.corners(f)
+        for i in 0..c.len() {
+            let b = c[(i + 1) % c.len()]
+            if (uses.lookup(edge_key(c[i], b)) ?? 0) != 1 { continue }
+            is_open[c[i].to_u64()] = true
+            is_open[b.to_u64()] = true
+        }
+    }
+    for v in 0..is_open.len() { if is_open[v] { open.push(v.to_u32()) } }
+    if open.is_empty() { return }
+    let loops = Vec.with_capacity<u32>(m.loops.len())
+    let from: u64 = 0
+    for f in 0..m.faces.len() {
+        let end = m.faces[f].end.to_u64()
+        let c = m.loops.slice(from, end)
+        let ring = Vec.new<u32>()
+        let is_changed = false
+        for i in 0..c.len() {
+            let a = c[i]
+            let b = c[(i + 1) % c.len()]
+            ring.push(a)
+            if (uses.lookup(edge_key(a, b)) ?? 0) != 1 { continue }
+            let p = m.at(a)
+            let d = m.at(b).sub(p)
+            let len_sq = d.len_sq()
+            if len_sq < tol * tol { continue }
+            let cuts = Vec.new<(f64, u32)>()
+            for v in open {
+                if v == a || v == b { continue }
+                let q = m.at(v)
+                let t = q.sub(p).dot(d) / len_sq
+                if t <= 1e-5 || t >= 1.0 - 1e-5 { continue }
+                if q.sub(p.add(d.mul(t))).length() <= tol { cuts.push((t, v)) }
+            }
+            cuts.sort_by({ x, y => if x.0 < y.0 { Ordering.Less } else if x.0 > y.0 { Ordering.Greater } else { Ordering.Equal } })
+            for x in cuts {
+                if ring[ring.len() - 1] == x.1 { continue }
+                ring.push(x.1)
+                h.split += 1
+                is_changed = true
+            }
+        }
+        if is_changed { ring = unrepeated(ring) }
+        for v in ring { loops.push(v) }
+        m.faces[f].end = loops.len().to_u32()
+        from = end
+    }
+    m.loops = loops
+}
+
+/// Leave no more than two faces at each edge. Those with the fewest free edges stay, then the larger ones.
+fn Mesh.prune_edges(mut m: Mesh) {
+    let at = Map.new<(u32, u32), Vec<u32>>()
+    let crowded = Vec.new<(u32, u32)>()
+    for f in 0..m.faces.len() {
+        let c = m.corners(f)
+        for i in 0..c.len() {
+            let k = edge_key(c[i], c[(i + 1) % c.len()])
+            let own = at.remove(k) ?? []
+            own.push(f.to_u32())
+            if own.len() == 3 { crowded.push(k) }
+            at.insert(k, own)
+        }
+    }
+    if crowded.is_empty() { return }
+    crowded.sort()
+    let keep = Vec.filled(m.faces.len(), true)
+    for k in crowded {
+        let live = Vec.new<(u64, f64, u32)>()
+        for f in at.lookup(k) ?? [] {
+            if !keep[f.to_u64()] { continue }
+            let c = m.corners(f.to_u64())
+            let free: u64 = 0
+            for i in 0..c.len() {
+                let n: u64 = 0
+                for g in at.lookup(edge_key(c[i], c[(i + 1) % c.len()])) ?? [] { if keep[g.to_u64()] { n += 1 } }
+                if n <= 1 { free += 1 }
+            }
+            live.push((free, m.ring_area(c), f))
+        }
+        if live.len() <= 2 { continue }
+        live.sort_by({ x, y => if x.0 != y.0 { std.Ord.cmp(x.0, y.0) } else if x.1 > y.1 { Ordering.Less } else if x.1 < y.1 { Ordering.Greater } else { Ordering.Equal } })
+        for i in 2..live.len() { keep[live[i].2.to_u64()] = false }
+    }
+    m.keep_faces(keep)
+}
+
+/// Turn faces so that neighbours agree, and closed parts to look outward.
+fn Mesh.agree_sides(mut m: Mesh, mut h: Healing) {
+    let n = m.faces.len()
+    let face_of = m.corner_faces()
+    let table = m.edge_table()
+    let next = Vec.with_capacity<Vec<(u32, bool)>>(n)
+    for _ in 0..n { next.push([]) }
+    // Edges as ranges of the table.
+    let edges = Vec.new<(u64, u64)>()
+    let i: u64 = 0
+    for v in 0..m.verts.len() {
+        while i < table.ends[v].to_u64() {
+            let k = i + 1
+            while k < table.ends[v].to_u64() && table.items[k] >> 32 == table.items[i] >> 32 { k += 1 }
+            edges.push((i, k))
+            if k == i + 2 {
+                let f = face_of[table.corner(i)]
+                let g = face_of[table.corner(i + 1)]
+                if f != g {
+                    let is_against = (table.items[i] & 1) == (table.items[i + 1] & 1)
+                    next[f.to_u64()].push((g, is_against))
+                    next[g.to_u64()].push((f, is_against))
+                }
+            }
+            i = k
+        }
+    }
+    let part = Vec.filled<u32>(n, NONE)
+    let turned = Vec.filled(n, false)
+    let order = Vec.with_capacity<u32>(n)
+    let ends = Vec.new<u64>()
+    for start in 0..n {
+        if part[start] != NONE { continue }
+        let own = ends.len().to_u32()
+        part[start] = own
+        let at = order.len()
+        order.push(start.to_u32())
+        while at < order.len() {
+            let f = order[at].to_u64()
+            at += 1
+            for x in next[f] {
+                if part[x.0.to_u64()] != NONE { continue }
+                part[x.0.to_u64()] = own
+                turned[x.0.to_u64()] = turned[f] != x.1
+                order.push(x.0)
+            }
+        }
+        ends.push(at)
+    }
+    let is_closed = Vec.filled(ends.len(), true)
+    for e in edges {
+        for i in e.0..e.1 {
+            let own = part[face_of[table.corner(i)].to_u64()]
+            let uses: u64 = 0
+            for k in e.0..e.1 { if part[face_of[table.corner(k)].to_u64()] == own { uses += 1 } }
+            if uses != 2 { is_closed[own.to_u64()] = false }
+        }
+    }
+    let tris = Vec.new<Tri>()
+    let from: u64 = 0
+    for p in 0..ends.len() {
+        for i in from..ends[p] {
+            if !turned[order[i].to_u64()] { continue }
+            m.reverse_face(order[i].to_u64())
+            h.turned += 1
+        }
+        if is_closed[p] {
+            let v: f64 = 0.0
+            for i in from..ends[p] {
+                tris.clear()
+                m.triangulate(order[i].to_u64(), mut tris)
+                for t in tris { v += m.at(t.a).dot(m.at(t.b).cross(m.at(t.c))) }
+            }
+            if v < 0.0 {
+                for i in from..ends[p] { m.reverse_face(order[i].to_u64()) }
+                h.turned += ends[p] - from
+            }
+        }
+        from = ends[p]
+    }
+}
+
+/// Close the holes with triangles that are tagged "repaired".
+fn Mesh.cap_holes(mut m: Mesh, mut h: Healing) {
+    let uses = Map.new<(u32, u32), u64>()
+    for f in 0..m.faces.len() {
+        let c = m.corners(f)
+        for i in 0..c.len() {
+            let k = (c[i], c[(i + 1) % c.len()])
+            uses.insert(k, (uses.lookup(k) ?? 0) + 1)
+        }
+    }
+    let full = Set.new<(u32, u32)>()
+    // A cap runs along the open edges backwards.
+    let next = Vec.with_capacity<Vec<u32>>(m.verts.len())
+    for _ in 0..m.verts.len() { next.push([]) }
+    for f in 0..m.faces.len() {
+        let c = m.corners(f)
+        for i in 0..c.len() {
+            let u = c[i]
+            let v = c[(i + 1) % c.len()]
+            let there = uses.lookup((u, v)) ?? 0
+            let back = uses.lookup((v, u)) ?? 0
+            if there + back >= 2 { let _ = full.insert(edge_key(u, v)) }
+            if there == 1 && back == 0 { next[v.to_u64()].push(u) }
+        }
+    }
+    let used = Set.new<(u32, u32)>()
+    let tags = m.tag_set(["repaired"])
+    for start in 0..next.len() {
+        for first in next[start] {
+            if !used.insert((start.to_u32(), first)) { continue }
+            let ring: Vec<u32> = [start.to_u32()]
+            let at = first
+            let is_round = false
+            for _ in 0..4096 {
+                if at == ring[0] {
+                    is_round = true
+                    break
+                }
+                ring.push(at)
+                let to = NONE
+                for v in next[at.to_u64()] {
+                    if !used.contains((at, v)) {
+                        to = v
+                        break
+                    }
+                }
+                if to == NONE { break }
+                let _ = used.insert((at, to))
+                at = to
+            }
+            if !is_round || ring.len() < 3 { continue }
+            let caps = m.cap_ring(ring, full)
+            if caps.is_empty() { continue }
+            h.holes += 1
+            h.caps += caps.len()
+            for t in caps {
+                for k in [edge_key(t.a, t.b), edge_key(t.b, t.c), edge_key(t.c, t.a)] { let _ = full.insert(k) }
+                m.add_face([t.a, t.b, t.c], tags, 0, NO_SURFACE)
+            }
+        }
+    }
+    let s = m.stats()
+    if s.boundary_edges == 0 && s.signed_volume < 0.0 { m.flip() }
+}
+
+/// Triangles that fill a ring, seen along its normal. The shortest cuts are first, and none along an
+/// edge that has two faces already unless there is no other.
+fn Mesh.cap_ring(m: Mesh, ring: [u32], full: Set<(u32, u32)>) -> Vec<Tri> {
+    let n = ring.len()
+    if n == 3 { return [Tri { a: ring[0], b: ring[1], c: ring[2] }] }
+    let out = Vec.with_capacity<Tri>(n - 2)
+    let normal = ZERO
+    for i in 0..n { normal = normal.add(newell_edge(m.at(ring[i]), m.at(ring[(i + 1) % n]))) }
+    if normal.len_sq() < 1e-18 {
+        for i in 1..n - 1 { out.push(Tri { a: ring[0], b: ring[i], c: ring[i + 1] }) }
+        return out
+    }
+    let unit = normal.normalized()
+    let right = unit.cross(if unit.x.abs() < 0.9 { X_AXIS } else { Y_AXIS }).normalized()
+    let up = unit.cross(right)
+    let left = ring.to_vec()
+    let flat = Vec.with_capacity<P2>(n)
+    for v in ring { flat.push(P2 { x: m.at(v).dot(right), y: m.at(v).dot(up) }) }
+    while left.len() > 3 {
+        let k = left.len()
+        let best = k
+        let least = INF
+        for i in 0..k {
+            let a = (i + k - 1) % k
+            let c = (i + 1) % k
+            if !(left_of(flat[a], flat[i], flat[c]) > 1e-12) || full.contains(edge_key(left[a], left[c])) { continue }
+            let is_free = for j in 0..k {
+                if left[j] == left[a] || left[j] == left[i] || left[j] == left[c] { continue }
+                if left_of(flat[a], flat[i], flat[j]) >= -1e-10 && left_of(flat[i], flat[c], flat[j]) >= -1e-10 && left_of(flat[c], flat[a], flat[j]) >= -1e-10 { break false }
+            } else {
+                true
+            }
+            if !is_free { continue }
+            let d = m.at(left[c]).sub(m.at(left[a])).length()
+            if d < least {
+                least = d
+                best = i
+            }
+        }
+        if best == k {
+            best = 1
+            for i in 0..k {
+                if !full.contains(edge_key(left[(i + k - 1) % k], left[(i + 1) % k])) {
+                    best = i
+                    break
+                }
+            }
+        }
+        out.push(Tri { a: left[(best + k - 1) % k], b: left[best], c: left[(best + 1) % k] })
+        let _ = left.remove(best) ?? 0
+        let _ = flat.remove(best) ?? P2 { x: 0.0, y: 0.0 }
+    }
+    out.push(Tri { a: left[0], b: left[1], c: left[2] })
+    out
+}
+
+/// Close cracks and holes, drop bad faces and turn the rest outward. Also answers a line about what
+/// was done.
+fn Mesh.healed(m: Mesh, how: Repairs, name: str) -> (Mesh, str) {
+    let before = m.stats()
+    let h = Healing {}
+    if m.verts.is_empty() || m.faces.is_empty() { return (m.clone(), h.text(name, before, before)) }
+    let b = m.bounds()
+    let size = if b.is_valid() { b.size().length().max(1e-6) } else { 1.0 }
+    let tol = if how.weld > 0.0 && how.weld.is_finite() { how.weld } else { size * 1e-6 }
+    let out = m.welded_copy(tol, (size * size * 1e-14).max(1e-18), mut h)
+    out.split_open_edges((tol * 4.0).max(size * 1e-5), mut h)
+    out.prune_edges()
+    if how.turns_faces && !out.faces.is_empty() { out.agree_sides(mut h) }
+    if how.fills_holes && !out.faces.is_empty() { out.cap_holes(mut h) }
+    // Vertices in the order in which the faces use them.
+    let names = Vec.filled<u32>(out.verts.len(), NONE)
+    let verts = Vec.with_capacity<V3>(out.verts.len())
+    for v in mut out.loops {
+        let i = v.to_u64()
+        if names[i] == NONE {
+            names[i] = verts.len().to_u32()
+            verts.push(out.verts[i])
+        }
+        v = names[i]
+    }
+    out.verts = verts
+    let line = h.text(name, before, out.stats())
+    (out, line)
+}

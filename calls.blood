@@ -207,7 +207,7 @@ fn Eval.builtin(mut e: Eval, name: str, a: Args, line: u64) -> Val needs { Libm 
         rest.ctx = "line $line: | $name()"
         let id = e.one_mesh(target, a.ctx)?
         if target is .List(_) && rest.pos.is_empty() && rest.kw.is_empty() && name is "add" | "union" { return .Mesh(id) }
-        return e.pipe_op(name, .Mesh(id), rest, line, "${e.target} $name tool")?
+        return e.pipe_op(name, .Mesh(id), rest, line, "${e.target_or("result")} $name tool")?
     }
     let m = e.primitive(name, a, line)?
     .Mesh(e.scene.meshes.put(move m))

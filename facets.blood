@@ -1,0 +1,222 @@
+namespace sculta
+
+/// How far a corner may move for a wall that is 1 thick.
+const MAX_FOLD: f64 = 2.5
+
+/// Faces between given points, as they come from a script.
+struct Facets {
+    points: Vec<V3>
+    faces: Vec<Vec<u32>>
+    /// `None` for faces that enclose a solid already.
+    t: Option<f64>
+    /// Where the points are in the wall: -1 outside, 0 in the middle, 1 inside.
+    offset: f64
+    tags: Option<Vec<str>>
+}
+
+/// Where the planes at distance 1 from planes with these normals meet, or the point nearest to all of them.
+fn meeting_point(normals: [V3]) -> Option<V3> {
+    let r0 = ZERO
+    let r1 = ZERO
+    let r2 = ZERO
+    let b = ZERO
+    for n in normals {
+        r0 = r0.add(n.mul(n.x))
+        r1 = r1.add(n.mul(n.y))
+        r2 = r2.add(n.mul(n.z))
+        b = b.add(n)
+    }
+    let yz = r1.y * r2.z - r1.z * r2.y
+    let xz = r1.x * r2.z - r1.z * r2.x
+    let xy = r1.x * r2.y - r1.y * r2.x
+    let det = r0.x * yz - r0.y * xz + r0.z * xy
+    if !det.is_finite() || det.abs() < 1e-8 { return .None }
+    let bz = b.y * r2.z - r1.z * b.z
+    let by = b.y * r2.y - r1.y * b.z
+    let bx = r1.x * b.z - b.y * r2.x
+    let p = v3(
+        (b.x * yz - r0.y * bz + r0.z * by) / det,
+        (r0.x * bz - b.x * xz + r0.z * bx) / det,
+        (r0.x * (r1.y * b.z - b.y * r2.y) - r0.y * bx + b.x * xy) / det
+    )
+    if p.is_finite() { .Some(p) } else { .None }
+}
+
+/// Where a corner of a wall that is 1 thick goes, from the normals of its faces.
+fn fold_dir(normals: [V3], mean: V3) -> V3 {
+    if normals.is_empty() { return Z_AXIS }
+    if normals.len() == 1 { return normals[0] }
+    if normals.len() == 2 {
+        let k = 1.0 + normals[0].dot(normals[1])
+        if k > 0.2 {
+            let d = normals[0].add(normals[1]).div(k)
+            let l = d.length()
+            return if l <= MAX_FOLD { d } else { d.mul(MAX_FOLD / l) }
+        }
+    } else if meeting_point(normals) is .Some(d) {
+        if d.length() <= MAX_FOLD && normals.all({ n => d.dot(n) > 0.25 }) { return d }
+    }
+    let n = mean.normalized()
+    if n.len_sq() < 1e-12 { return Z_AXIS }
+    let least: f64 = 1.0
+    for x in normals {
+        let d = n.dot(x)
+        if d > 0.1 { least = least.min(d) }
+    }
+    n.mul((1.0 / least.max(0.4)).max(1.0).min(MAX_FOLD))
+}
+
+fn Facets.check(s: Facets) fails { BadShape } {
+    if s.points.len() < 3 { fail BadShape { why: "facets requires at least 3 corner points (got ${s.points.len()})" } }
+    if s.faces.is_empty() { fail BadShape { why: "facets requires at least 1 face" } }
+    if s.faces.len() > 65_536 { fail BadShape { why: "facets has too many faces (${s.faces.len()} > 65536)" } }
+    if s.tags is .Some(tags) {
+        if tags.len() != s.faces.len() { fail BadShape { why: "facets: tags length (${tags.len()}) must match faces length (${s.faces.len()})" } }
+    }
+    for i in 0..s.points.len() {
+        if !s.points[i].is_finite() { fail BadShape { why: "facets: point $i contains non-finite coordinates" } }
+    }
+    if s.t is .Some(t) {
+        if !t.is_finite() || t <= 1e-6 { fail BadShape { why: "facets: thickness 't' must be finite and > 0 (got ${num(t)})" } }
+    }
+    if !s.offset.is_finite() { fail BadShape { why: "facets: offset must be finite (got ${num(s.offset)})" } }
+}
+
+/// The normals of the faces, once it is sure that neighbours agree on what is outside, and the edges with one face.
+fn Facets.survey(s: Facets) -> (Vec<V3>, Vec<(u32, u32)>) fails { BadShape } {
+    let normals = Vec.with_capacity<V3>(s.faces.len())
+    let owner = Map.new<(u32, u32), u64>()
+    let around = Map.new<(u32, u32), Vec<u64>>()
+    for f in 0..s.faces.len() {
+        let c = s.faces[f].view_of()
+        if c.len() < 3 { fail BadShape { why: "facets: face $f has ${c.len()} vertices (need at least 3)" } }
+        for i in 0..c.len() {
+            if c[i].to_u64() >= s.points.len() { fail BadShape { why: "facets: face $f references point index ${c[i]}, but only ${s.points.len()} points were provided" } }
+            if c[0..i].any({ v => v == c[i] }) { fail BadShape { why: "facets: face $f repeats vertex index ${c[i]}" } }
+        }
+        let n = ZERO
+        for i in 0..c.len() { n = n.add(newell_edge(s.points[c[i].to_u64()], s.points[c[(i + 1) % c.len()].to_u64()])) }
+        if n.len_sq() < 1e-20 { fail BadShape { why: "facets: face $f is degenerate (zero area or collinear vertices)" } }
+        normals.push(n.normalized())
+        for i in 0..c.len() {
+            let u = c[i]
+            let v = c[(i + 1) % c.len()]
+            let k = edge_key(u, v)
+            let own = around.remove(k) ?? []
+            own.push(f)
+            if own.len() > 2 { fail BadShape { why: "facets: non-manifold edge (${k.0}, ${k.1}) shared by faces [${own[0]}, ${own[1]}, ${own[2]}]" } }
+            around.insert(k, own)
+            if owner.lookup((u, v)) is .Some(g) {
+                fail BadShape { why: "facets: face $f has inconsistent winding relative to face $g across shared edge ($u, $v); reverse face $f's vertex order" }
+            }
+            owner.insert((u, v), f)
+        }
+    }
+    let rim = Vec.new<(u32, u32)>()
+    for k in owner.keys_view() { if !owner.contains((k.1, k.0)) { rim.push(k) } }
+    rim.sort()
+    (normals, rim)
+}
+
+/// A solid out of flat faces, or a wall along them.
+fn Facets.make(s: Facets, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    s.check()?
+    let (normals, rim) = s.survey()?
+    let m = Mesh.new()
+    let n = s.points.len()
+    let outer = Vec.filled<u32>(n, NONE)
+    let .Some(t) = s.t else {
+        if !rim.is_empty() { fail BadShape { why: "facets: open surface with ${rim.len()} boundary edge(s) requires thickness 't' (e.g. t=0.2)" } }
+        for f in 0..s.faces.len() {
+            let ring = Vec.with_capacity<u32>(s.faces[f].len())
+            for v in s.faces[f] {
+                if outer[v.to_u64()] == NONE { outer[v.to_u64()] = m.add_vert(s.points[v.to_u64()]) }
+                ring.push(outer[v.to_u64()])
+            }
+            m.add_face(ring, if s.tags is .Some(tags) { m.tag_set([tags[f].clone()]) } else { m.tag_set([]) }, op, NO_SURFACE)
+        }
+        if m.signed_volume() < 0.0 { m.reverse_corners() }
+        return m
+    }
+    let mean = Vec.filled(n, ZERO)
+    let kinds = Vec.with_capacity<Vec<V3>>(n)
+    for _ in 0..n { kinds.push([]) }
+    for f in 0..s.faces.len() {
+        let c = s.faces[f].view_of()
+        for i in 0..c.len() {
+            let v = c[i].to_u64()
+            let e1 = s.points[c[(i + c.len() - 1) % c.len()].to_u64()].sub(s.points[v]).normalized()
+            let e2 = s.points[c[(i + 1) % c.len()].to_u64()].sub(s.points[v]).normalized()
+            mean[v] = mean[v].add(normals[f].mul(Libm.acos(e1.dot(e2).max(-1.0).min(1.0)).max(1e-4)))
+            if !kinds[v].any({ x => x.dot(normals[f]) > 1.0 - 1e-6 }) { kinds[v].push(normals[f]) }
+        }
+    }
+    let off = s.offset.max(-1.0).min(1.0)
+    let inner = Vec.filled<u32>(n, NONE)
+    for c in s.faces {
+        for k in c {
+            let v = k.to_u64()
+            if outer[v] != NONE { continue }
+            let d = fold_dir(kinds[v], mean[v]).mul(t)
+            outer[v] = m.add_vert(s.points[v].add(d.mul((off + 1.0) * 0.5)))
+            inner[v] = m.add_vert(s.points[v].add(d.mul((off - 1.0) * 0.5)))
+        }
+    }
+    for f in 0..s.faces.len() {
+        let c = s.faces[f].view_of()
+        let front = Vec.with_capacity<u32>(c.len())
+        let back = Vec.with_capacity<u32>(c.len())
+        for i in 0..c.len() {
+            front.push(outer[c[i].to_u64()])
+            back.push(inner[c[c.len() - 1 - i].to_u64()])
+        }
+        for side in ["outer", "inner"] {
+            let names: Vec<str> = [side.clone()]
+            if s.tags is .Some(tags) { if !tags[f].is_empty() && tags[f] != side { names.push(tags[f].clone()) } }
+            m.add_face(if side == "outer" { front } else { back }, m.tag_set(names), op, NO_SURFACE)
+        }
+    }
+    let edge = m.tag_set(["rim"])
+    for e in rim {
+        let u = e.0.to_u64()
+        let v = e.1.to_u64()
+        m.add_face([outer[v], outer[u], inner[u], inner[v]], edge, op, NO_SURFACE)
+    }
+    if m.signed_volume() < 0.0 { m.reverse_corners() }
+    m
+}
+
+fn facets_call(a: Args) -> Facets fails { Fault } {
+    let ctx = a.ctx
+    let .Some(p) = a.arg(0, ["points", "pts", "verts"]) else { fail fault("$ctx: missing 3D corner points [(x,y,z), ...]") }
+    let points = p.as_points(ctx)?
+    let .Some(q) = a.arg(1, ["faces"]) else { fail fault("$ctx: missing face index list [(i0,i1,i2,...), ...]") }
+    let .List(rows) = q else { fail fault("$ctx: faces must be a list of vertex-index tuples/lists") }
+    let faces = Vec.with_capacity<Vec<u32>>(rows.len())
+    for f in 0..rows.len() {
+        let given: Vec<f64> = []
+        match rows[f] {
+            .Triple(t) => given = [t.x, t.y, t.z].to_vec()
+            .List(xs) => for x in xs { given.push(x.as_num(ctx)?) }
+            _ => fail fault("$ctx: face $f must be a tuple/list of vertex indices")
+        }
+        let ring = Vec.with_capacity<u32>(given.len())
+        for x in given {
+            if !x.is_finite() || x < 0.0 || x.trunc() != x { fail fault("$ctx: face $f vertex index must be a non-negative integer (got ${num(x)})") }
+            if x >= 4294967295.0 { fail fault("$ctx: facets: face $f references point index ${num(x)}, but only ${points.len()} points were provided") }
+            ring.push(x.to_u32())
+        }
+        faces.push(ring)
+    }
+    let t: Option<f64> = .None
+    if a.arg(2, ["thickness", "t", "wall"]) is .Some(v) { t = .Some(v.as_num(ctx)?) }
+    let offset = a.num_key(["offset"], 0.0)?
+    let tags: Option<Vec<str>> = .None
+    if a.key(["tags"]) is .Some(v) {
+        let .List(xs) = v else { fail fault("$ctx: tags must be a list of tag strings") }
+        let names = Vec.with_capacity<str>(xs.len())
+        for x in xs { names.push(x.as_text(ctx)?) }
+        tags = .Some(names)
+    }
+    Facets { points, faces, t, offset, tags }
+}

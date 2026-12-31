@@ -1,0 +1,1 @@
+a = box(1) | sadd(sphere(1), r=-1)

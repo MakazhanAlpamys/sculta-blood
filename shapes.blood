@@ -46,6 +46,10 @@ fn Eval.formed(mut e: Eval, name: str, a: Args, op: u32) -> Option<Mesh> needs {
             try make_sheet(grid, if is_open { .None } else { .Some(t) }, wraps, op)
         }
         "conform" => e.conform(a, op)?
+        "facets" => {
+            let s = facets_call(a)?
+            try s.make(op)
+        }
         "nurbs_surface" => nurbs_sheet_call(a, op)?
         "hull" => return .Some(e.hull_of(a.all_of(["parts", "points", "pts"]), op, ctx)?)
         "merge" => return .Some(e.merge_of(a.all_of(["parts", "meshes"]), ctx)?)
