@@ -203,7 +203,7 @@ fn Eval.placed(mut e: Eval, move m: Mesh, at: [V3], a: Args, op: u32) -> Mesh ne
         if out.faces.is_empty() {
             out = move copy
         } else if boxes.any({ x => x.overlaps(b, 1e-5) }) {
-            out = out.join(copy, .Union, "", op) catch { Fault { msg, strict } => fail Fault { msg: "$ctx: $msg", strict } }
+            out = out.join(copy, .Union, "", op, false) catch { Fault { msg, strict } => fail Fault { msg: "$ctx: $msg", strict } }
         } else {
             out.append(copy)
         }

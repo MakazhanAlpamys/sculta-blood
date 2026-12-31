@@ -208,3 +208,56 @@ fn Mesh.part(mut m: Mesh) -> bool needs { Libm } {
     })
     links.split(mut m.verts, mut m.loops)
 }
+
+/// The cut or intersection with a box of which only one face reaches into `a`, as a cut along that
+/// plane. `None` in all other cases.
+fn cut_by_one_side(a: Mesh, b: Mesh, ba: Bounds, bb: Bounds, op: BoolOp, tag: str, id: u32) -> Option<Mesh> needs { Libm } {
+    if op == .Union || a.faces.is_empty() { return .None }
+    let .Some(sides) = b.box_sides(bb) else { return .None }
+    let eps = 1e-6 * ba.size().length().max(1e-6)
+    let found = false
+    let axis: u8 = 0
+    let is_upper = false
+    let at: f64 = 0.0
+    for k in [0u8, 1, 2] {
+        let lo = bb.min.on(k)
+        let hi = bb.max.on(k)
+        let clears_lo = lo <= ba.min.on(k) - eps
+        let clears_hi = hi >= ba.max.on(k) + eps
+        if clears_lo && clears_hi { continue }
+        let cuts_lo = lo > ba.min.on(k) + eps && lo < ba.max.on(k) - eps
+        let cuts_hi = hi > ba.min.on(k) + eps && hi < ba.max.on(k) - eps
+        if found || !((cuts_lo && clears_hi) || (cuts_hi && clears_lo)) { return .None }
+        found = true
+        axis = k
+        is_upper = !(cuts_lo && clears_hi)
+        at = if is_upper { hi } else { lo }
+    }
+    if !found { return .None }
+    let out = if is_upper { 1.0 } else { -1.0 }
+    let s = if op == .Difference { -out } else { out }
+    let dir = on_axis(axis, s)
+    let d = s * at
+    let .Some(m) = a.clip(dir, d, id) else { return .None }
+    if m.faces.is_empty() { return .Some(move m) }
+    // The cap takes the looks and the tags of the face of the box.
+    let source = b.faces[sides[axis.to_u64()][if is_upper { 1 } else { 0 }]]
+    let mat: u16 = 0
+    if !b.materials.is_empty() {
+        if m.materials.is_empty() { m.materials.push(Material {}) }
+        let like = b.materials[source.mat.to_u64()].clone()
+        let i: u64 = 0
+        while i < m.materials.len() && !(m.materials[i].name == like.name && m.materials[i].color == like.color) { i += 1 }
+        if i == m.materials.len() { m.materials.push(move like) }
+        mat = i.to_u16()
+    }
+    let surf = m.add_surface(Surface.plane(dir.mul(d), dir))
+    let tags = b.tag_sets[source.tags.to_u64()].clone()
+    if !tag.is_empty() { tags.push(tag.clone()) }
+    let cap = m.tag_set(["bisect_cap"])
+    let set = m.tag_set(tags)
+    for f in mut m.faces {
+        if f.op == id && f.tags == cap { f = Face { mat, tags: set, lineage: source.lineage, surf, same_sense: true, ..f } }
+    }
+    .Some(move m)
+}

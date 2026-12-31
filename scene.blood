@@ -60,6 +60,8 @@ pub fn Meshes.put(mut s: Meshes, move m: Mesh) -> u32 {
 
 pub fn Meshes.at(s: Meshes, id: u32) -> view Mesh { s.items[id.to_u64()] }
 
+pub fn Meshes.is_named(s: Meshes, id: u32) -> bool { s.named[id.to_u64()] }
+
 /// The mesh to edit: the temporary itself, or a copy of a named one.
 pub fn Meshes.take(mut s: Meshes, id: u32) -> Mesh {
     let i = id.to_u64()

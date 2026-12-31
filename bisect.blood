@@ -1,0 +1,242 @@
+namespace sculta
+
+/// Makes the vertices of a clipped mesh as they are needed.
+struct Clip {
+    mesh: Mesh
+    /// How far every old vertex is beyond the plane.
+    over: Vec<f64>
+    eps: f64
+    dir: V3
+    kept: Vec<u32>
+    cut: Map<(u32, u32), u32>
+}
+
+fn Clip.keep(mut c: Clip, m: Mesh, v: u32) -> u32 {
+    let i = v.to_u64()
+    if c.kept[i] == NONE {
+        // A vertex next to the plane goes exactly onto it.
+        let p = if c.over[i].abs() <= c.eps { m.at(v).sub(c.dir.mul(c.over[i])) } else { m.at(v) }
+        c.kept[i] = c.mesh.add_vert(p)
+    }
+    c.kept[i]
+}
+
+/// Where the edge between `u` and `v` meets the plane.
+fn Clip.meet(mut c: Clip, m: Mesh, u: u32, v: u32) -> u32 {
+    if c.over[u.to_u64()].abs() <= c.eps { return c.keep(m, u) }
+    if c.over[v.to_u64()].abs() <= c.eps { return c.keep(m, v) }
+    let edge = edge_of(u, v)
+    if c.cut.lookup(edge) is .Some(i) { return i }
+    let s = c.over[edge.0.to_u64()]
+    let t = (-s / (c.over[edge.1.to_u64()] - s)).max(0.0).min(1.0)
+    let i = c.mesh.add_vert(m.at(edge.0).lerp(m.at(edge.1), t))
+    c.cut.insert(edge, i)
+    i
+}
+
+fn Clip.add(mut c: Clip, a: u32, b: u32, d: u32, face: Face) {
+    if a == b || b == d || d == a { return }
+    for v in [a, b, d] { c.mesh.loops.push(v) }
+    c.mesh.faces.push(Face { end: c.mesh.loops.len().to_u32(), ..face })
+    c.mesh.next_lineage += 1
+}
+
+fn Clip.add_clipped(mut c: Clip, m: Mesh, t: Tri, face: Face, is_open: bool) {
+    let v: [u32; 3] = [t.a, t.b, t.c]
+    let d: [f64; 3] = [c.over[t.a.to_u64()], c.over[t.b.to_u64()], c.over[t.c.to_u64()]]
+    let count: u64 = 0
+    for x in d { count += if x <= c.eps { 1 } else { 0 } }
+    if count == 0 { return }
+    if count == 3 {
+        // On a closed solid the cap replaces triangles that lie in the plane.
+        if !is_open && !(d[0] < -c.eps || d[1] < -c.eps || d[2] < -c.eps) { return }
+        let a = c.keep(m, t.a)
+        let b = c.keep(m, t.b)
+        c.add(a, b, c.keep(m, t.c), face)
+        return
+    }
+    if count == 1 {
+        let k: u64 = if d[0] <= c.eps { 0 } else if d[1] <= c.eps { 1 } else { 2 }
+        if !(d[k] < -c.eps) { return }
+        let a = c.keep(m, v[k])
+        let p = c.meet(m, v[k], v[NEXT[k]])
+        c.add(a, p, c.meet(m, v[k], v[PREV[k]]), face)
+        return
+    }
+    let k: u64 = if d[0] > c.eps { 0 } else if d[1] > c.eps { 1 } else { 2 }
+    let i = NEXT[k]
+    let j = PREV[k]
+    if d[i].abs() <= c.eps && d[j].abs() <= c.eps { return }
+    let a = c.keep(m, v[i])
+    let b = c.keep(m, v[j])
+    let p = c.meet(m, v[j], v[k])
+    let q = c.meet(m, v[i], v[k])
+    c.add(a, b, p, face)
+    c.add(a, p, q, face)
+}
+
+/// Keep the side of the plane `dir . x = d` that `dir` points away from, and close the cut with
+/// faces tagged `bisect_cap`. A mesh that stays open on that side is only clipped. `None` when the
+/// cut cannot be closed.
+pub fn Mesh.clip(m: Mesh, dir: V3, d: f64, id: u32) -> Option<Mesh> needs { Libm } {
+    if m.verts.is_empty() || m.faces.is_empty() { return .None }
+    let eps = 1e-9 * m.bounds().size().length().max(1e-6)
+    let over = Vec.with_capacity<f64>(m.verts.len())
+    for p in m.verts { over.push(p.dot(dir) - d) }
+    if !over.any({ x => x > eps }) { return .Some(m.clone()) }
+    if !over.any({ x => x < -eps }) { return .Some(Mesh.new()) }
+    let is_open = m.has_open_edge(over, eps)
+    let out = Mesh.new()
+    out.take_settings(m)
+    out.materials = m.materials.clone()
+    out.surfaces = m.surfaces.clone()
+    out.tag_sets = m.tag_sets.clone()
+    let c = Clip { mesh: move out, over: move over, eps, dir, kept: Vec.filled(m.verts.len(), NONE), cut: Map.new() }
+    let tris: Vec<Tri> = []
+    for f in 0..m.faces.len() {
+        tris.clear()
+        m.triangulate(f, mut tris)
+        for t in tris { c.add_clipped(m, t, m.faces[f], is_open) }
+    }
+    let made = move c.mesh
+    if made.faces.is_empty() { return .Some(Mesh.new()) }
+    if is_open { return .Some(move made) }
+    if !made.add_cap(dir, d, eps, id) { return .None }
+    let s = made.stats()
+    if s.boundary_edges == 0 && s.non_manifold_edges == 0 && s.watertight { .Some(move made) } else { .None }
+}
+
+/// Whether an edge with one face remains on the kept side.
+fn Mesh.has_open_edge(m: Mesh, over: [f64], eps: f64) -> bool {
+    let table = m.edge_table()
+    let i: u64 = 0
+    for v in 0..table.ends.len() {
+        while i < table.ends[v].to_u64() {
+            let high = table.items[i] >> 32
+            let j = i + 1
+            while j < table.ends[v].to_u64() && table.items[j] >> 32 == high { j += 1 }
+            let a = over[v]
+            let b = over[high]
+            if j - i == 1 && (a.min(b) < -eps || a.abs().max(b.abs()) <= eps) { return true }
+            i = j
+        }
+    }
+    false
+}
+
+/// Close the open edges, which have to lie in the plane. False when they do not form outlines.
+fn Mesh.add_cap(mut m: Mesh, dir: V3, d: f64, eps: f64, id: u32) -> bool needs { Libm } {
+    let ways: Vec<(u32, u32)> = []
+    let table = m.edge_table()
+    let i: u64 = 0
+    for v in 0..table.ends.len() {
+        while i < table.ends[v].to_u64() {
+            let high = table.items[i] >> 32
+            let sum: i64 = 0
+            while i < table.ends[v].to_u64() && table.items[i] >> 32 == high {
+                sum += if table.items[i] & 1 != 0 { 1 } else { -1 }
+                i += 1
+            }
+            if sum == 0 { continue }
+            if sum > 1 || sum < -1 { return false }
+            if (m.verts[v].dot(dir) - d).abs() > eps || (m.verts[high].dot(dir) - d).abs() > eps { return false }
+            // The cap runs against the face.
+            ways.push(if sum > 0 { (high.to_u32(), v.to_u32()) } else { (v.to_u32(), high.to_u32()) })
+        }
+    }
+    if ways.is_empty() { return true }
+    ways.sort()
+    let u = (if dir.z.abs() < 0.9 { Z_AXIS } else { X_AXIS }).cross(dir).normalized()
+    let v = dir.cross(u).normalized()
+    let origin = dir.mul(d)
+    let flat = Vec.with_capacity<P2>(m.verts.len())
+    for p in m.verts { flat.push(P2 { x: p.sub(origin).dot(u), y: p.sub(origin).dot(v) }) }
+    let outers: Vec<(Vec<u32>, f64)> = []
+    let holes: Vec<Vec<u32>> = []
+    while !ways.is_empty() {
+        let ring = next_ring(mut ways, flat)
+        if ring.len() < 3 { return false }
+        let area = area_of(flat_ring(flat, ring))
+        if area > 1e-12 { outers.push((move ring, area)) } else if area < -1e-12 { holes.push(move ring) }
+    }
+    if outers.is_empty() { return false }
+    let owner = Vec.with_capacity<u64>(holes.len())
+    for h in holes {
+        let best = outers.len()
+        for o in 0..outers.len() {
+            if is_inside(flat[h[0].to_u64()], flat_ring(flat, outers[o].0)) && (best == outers.len() || outers[o].1 < outers[best].1) { best = o }
+        }
+        if best == outers.len() { return false }
+        owner.push(best)
+    }
+    let cap = m.tag_set(["bisect_cap"])
+    for o in 0..outers.len() {
+        let ids = outers[o].0.clone()
+        let first: Vec<u32> = [0]
+        let inner: Vec<Vec<P2>> = []
+        for h in 0..holes.len() {
+            if owner[h] != o { continue }
+            first.push(ids.len().to_u32())
+            for x in holes[h] { ids.push(x) }
+            inner.push(flat_ring(flat, holes[h]))
+        }
+        let tris = stitch(flat_ring(flat, outers[o].0), inner, first, 1).triangles()
+        if tris.is_empty() { return false }
+        for t in tris { m.add_face([ids[t.a.to_u64()], ids[t.b.to_u64()], ids[t.c.to_u64()]], cap, id, NO_SURFACE) }
+    }
+    true
+}
+
+fn flat_ring(flat: [P2], ring: [u32]) -> Vec<P2> {
+    let out = Vec.with_capacity<P2>(ring.len())
+    for v in ring { out.push(flat[v.to_u64()]) }
+    out
+}
+
+fn area_of(p: [P2]) -> f64 {
+    let sum: f64 = 0.0
+    for i in 0..p.len() {
+        let q = p[(i + 1) % p.len()]
+        sum += p[i].x * q.y - q.x * p[i].y
+    }
+    0.5 * sum
+}
+
+/// Take the ways that form one closed ring from the sorted list `ways`, starting with the first.
+/// Where several lead on, the sharpest turn wins, so that rings do not cross. Empty when a way
+/// leads nowhere.
+fn next_ring(mut ways: Vec<(u32, u32)>, flat: [P2]) -> Vec<u32> needs { Libm } {
+    let start = ways[0].0
+    let ring: Vec<u32> = [start]
+    let prev = start
+    let at = ways[0].1
+    let _ = ways.remove_copy(0) ?? (0, 0)
+    while at != start {
+        ring.push(at)
+        let first: u64 = 0
+        while first < ways.len() && ways[first].0 < at { first += 1 }
+        let end = first
+        while end < ways.len() && ways[end].0 == at { end += 1 }
+        if first == end { return [] }
+        let pick = first
+        if end - first > 1 {
+            let p = flat[prev.to_u64()]
+            let q = flat[at.to_u64()]
+            let from = Libm.atan2(p.y - q.y, p.x - q.x)
+            let least = INF
+            for i in first..end {
+                let r = flat[ways[i].1.to_u64()]
+                let angle = Libm.atan2(r.y - q.y, r.x - q.x) - from
+                while angle <= 0.0 { angle += 2.0 * PI }
+                if angle < least {
+                    least = angle
+                    pick = i
+                }
+            }
+        }
+        prev = at
+        at = ways[pick].1
+        let _ = ways.remove_copy(pick) ?? (0, 0)
+    }
+    ring
+}

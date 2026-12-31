@@ -409,6 +409,7 @@ fn Mesh.boolean(a: Mesh, b: Mesh, op: BoolOp, name: str, id: u32, exact: bool) -
         return Made { mesh: move out }
     }
     if combine_boxes(a, b, ba, bb, op, tag, job.id) is .Some(m) { return Made { mesh: m } }
+    if cut_by_one_side(a, b, ba, bb, op, tag, job.id) is .Some(m) { return Made { mesh: m } }
     let frame = Frame.of(a, b, ba, bb)
     let tool = b.clone()
     if frame.is_active {

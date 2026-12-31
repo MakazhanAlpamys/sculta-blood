@@ -133,7 +133,7 @@ fn Eval.one_mesh(mut e: Eval, v: Val, ctx: str) -> u32 needs { Libm } fails { Fa
     let id = if shapes.len() > 1 { e.scene.next_op() } else { 0 }
     let first = shapes[0].clone()
     if shapes.len() > 1 {
-        first = first.join_all(shapes.view_of()[1..], .Union, id) catch { Fault { msg, strict } => fail Fault { msg: "$ctx: $msg", strict } }
+        first = first.join_all(shapes.view_of()[1..], .Union, id, false) catch { Fault { msg, strict } => fail Fault { msg: "$ctx: $msg", strict } }
     }
     e.scene.meshes.put(move first)
 }
@@ -247,7 +247,7 @@ fn Eval.change(mut e: Eval, op: str, id: u32, a: Args, op_id: u32) -> Mesh needs
             let m = e.scene.meshes.take(id)
             let half = m.clone()
             half.scale(v3(if axis == 0 { -1.0 } else { 1.0 }, if axis == 1 { -1.0 } else { 1.0 }, if axis == 2 { -1.0 } else { 1.0 }))
-            if joins { m.join(half, .Union, "mirror", op_id) catch { Fault { msg, strict } => fail Fault { msg: "$ctx: $msg", strict } } } else { half }
+            if joins { m.join(half, .Union, "mirror", op_id, false) catch { Fault { msg, strict } => fail Fault { msg: "$ctx: $msg", strict } } } else { half }
         }
         "array" | "pattern_linear" => {
             let count = a.copies("array")?
@@ -330,7 +330,7 @@ fn Mesh.align(mut m: Mesh, axis: u8, mode: str, to: f64, ctx: str) fails { Fault
         _ => fail fault("$ctx: invalid align mode '$mode' (use min, center, max)")
     }
     let d = to - from
-    m.translate(v3(if axis == 0 { d } else { 0.0 }, if axis == 1 { d } else { 0.0 }, if axis == 2 { d } else { 0.0 }))
+    m.translate(on_axis(axis, d))
 }
 
 /// Copies of one mesh, collected into one.
@@ -360,7 +360,7 @@ fn Copies.add(mut c: Copies, copy: Mesh) needs { Libm } fails { Fault } {
         if c.joined > MAX_JOINED {
             fail fault("${c.ctx}: overlapping ${c.what} CSG unions exceed limit ($MAX_JOINED); ${if c.what == "array" { "separate instances" } else { "increase r" }} or reduce count")
         }
-        c.mesh = c.mesh.join(copy, .Union, "", c.op_id) catch { Fault { msg, strict } => fail Fault { msg: "${c.ctx}: $msg", strict } }
+        c.mesh = c.mesh.join(copy, .Union, "", c.op_id, false) catch { Fault { msg, strict } => fail Fault { msg: "${c.ctx}: $msg", strict } }
     } else {
         c.mesh.append(copy)
     }

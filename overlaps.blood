@@ -328,10 +328,10 @@ fn spare_axes() -> [[V3; 3]; 4] {
 
 /// Whether faces of a boolean's result pass through each other. Only faces that A did not have
 /// have to be looked at when A is known to be clear.
-fn Made.check(r: Made, a: Mesh) -> Check {
+fn Made.check(r: Made, a: Mesh, is_clear: bool) -> Check {
     let m = r.mesh
     if m.faces.len() < 2 { return .Unknown }
-    if !a.is_clear && !(a.faces.len() <= 1024 && a.crossing_pass(.None, PROBE_BUDGET).0 == .Clear) {
+    if !is_clear && !(a.faces.len() <= 1024 && a.crossing_pass(.None, PROBE_BUDGET).0 == .Clear) {
         return if m.faces.len() > 1024 { .Unknown } else { m.crossing_pass(.None, PROBE_BUDGET).0 }
     }
     let old: Set<(u64, u64)> = Set.new()

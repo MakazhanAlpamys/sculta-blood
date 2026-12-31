@@ -1,5 +1,14 @@
 namespace sculta
 
+/// The point at `x` on an axis.
+fn on_axis(axis: u8, x: f64) -> V3 {
+    match axis {
+        0 => v3(x, 0.0, 0.0)
+        1 => v3(0.0, x, 0.0)
+        _ => v3(0.0, 0.0, x)
+    }
+}
+
 /// A coordinate along axis 0, 1 or 2.
 pub fn V3.on(p: V3, axis: u8) -> f64 { if axis == 0 { p.x } else if axis == 1 { p.y } else { p.z } }
 
