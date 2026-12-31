@@ -1,0 +1,128 @@
+{
+ "exit": 0,
+ "ok": true,
+ "parts": {
+  "spacer_a": {
+   "bbox_max": [
+    -0.020000000000000004,
+    0.015,
+    0.025
+   ],
+   "bbox_min": [
+    -0.05,
+    -0.015,
+    0.0
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 256,
+   "euler": 0,
+   "faces": 128,
+   "genus": 1,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 1.2563816737838652e-05,
+   "size": [
+    0.03,
+    0.03,
+    0.025
+   ],
+   "surface_area": 0.00461213610315492,
+   "tags": {
+    "bore": 32,
+    "bottom": 32,
+    "side": 32,
+    "top": 32
+   },
+   "tris": 256,
+   "verts": 128,
+   "volume": 1.2563816737838652e-05,
+   "watertight": true
+  },
+  "spacer_b": {
+   "bbox_max": [
+    0.015000000000000001,
+    0.015000000000000001,
+    0.020000000000000004
+   ],
+   "bbox_min": [
+    -0.015000000000000001,
+    -0.015000000000000001,
+    -4.336808689942018e-19
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 210,
+   "euler": 2,
+   "faces": 140,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 1.6314419617780732e-05,
+   "size": [
+    0.030000000000000002,
+    0.030000000000000002,
+    0.020000000000000004
+   ],
+   "surface_area": 0.004764578728298268,
+   "tags": {
+    "back": 2,
+    "bottom": 36,
+    "front": 2,
+    "left": 2,
+    "right": 2,
+    "side": 64,
+    "top": 32
+   },
+   "tris": 140,
+   "verts": 72,
+   "volume": 1.6314419617780732e-05,
+   "watertight": true
+  },
+  "spacer_c": {
+   "bbox_max": [
+    0.049,
+    0.012124355652982144,
+    0.025
+   ],
+   "bbox_min": [
+    0.021000000000000005,
+    -0.01212435565298214,
+    -1.3010426069826053e-18
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 222,
+   "euler": 2,
+   "faces": 148,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 1.1364941181518336e-05,
+   "size": [
+    0.027999999999999997,
+    0.024248711305964284,
+    0.025
+   ],
+   "surface_area": 0.0036673418606960363,
+   "tags": {
+    "bottom": 38,
+    "side": 76,
+    "top": 34
+   },
+   "tris": 148,
+   "verts": 76,
+   "volume": 1.1364941181518336e-05,
+   "watertight": true
+  }
+ }
+}

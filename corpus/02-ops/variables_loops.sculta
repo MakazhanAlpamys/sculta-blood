@@ -1,0 +1,3 @@
+r = 0.2
+def peg(h, rad=0.1) = cyl(rad, h, z0=0)
+pegs = [peg(1, r) | move(i, 0, 0) for i in range(4)] | flat()

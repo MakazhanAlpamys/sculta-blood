@@ -1,0 +1,1 @@
+s = sphere(0.5, segs=24, rings=12)

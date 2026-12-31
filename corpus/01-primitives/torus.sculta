@@ -1,0 +1,1 @@
+t = torus(1.0, 0.25, segs=24, rings=12)

@@ -1,0 +1,1 @@
+b = box(3, 2, 1, z0=0) | shell(0.15, open_top=true)

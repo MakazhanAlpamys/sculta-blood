@@ -1,0 +1,1 @@
+i = box(1,1,1) | intersect(sphere(0.65))
