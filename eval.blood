@@ -12,6 +12,7 @@ struct Local {
     val: Val
 }
 
+@derive(Copy)
 struct Param {
     name: u32
     /// The tokens of the default value; empty when there is none.
@@ -836,15 +837,13 @@ fn Eval.loop_over(mut e: Eval, clauses: [Clause], body: u64, body_end: u64, ctx:
         } else {
             e.locals.push(Local { name: c.names[0], val: items[i].clone() })
         }
-        let keep = true
-        for f in c.filters {
+        let keep = for f in c.filters {
             e.pos = f.0
             let answer = e.either()?
             if e.pos != f.1 { fail e.stray("in list comprehension filter") }
-            if !answer.is_truthy() {
-                keep = false
-                break
-            }
+            if !answer.is_truthy() { break false }
+        } else {
+            true
         }
         if keep { e.loop_over(clauses[1..], body, body_end, ctx, mut out)? }
     }

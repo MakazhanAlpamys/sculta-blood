@@ -85,7 +85,6 @@ pub fn V3.is_finite(a: V3) -> bool { a.x.is_finite() && a.y.is_finite() && a.z.i
 /// The largest absolute coordinate.
 pub fn V3.reach(a: V3) -> f64 { a.x.abs().max(a.y.abs()).max(a.z.abs()) }
 
-@derive(Copy)
 pub struct Mat3 {
     pub r0: V3
     pub r1: V3

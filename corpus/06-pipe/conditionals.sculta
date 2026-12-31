@@ -1,0 +1,9 @@
+n = 3
+a = box(1, 1, 1) if n > 2 else sphere(1)
+b = box(2 if n == 3 and not n < 1 else 1, 1, 1)
+c = box(1, 5 if n != 3 or n >= 4 else 6, 1)
+d = box(1 if 1 < 2 < 3 else 2, 1 if 3 > 2 > 2 else 2, 1)
+e = box(1 if False else 2 if 0 else 3, 1, 1)
+f = box(1 if [] else 2, 1 if "" else 2, 1 if (0, 0, 0) else 2)
+g = box(1 if "ab" == "ab" else 2, 1 if [1, 2] == (1, 2) else 2, 1 if True and 0 else 2)
+h = box(4 if false or n else 5, 4 if (1, 2, 3) == [1, 2, 3] else 5, 4 if n and unknown_is_not_read == 1 else 5) if 0 else box(3, 3, 3)

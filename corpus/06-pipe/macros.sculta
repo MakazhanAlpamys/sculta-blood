@@ -1,0 +1,12 @@
+def leg(h, r=0.05, at=(0, 0, 0)) = cyl(r, h, segs=8, at=at, z0=0)
+def twice(v) = v * 2
+def tall(m, k=2) = m | scale(1, 1, k)
+a = leg(1)
+b = leg(twice(1), r=0.1)
+c = leg(h=0.5, at=(1, 1, 0))
+d = box(1, 1, 1) | tall()
+e = box(1, 1, 1) | tall(3) | move(0, 0, 1)
+def grow(n) = twice(n) if n < 3 else n
+f = box(grow(1), grow(2), grow(3))
+def leg(h) = box(h, h, h)
+g = leg(2)

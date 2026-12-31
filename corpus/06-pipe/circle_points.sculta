@@ -1,0 +1,4 @@
+# The corners are values of sin and cos, so the box and the volume show their last digits.
+a = extrude2d([(cos(0.37 * i) * (1 + 0.01 * i), sin(0.37 * i) * (1 + 0.01 * i)) for i in range(16)], 0, 1)
+b = extrude2d([(1000 * cos(1e3 + 0.1 * i), 1000 * sin(1e3 + 0.1 * i)) for i in range(60)], 0, 1)
+c = box(1, 1, 1, rot=(12.3, 45.6, 78.9)) | rot(0.1, 0.2, 0.3)

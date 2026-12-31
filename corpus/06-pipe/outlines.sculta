@@ -1,0 +1,12 @@
+_sq = [(0, 0), (4, 0), (4, 3), (0, 3)]
+_h1 = [(1, 1), (1.5, 1), (1.5, 1.5), (1, 1.5)]
+_h2 = [(3 + 0.4 * cos(2 * pi * i / 12), 2 + 0.4 * sin(2 * pi * i / 12)) for i in range(12)]
+a = extrude2d(_sq, 0, 2, holes=[_h1, _h2])
+b = extrude2d([_sq, _h1, _h2], 0, 1)
+c = extrude2d(_sq, -1, 1, plane="xz")
+d = extrude2d(_sq, 2, 1, plane="yz", holes=[_h1])
+e = extrude2d([(0, 0), (4, 0), (4, 1), (1, 1), (1, 3), (0, 3)], z0=1, z1=3)
+f = extrude2d([rev(_sq), [(6, 0), (8, 0), (7, 2)]], 0, 1)
+g = extrude2d([_sq, [(0.5, 0.5), (3.5, 0.5), (3.5, 2.5), (0.5, 2.5)], _h1], 0, 1)
+_grid = [[(0.3 + i, 0.3 + j), (0.7 + i, 0.3 + j), (0.7 + i, 0.7 + j), (0.3 + i, 0.7 + j)] for i in range(4) for j in range(3)]
+h = extrude2d(_sq, 0, 1, holes=_grid)

@@ -118,6 +118,7 @@ fn Mesh.measure(m: Mesh, origin: V3) -> Measure {
 }
 
 /// How the edges and corners of a mesh hang together.
+@derive(Copy)
 struct Topology {
     edges: u64 = 0
     boundary: u64 = 0

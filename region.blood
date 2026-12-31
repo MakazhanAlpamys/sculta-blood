@@ -1,0 +1,383 @@
+namespace sculta
+
+/// Whether two segments cross inside both of them.
+pub fn segments_cross(a: P2, b: P2, c: P2, d: P2) -> bool {
+    let c_side = turn(a, b, c)
+    let d_side = turn(a, b, d)
+    let a_side = turn(c, d, a)
+    let b_side = turn(c, d, b)
+    ((c_side > 1e-11 && d_side < -1e-11) || (c_side < -1e-11 && d_side > 1e-11)) && ((a_side > 1e-11 && b_side < -1e-11) || (a_side < -1e-11 && b_side > 1e-11))
+}
+
+/// Even-odd test of a point against an outline.
+pub fn is_inside(p: P2, poly: [P2]) -> bool {
+    let inside = false
+    let j = poly.len() - 1
+    for i in 0..poly.len() {
+        let a = poly[i]
+        let b = poly[j]
+        if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x { inside = !inside }
+        j = i
+    }
+    inside
+}
+
+fn is_same_spot(a: P2, b: P2) -> bool { (a.x - b.x).abs() < 1e-10 && (a.y - b.y).abs() < 1e-10 }
+
+/// Whether `p` lies on the segment, away from its ends.
+fn is_on_segment(p: P2, a: P2, b: P2) -> bool {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let len2 = dx * dx + dy * dy
+    if len2 <= 1e-24 { return false }
+    let len = len2.sqrt()
+    let tol = 1e-9 * len.max(1.0)
+    if turn(a, b, p).abs() / len > tol { return false }
+    let t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2
+    t > tol / len && t < 1.0 - tol / len
+}
+
+/// Whether the way from corner `a` to `b` starts on the left of the outline `before, a, after`.
+fn is_leftward(before: P2, a: P2, after: P2, b: P2) -> bool {
+    if turn(before, a, after) > 0.0 { turn(a, after, b) > 0.0 && turn(before, a, b) > 0.0 } else { turn(a, after, b) > 0.0 || turn(before, a, b) > 0.0 }
+}
+
+@derive(Copy)
+struct Box2 {
+    x0: f64
+    x1: f64
+    y0: f64
+    y1: f64
+}
+
+fn Box2.around(a: P2, b: P2) -> Box2 {
+    Box2 { x0: a.x.min(b.x) - 1e-9, x1: a.x.max(b.x) + 1e-9, y0: a.y.min(b.y) - 1e-9, y1: a.y.max(b.y) + 1e-9 }
+}
+
+fn Box2.misses(b: Box2, p: P2, q: P2) -> bool { p.x.max(q.x) < b.x0 || p.x.min(q.x) > b.x1 || p.y.max(q.y) < b.y0 || p.y.min(q.y) > b.y1 }
+
+/// Whether the segment crosses an edge of the outline that does not meet corner `skip`.
+fn crosses_outline(a: P2, b: P2, poly: [P2], skip: u64) -> bool {
+    let near = Box2.around(a, b)
+    let n = poly.len()
+    for i in 0..n {
+        let k = if i + 1 < n { i + 1 } else { 0 }
+        if i == skip || k == skip || near.misses(poly[i], poly[k]) { continue }
+        if segments_cross(a, b, poly[i], poly[k]) { return true }
+    }
+    false
+}
+
+/// Whether a corner of the outline lies on the segment.
+fn meets_corner(a: P2, b: P2, poly: [P2]) -> bool {
+    let near = Box2.around(a, b)
+    for p in poly {
+        if !near.misses(p, p) && !is_same_spot(p, a) && !is_same_spot(p, b) && is_on_segment(p, a, b) { return true }
+    }
+    false
+}
+
+/// An outline with holes while the holes are spliced into it one by one.
+struct Stitched {
+    pts: Vec<P2>
+    ids: Vec<u32>
+}
+
+/// The corner of `s` to bridge corner `at` of hole `h` to: the nearest one whose bridge stays inside
+/// the region, or if there is none, the nearest one that crosses no edge.
+fn Stitched.bridge(s: Stitched, holes: [Vec<P2>], h: u64, at: u64, pending: [u64], outer: [P2]) -> u64 {
+    let hole = holes[h].view_of()
+    let from = hole[at]
+    let n = s.pts.len()
+    let order = Vec.with_capacity<(f64, u64)>(n)
+    for i in 0..n {
+        let dx = s.pts[i].x - from.x
+        let dy = s.pts[i].y - from.y
+        order.push(((dx * dx + dy * dy) * if dx < -1e-9 { 10.0 } else { 1.0 }, i))
+    }
+    order.sort_by { a, b => if a.0 < b.0 || (a.0 == b.0 && a.1 < b.1) { Ordering.Less } else { Ordering.Greater } }
+    let before = hole[(at + hole.len() - 1) % hole.len()]
+    let after = hole[(at + 1) % hole.len()]
+    for strict in [true, false] {
+        for o in order {
+            let i = o.1
+            let to = s.pts[i]
+            if strict && !(is_leftward(s.pts[(i + n - 1) % n], to, s.pts[(i + 1) % n], from) && is_leftward(before, from, after, to)) { continue }
+            if crosses_outline(from, to, s.pts, i) || crosses_outline(from, to, hole, at) { continue }
+            if strict {
+                if meets_corner(from, to, s.pts) || meets_corner(from, to, hole) { continue }
+                if pending.any({ k => meets_corner(from, to, holes[k]) || crosses_outline(from, to, holes[k], std.u64.MAX) }) { continue }
+                let mid = P2 { x: (from.x + to.x) * 0.5, y: (from.y + to.y) * 0.5 }
+                if !is_inside(mid, outer) || holes.any({ x => is_inside(mid, x) }) { continue }
+            }
+            return i
+        }
+    }
+    0
+}
+
+/// Join a counter-clockwise outline and its clockwise holes into one outline. `ids` names the
+/// corners of each loop.
+fn stitch(outer: [P2], holes: [Vec<P2>], first_ids: [u32], step: u32) -> Stitched {
+    let s = Stitched { pts: outer.to_vec(), ids: [] }
+    for i in 0..outer.len() { s.ids.push(first_ids[0] + step * i.to_u32()) }
+    // Holes further right go first, so that no bridge gets in the way of a later one.
+    let order = Vec.new<(u64, u64, u64)>()
+    for h in 0..holes.len() {
+        let best: u64 = 0
+        for i in 0..holes[h].len() {
+            if order_key(holes[h][i].x) >= order_key(holes[h][best].x) { best = i }
+        }
+        let key = order_key(holes[h][best].x)
+        let at = order.len()
+        while at > 0 && order[at - 1].2 < key { at -= 1 }
+        order.insert(at, (h, best, key)) ?? ()
+    }
+    let pending = order.map({ o => o.0 })
+    for o in order {
+        let h = o.0
+        pending.retain { k => k != h }
+        let at = s.bridge(holes, h, o.1, pending, outer)
+        let pts = Vec.with_capacity<P2>(s.pts.len() + holes[h].len() + 2)
+        let ids = Vec.with_capacity<u32>(s.pts.len() + holes[h].len() + 2)
+        for i in 0..=at {
+            pts.push(s.pts[i])
+            ids.push(s.ids[i])
+        }
+        for k in 0..=holes[h].len() {
+            let i = (o.1 + k) % holes[h].len()
+            pts.push(holes[h][i])
+            ids.push(first_ids[h + 1] + step * i.to_u32())
+        }
+        for i in at..s.pts.len() {
+            pts.push(s.pts[i])
+            ids.push(s.ids[i])
+        }
+        s = Stitched { pts: move pts, ids: move ids }
+    }
+    s
+}
+
+/// Whether another corner of the outline lies in the ear `a b c`, given its doubled area.
+fn is_ear_blocked(p: [P2], left: [u32], a: P2, b: P2, c: P2, area: f64) -> bool {
+    let w = 2.0e-11 / area + 1e-11
+    let x0 = a.x.min(b.x).min(c.x)
+    let x1 = a.x.max(b.x).max(c.x)
+    let y0 = a.y.min(b.y).min(c.y)
+    let y1 = a.y.max(b.y).max(c.y)
+    let lo_x = x0 - w * (x1 - x0) - 1e-10
+    let hi_x = x1 + w * (x1 - x0) + 1e-10
+    let lo_y = y0 - w * (y1 - y0) - 1e-10
+    let hi_y = y1 + w * (y1 - y0) + 1e-10
+    for k in left {
+        let q = p[k.to_u64()]
+        if q.x < lo_x || q.x > hi_x || q.y < lo_y || q.y > hi_y { continue }
+        // The two ends of a bridge occur twice.
+        if is_same_spot(q, a) || is_same_spot(q, b) || is_same_spot(q, c) { continue }
+        if turn(a, b, q) >= -1e-11 && turn(b, c, q) >= -1e-11 && turn(c, a, q) >= -1e-11 { return true }
+    }
+    false
+}
+
+/// Cut a stitched outline into triangles.
+fn Stitched.triangles(s: Stitched) -> Vec<Tri> {
+    let out = Vec.new<Tri>()
+    let left = Vec.with_capacity<u32>(s.pts.len())
+    for i in 0..s.pts.len() { left.push(i.to_u32()) }
+    while left.len() >= 3 {
+        let n = left.len()
+        // The first ear, or if there is none the corner that turns left the most.
+        let pick = n
+        let best = -1e30
+        for i in 0..n {
+            let a = s.pts[left[(i + n - 1) % n].to_u64()]
+            let b = s.pts[left[i].to_u64()]
+            let c = s.pts[left[(i + 1) % n].to_u64()]
+            let area = turn(a, b, c)
+            if n == 3 || (area > 1e-11 && !is_ear_blocked(s.pts, left, a, b, c, area)) {
+                pick = if n == 3 { 1 } else { i }
+                break
+            }
+        }
+        if pick == n {
+            pick = 0
+            for i in 0..n {
+                let area = turn(s.pts[left[(i + n - 1) % n].to_u64()], s.pts[left[i].to_u64()], s.pts[left[(i + 1) % n].to_u64()])
+                if area > best {
+                    best = area
+                    pick = i
+                }
+            }
+        }
+        let t = Tri {
+            a: s.ids[left[(pick + n - 1) % n].to_u64()]
+            b: s.ids[left[pick].to_u64()]
+            c: s.ids[left[(pick + 1) % n].to_u64()]
+        }
+        if t.a != t.b && t.b != t.c && t.c != t.a { out.push(t) }
+        let _ = left.remove_copy(pick) ?? 0
+    }
+    out
+}
+
+fn distance_to_segment(p: P2, a: P2, b: P2) -> f64 needs { Libm } {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let len2 = dx * dx + dy * dy
+    let t = if len2 > 0.0 { (((p.x - a.x) * dx + (p.y - a.y) * dy) / len2).max(0.0).min(1.0) } else { 0.0 }
+    Libm.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy)
+}
+
+fn segment_gap(a: P2, b: P2, c: P2, d: P2) -> f64 needs { Libm } {
+    if (turn(a, b, c) > 0.0) != (turn(a, b, d) > 0.0) && (turn(c, d, a) > 0.0) != (turn(c, d, b) > 0.0) { return 0.0 }
+    distance_to_segment(a, c, d).min(distance_to_segment(b, c, d)).min(distance_to_segment(c, a, b)).min(distance_to_segment(d, a, b))
+}
+
+/// Whether two outlines cross, touch or come within `tol`.
+fn do_outlines_touch(p: [P2], q: [P2], tol: f64) -> bool needs { Libm } {
+    for i in 0..p.len() {
+        let a = p[i]
+        let b = p[(i + 1) % p.len()]
+        for j in 0..q.len() {
+            let c = q[j]
+            let d = q[(j + 1) % q.len()]
+            if a.x.max(b.x) + tol < c.x.min(d.x) || c.x.max(d.x) + tol < a.x.min(b.x) { continue }
+            if a.y.max(b.y) + tol < c.y.min(d.y) || c.y.max(d.y) + tol < a.y.min(b.y) { continue }
+            if segment_gap(a, b, c, d) <= tol { return true }
+        }
+    }
+    false
+}
+
+/// Every hole must lie strictly inside the outline and apart from the others.
+fn check_holes(outer: [P2], holes: [Vec<P2>]) needs { Libm } fails { BadShape } {
+    let b = Bounds.empty()
+    for p in outer { b.include(v3(p.x, p.y, 0.0)) }
+    let tol = 1e-9 * Libm.hypot(b.max.x - b.min.x, b.max.y - b.min.y)
+    for i in 0..holes.len() {
+        if !is_inside(holes[i][0], outer) || do_outlines_touch(holes[i], outer, tol) {
+            fail BadShape { why: "extrude2d: hole $i must lie strictly inside the outer outline; move it, make it smaller, or subtract it as a separate cut" }
+        }
+    }
+    for j in 0..holes.len() {
+        for i in 0..j {
+            if is_inside(holes[i][0], holes[j]) || is_inside(holes[j][0], holes[i]) || do_outlines_touch(holes[i], holes[j], tol) {
+                fail BadShape { why: "extrude2d: holes $i and $j overlap or touch; move them apart or merge them into one hole" }
+            }
+        }
+    }
+}
+
+/// The outline, turned to run counter-clockwise or clockwise.
+fn wound(p: [P2], ccw: bool) -> Vec<P2> {
+    let out = p.to_vec()
+    let area = outline_area2(p)
+    if (ccw && area < 0.0) || (!ccw && area > 0.0) { out.reverse() }
+    out
+}
+
+/// Extrude an outline with holes between two heights.
+pub fn make_extrusion_with_holes(outline: [P2], holes_in: [Vec<P2>], z0: f64, z1: f64, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    if outline.len() < 3 { fail BadShape { why: "extrude2d requires at least 3 outer polygon points" } }
+    if holes_in.len() > 32 { fail BadShape { why: "extrude2d exceeds maximum of 32 holes" } }
+    let lo = z0.min(z1)
+    let hi = z0.max(z1)
+    if (hi - lo).abs() < 1e-6 { fail BadShape { why: "extrude2d height must be non-zero" } }
+    let outer = wound(outline, true)
+    let holes = Vec.with_capacity<Vec<P2>>(holes_in.len())
+    for h in holes_in {
+        if h.len() < 3 { fail BadShape { why: "each hole polygon must have >= 3 points" } }
+        holes.push(wound(h, false))
+    }
+    check_holes(outer, holes)?
+    let m = Mesh.new()
+    let first = Vec.with_capacity<u32>(1 + holes.len())
+    for l in 0..=holes.len() {
+        first.push(m.verts.len().to_u32())
+        for p in if l == 0 { outer.view_of() } else { holes[l - 1].view_of() } {
+            m.verts.push(v3(p.x, p.y, lo))
+            m.verts.push(v3(p.x, p.y, hi))
+        }
+    }
+    let side = m.tag_set(["side"])
+    let inner = m.tag_set(["hole"])
+    let top = m.tag_set(["top"])
+    let bottom = m.tag_set(["bottom"])
+    for l in 0..=holes.len() {
+        let n = if l == 0 { outer.len() } else { holes[l - 1].len() }.to_u32()
+        for i in 0..n {
+            let a = first[l] + 2 * i
+            let b = first[l] + 2 * ((i + 1) % n)
+            m.add_face([a, b, b + 1, a + 1], if l == 0 { side } else { inner }, op, NO_SURFACE)
+        }
+    }
+    let up = m.add_surface(Surface.plane(v3(0.0, 0.0, hi), Z_AXIS))
+    let down = m.add_surface(Surface.plane(v3(0.0, 0.0, lo), Z_AXIS.neg()))
+    let caps = stitch(outer, holes, first, 2).triangles()
+    for t in caps { m.add_face([t.a + 1, t.b + 1, t.c + 1], top, op, up) }
+    for t in caps { m.add_face([t.a, t.c, t.b], bottom, op, down) }
+    m.ensure_outward()
+    let f: u64 = 0
+    for l in 0..=holes.len() {
+        let p = if l == 0 { outer.view_of() } else { holes[l - 1].view_of() }
+        m.set_wall_surfaces(p, f, 0.5 * (lo + hi))
+        f += p.len()
+    }
+    m
+}
+
+/// Drop broken and repeated points of a closed outline.
+fn clean_outline(p: [P2]) -> Vec<P2> needs { Libm } {
+    let out = Vec.with_capacity<P2>(p.len())
+    for q in p {
+        if !q.x.is_finite() || !q.y.is_finite() { continue }
+        if out.is_empty() || gap(q, out[out.len() - 1]) >= 1e-9 { out.push(q) }
+    }
+    while out.len() >= 2 && gap(out[0], out[out.len() - 1]) < 1e-9 { out.truncate(out.len() - 1) }
+    out
+}
+
+/// Extrude several outlines. One inside another is a hole, one inside a hole is solid again.
+pub fn make_region_extrusion(loops: [Vec<P2>], z0: f64, z1: f64, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    if !z0.is_finite() || !z1.is_finite() || (z1 - z0).abs() <= 1e-9 {
+        fail BadShape { why: "extrude2d: z0 and z1 must be finite and distinct (got z0=${num(z0)}, z1=${num(z1)})" }
+    }
+    let clean = Vec.new<Vec<P2>>()
+    for l in loops {
+        let c = clean_outline(l)
+        if c.len() >= 3 && (0.5 * outline_area2(c)).abs() > 1e-10 { clean.push(move c) }
+    }
+    if clean.is_empty() { fail BadShape { why: "extrude2d: no closed non-degenerate 2D contours found" } }
+    let n = clean.len()
+    let areas = clean.map({ c => (0.5 * outline_area2(c)).abs() })
+    // The smallest outline around each one, or `n`.
+    let parent = Vec.filled(n, n)
+    for i in 0..n {
+        for j in 0..n {
+            if i == j || !(areas[j] > areas[i]) || !is_inside(clean[i][0], clean[j]) { continue }
+            if parent[i] == n || areas[j] < areas[parent[i]] { parent[i] = j }
+        }
+    }
+    let out = Mesh.new()
+    for i in 0..n {
+        let depth: u64 = 0
+        let up = parent[i]
+        while up != n {
+            depth += 1
+            up = parent[up]
+        }
+        if depth % 2 != 0 { continue }
+        let holes = Vec.new<Vec<P2>>()
+        for j in 0..n {
+            if parent[j] == i { holes.push(clean[j].clone()) }
+        }
+        let id = op + i.to_u32()
+        let solid = if holes.is_empty() {
+            make_extrusion(clean[i], z0.min(z1), z0.max(z1), id)?
+        } else {
+            make_extrusion_with_holes(clean[i], holes, z0.min(z1), z0.max(z1), id)?
+        }
+        if out.faces.is_empty() { out = move solid } else { out.append(solid) }
+    }
+    out
+}

@@ -308,14 +308,12 @@ fn find_ear(c: [u32], p: [P2], left: [u32]) -> u64 {
         let b = p[ib]
         let q = p[iq]
         if turn(a, b, q) <= 1e-12 { continue }
-        let blocked = false
-        for j in left {
+        let blocked = for j in left {
             let vj = c[j.to_u64()]
             if vj == c[ia] || vj == c[ib] || vj == c[iq] { continue }
-            if in_tri(p[j.to_u64()], a, b, q) {
-                blocked = true
-                break
-            }
+            if in_tri(p[j.to_u64()], a, b, q) { break true }
+        } else {
+            false
         }
         if !blocked { return i }
     }

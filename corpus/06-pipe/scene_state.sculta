@@ -1,0 +1,17 @@
+size = 2
+a = box(size, 1, 1)
+checkpoint("one")
+size = 5
+a = box(size, 1, 1)
+b = sphere(1)
+rollback("one")
+c = box(size, size, size)
+d = box(1, 1, 1)
+del("d")
+_t = box(3, 3, 3)
+e = _t | move(1, 0, 0)
+f = _t
+group("frame/left", ["a", "c"])
+g = box(1, 1, 1) | group("frame")
+assert volume(c) == 8, "size was restored"
+assert (size_x(e) == 3 and size_y(e) == 3)

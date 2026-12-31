@@ -277,3 +277,29 @@ pub fn make_pipe(r_out: f64, r_in: f64, height: f64, segs: u64, op: u32) -> Mesh
     m.ensure_outward()
     m
 }
+
+/// An ellipsoid with the given half axes. Equal ones make an exact sphere.
+pub fn make_ellipsoid(half: V3, around: u64, rings: u64, op: u32) -> Mesh needs { Libm } {
+    if (half.x - half.y).abs() <= 1e-12 && (half.x - half.z).abs() <= 1e-12 { return make_sphere(half.x, around, rings, op) }
+    let m = make_sphere(1.0, around, rings, op)
+    m.surfaces.clear()
+    for f in mut m.faces { f.surf = NO_SURFACE }
+    for v in mut m.verts { v = v.scaled(half) }
+    m
+}
+
+/// A cylinder of length `h` between two half spheres.
+pub fn make_capsule(r: f64, h: f64, segs: u64, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    let steps = std.num.clamp(segs / 4, 4, 24)
+    if h <= 1e-9 { return make_sphere(r, std.num.clamp(segs, 4, 96), std.num.clamp(steps * 2, 3, 48), op) }
+    let profile = Vec.with_capacity<P2>(2 * steps + 2)
+    for i in 0..=steps {
+        let t = -0.5 * PI + 0.5 * PI * i.to_f64() / steps.to_f64()
+        profile.push(P2 { x: if i == 0 { 0.0 } else { r * Libm.cos(t) }, y: -(h * 0.5) + r * Libm.sin(t) })
+    }
+    for i in 0..=steps {
+        let t = 0.5 * PI * i.to_f64() / steps.to_f64()
+        profile.push(P2 { x: if i == steps { 0.0 } else { r * Libm.cos(t) }, y: h * 0.5 + r * Libm.sin(t) })
+    }
+    make_revolve(profile, segs, op)?.mesh.clone()
+}

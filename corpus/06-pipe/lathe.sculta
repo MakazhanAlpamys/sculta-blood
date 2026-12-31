@@ -1,0 +1,6 @@
+a = revolve([(0, 0), (1, 0), (1, 1), (0, 1)])
+b = revolve([(1, 0), (2, 0), (2, 1), (1, 1)], segs=24)
+c = revolve([(0, 0), (1, 0), (0.5, 1), (0.5, 2), (0, 2)], segs=9)
+d = revolve([(2 + 0.5 * cos(2 * pi * i / 16), 0.5 * sin(2 * pi * i / 16)) for i in range(17)], segs=20)
+e = revolve([(sin(pi * i / 10), -cos(pi * i / 10)) for i in range(11)], segs=16)
+f = revolve([(1, 0), (1.5, 0.5), (1, 1)], segs=12)

@@ -3,24 +3,30 @@
 
   python scripts/parity.py                 # compare ./sculta.exe with the reference
   python scripts/parity.py corpus/01-primitives
+  python scripts/parity.py --text          # also compare the report text and error messages
   python scripts/parity.py --record        # write reference results to corpus/expected/
 The reference is oracle/sculta.exe (v0.6.0). Elapsed times and free text are ignored.
 """
-import json, math, pathlib, subprocess, sys
+import json, math, pathlib, re, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ORACLE = ROOT / "oracle" / "sculta.exe"
 OURS = ROOT / ("sculta.exe" if sys.platform == "win32" else "sculta")
 TOL = 1e-6
 
-def run(binary, script):
+def run(binary, script, text=False):
     p = subprocess.run([str(binary), "eval", "--strict", "--scene", "--json", str(script)],
                        capture_output=True, text=True, encoding="utf-8", cwd=script.parent, timeout=300)
     try:
         data = json.loads(p.stdout)
     except ValueError:
         data = {}
-    return {"exit": p.returncode, "ok": data.get("ok"), "parts": data.get("parts", {})}
+    out = {"exit": p.returncode, "ok": data.get("ok"), "parts": data.get("parts", {})}
+    if text:
+        for key in ("text", "diff", "warnings", "error"):
+            out[key] = data.get(key)
+        out["text"] = re.sub(r"\[[0-9.]+ms\]", "[ms]", out["text"] or "")
+    return out
 
 def diff(want, got, path=""):
     if isinstance(want, dict) and isinstance(got, dict):
@@ -35,7 +41,8 @@ def diff(want, got, path=""):
     return [] if want == got else [f"{path}: {want} != {got}"]
 
 def main():
-    args = [a for a in sys.argv[1:] if a != "--record"]
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    text = "--text" in sys.argv
     record = "--record" in sys.argv
     base = pathlib.Path(args[0]).resolve() if args else ROOT / "corpus"
     scripts = sorted(base.rglob("*.sculta"))
@@ -44,7 +51,7 @@ def main():
     failed = 0
     for s in scripts:
         name = s.relative_to(ROOT / "corpus").with_suffix("")
-        want = run(ORACLE, s)
+        want = run(ORACLE, s, text)
         if record:
             out = ROOT / "corpus" / "expected" / f"{name}.json"
             out.parent.mkdir(parents=True, exist_ok=True)
@@ -52,7 +59,7 @@ def main():
             print(f"recorded {name} exit={want['exit']} parts={len(want['parts'])}")
             continue
         try:
-            problems = diff(want, run(OURS, s))
+            problems = diff(want, run(OURS, s, text))
         except subprocess.TimeoutExpired:
             problems = ["timeout"]
         failed += bool(problems)

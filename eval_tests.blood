@@ -1,0 +1,80 @@
+namespace sculta
+
+/// Run a script and answer its report text without the time, or the error.
+fn outcome(src: str) -> str needs { Libm } {
+    let e = Eval.new()
+    e.run(src) catch { Fault { msg, .. } => return msg }
+    let text = e.scene.observe(0.0, []).text
+    text[text.find("parts=") ?? 0..].clone()
+}
+
+fn error_of(src: str) -> (str, bool) needs { Libm } {
+    let e = Eval.new()
+    e.run(src) catch { Fault { msg, strict } => return (msg, strict) }
+    ("", false)
+}
+
+/// The size of the last part, as `x y z`.
+fn size_after(src: str) -> str needs { Libm } {
+    let e = Eval.new()
+    e.run(src) catch { Fault { msg, .. } => return msg }
+    let id = e.scene.find(e.scene.last_part() ?? "") ?? 0
+    let s = e.scene.meshes.at(id).bounds().size()
+    "${num(s.x)} ${num(s.y)} ${num(s.z)}"
+}
+
+test "a report names each part" {
+    provide { Libm } {
+        let want = "parts=1\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6.000 bbox=[-0.50,-1.00,-1.50]..[0.50,1.00,1.50] size=[1.00,2.00,3.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +a (vol=6.000)"
+        assert outcome("a = box(1, 2, 3)") == want
+    }
+}
+
+test "arithmetic follows the reference" {
+    provide { Libm } {
+        assert size_after("a = box(1 + 7 // 2, 7 % 3, 2 ** 3)") == "4 1 8"
+        assert size_after("a = box(-7 % 3, 1.0 // 0.1, 3 - -2)") == "2 9 5"
+        assert size_after("a = box(1 if 1 < 2 < 3 else 2, 5 if 0 or 1 else 6, 7 if not 1 else 8)") == "1 5 8"
+    }
+}
+
+test "lists, loops and macros" {
+    provide { Libm } {
+        assert size_after("x = [i * i for i in range(5) if i != 2]\na = box(x[1], x[-1], len(x))") == "1 16 4"
+        assert size_after("x = [a + b for (a, b) in [(1, 2), (3, 4)]]\na = box(x[0], x[1], sum(x))") == "3 7 10"
+        assert size_after("def f(a, b=a * 2) = box(a, b, 1)\na = f(3)") == "3 6 1"
+        assert size_after("def f(a, b=2) = box(a, b, 1)\na = f(b=5, a=1)") == "1 5 1"
+        assert size_after("a = box(1, 1, 1) | scale(2, 3, 4) | rot(0, 0, 90)").starts_with("3")
+    }
+}
+
+test "a named mesh is not changed by later operations" {
+    provide { Libm } {
+        assert size_after("a = box(1, 1, 1)\nb = a | scale(3)\nc = a") == "1 1 1"
+        assert size_after("_t = [box(1, 1, 1)]\nb = _t[0] | scale(3)\nc = _t[0]") == "1 1 1"
+        assert size_after("def f(m) = m | scale(2) | on(m)\n_t = box(1, 1, 1)\nb = f(_t)\nc = _t") == "1 1 1"
+    }
+}
+
+test "errors say where and what" {
+    provide { Libm } {
+        assert error_of("a = box(1 // 0, 1, 1)") == ("line 1: arithmetic: '//' by zero", false)
+        assert error_of("\na = box(widht, 1, 1)") == ("line 2: unknown identifier 'widht'", false)
+        assert error_of("width = 1\na = box(widht, 1, 1)").0 == "line 2: unknown identifier 'widht' (did you mean 'width'?)"
+        assert error_of("a = extrude2d([(0, 0), (1, 1), (1, 0), (0, 1)], 0, 1)").0 != ""
+        assert error_of("assert 1 > 2") == ("line 1: invariant violation on 'assert': expected 1.000000 > 2.000000 (delta=-1.000000) (auto-rolled back)", true)
+    }
+}
+
+test "rollback restores parts and numbers" {
+    provide { Libm } {
+        assert size_after("n = 2\na = box(n, n, n)\ncheckpoint(\"c\")\nn = 5\na = box(n, n, n)\nrollback(\"c\")\nb = box(n, 1, 1)") == "2 1 1"
+    }
+}
+
+test "holes are cut through an extrusion" {
+    provide { Libm } {
+        let script = "a = extrude2d([(0, 0), (4, 0), (4, 3), (0, 3)], 0, 2, holes=[[(1, 1), (2, 1), (2, 2), (1, 2)]])"
+        assert outcome(script).contains(" WT=ok NM=0 B=0 g=1 vol=22.000 ")
+    }
+}

@@ -99,6 +99,33 @@ fn Eval.primitive(mut e: Eval, name: str, a: Args, line: u64) -> Mesh needs { Li
             }
             make_icosphere(r, n, op)
         }
+        "ellipsoid" => {
+            let x = a.num(0, ["rx"])?
+            let y = a.num_or(1, ["ry"], x)?
+            let z = a.num_or(2, ["rz"], y)?
+            let around = a.count_or(3, ["segs", "segments"], 32)?
+            let rings = a.count_or(4, ["rings"], std.num.clamp(around / 2, 12, 48))?
+            if !v3(x, y, z).is_finite() || x <= 1e-9 || y <= 1e-9 || z <= 1e-9 {
+                fail fault("$ctx: ellipsoid: semi-axes must be finite and > 0 (got rx=${num(x)}, ry=${num(y)}, rz=${num(z)})")
+            }
+            make_ellipsoid(v3(x, y, z), std.num.clamp(around, 4, 96), std.num.clamp(rings, 3, 48), op)
+        }
+        "capsule" => {
+            let r = a.num(0, ["r", "radius"])?
+            let h = a.num_or(1, ["h", "height", "len", "length"], 1.0)?
+            let segs = std.num.clamp(a.count_or(2, ["segs", "segments"], 32)?, 6, 128)
+            let word = if a.arg(3, ["axis"]) is .Some(v) { v.as_text(ctx)? } else { "z" }
+            if !r.is_finite() || r <= 1e-9 { fail fault("$ctx: capsule: radius must be finite and > 0 (got ${num(r)})") }
+            if !h.is_finite() || h < 0.0 { fail fault("$ctx: capsule: cylindrical height h must be finite and >= 0 (got ${num(h)})") }
+            let c = make_capsule(r, h, segs, op) catch { BadShape { why } => fail shape_fault(ctx, why) }
+            match if word.is_empty() { "z" } else { std.text.ascii_lower_str(chars_of(word)[0]) } {
+                "x" => c.rotate_deg(0.0, 90.0, 0.0)
+                "y" => c.rotate_deg(-90.0, 0.0, 0.0)
+                "z" => {}
+                _ => fail fault("$ctx: capsule: invalid axis '${chars_of(word)[0]}' (expected x, y, or z)")
+            }
+            c
+        }
         "torus" => {
             let major = a.num(0, ["R", "major"])?
             let minor = a.num(1, ["r", "minor"])?
@@ -198,6 +225,15 @@ fn SketchPlane.parse(s: str, ctx: str) -> SketchPlane fails { Fault } {
     }
 }
 
+fn make_outlines(loops: [Vec<P2>], holes: [Vec<P2>], z0: f64, z1: f64, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    if loops.len() != 1 {
+        let all = loops.to_vec()
+        for h in holes { all.push(h.clone()) }
+        return make_region_extrusion(all, z0, z1, op)?
+    }
+    if holes.is_empty() { make_extrusion(loops[0], z0, z1, op)? } else { make_extrusion_with_holes(loops[0], holes, z0, z1, op)? }
+}
+
 fn extrude_call(a: Args, op: u32) -> Mesh needs { Libm } fails { Fault } {
     let ctx = a.ctx
     let .Some(v) = a.arg(0, ["points", "pts"]) else { fail fault("$ctx: missing points") }
@@ -226,8 +262,12 @@ fn extrude_call(a: Args, op: u32) -> Mesh needs { Libm } fails { Fault } {
     }
     let d0 = a.num_or(1, from, 0.0)?
     let d1 = a.num_or(2, to, 1.0)?
-    if loops.len() != 1 || a.has("holes") { fail not_ported("$ctx: outlines with holes") }
-    let m = make_extrusion(loops[0], d0, d1, op) catch { BadShape { why } => fail shape_fault(ctx, why) }
+    let holes = Vec.new<Vec<P2>>()
+    if a.key(["holes"]) is .Some(v) {
+        let .List(xs) = v else { fail fault("$ctx: holes must be list of 2D polygons") }
+        for x in xs { holes.push(x.as_pairs(ctx)?) }
+    }
+    let m = make_outlines(loops, holes, d0, d1, op) catch { BadShape { why } => fail shape_fault(ctx, why) }
     m.stand_up(plane)
     m
 }

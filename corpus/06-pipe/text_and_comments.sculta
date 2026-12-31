@@ -1,0 +1,14 @@
+# A comment, then a statement continued by pipes and a backslash.
+a = box(1, 1, 1)
+  | move(1, 0, 0)   # moved
+
+  | scale(2)
+b = box(1, \
+        2, 3); c = box(2, 2,
+  2)
+d = sphere(1,
+  segs=8  # inside brackets
+)
+"a string on its own"
+1 + 2
+a
