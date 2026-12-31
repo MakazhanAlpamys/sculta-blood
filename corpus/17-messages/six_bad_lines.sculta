@@ -1,0 +1,6 @@
+a = cube(1)
+b = ball(1)
+c = donut(2, 0.5)
+d = cube(3)
+e = ball(0.5)
+f = cube(4)

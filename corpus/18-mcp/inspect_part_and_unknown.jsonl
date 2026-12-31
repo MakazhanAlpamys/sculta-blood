@@ -1,0 +1,4 @@
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"eval","arguments":{"code":"a = box(10, 20, 30)\nh = cyl(2, 50) | move(0, 0, 0)"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"inspect","arguments":{"part":"a"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"inspect","arguments":{"part":"missing_part"}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"inspect","arguments":{"part":""}}}

@@ -1,0 +1,2 @@
+# flags: --no-strict
+nested = box(4, 4, 4) | shell(0.5, open_top=false) | add(box(0.5, 0.5, 0.5), at=(-0.25, -0.25, -0.25))

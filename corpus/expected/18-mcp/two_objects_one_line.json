@@ -1,0 +1,11 @@
+{
+ "answers": [
+  "{\"error\":{\"code\":-32700,\"message\":\"parse error: trailing characters at line 1 column 41\"},\"id\":null,\"jsonrpc\":\"2.0\"}",
+  "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{}}",
+  "{\"error\":{\"code\":-32700,\"message\":\"parse error: trailing characters at line 1 column 44\"},\"id\":null,\"jsonrpc\":\"2.0\"}",
+  "{\"id\":5,\"jsonrpc\":\"2.0\",\"result\":{}}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

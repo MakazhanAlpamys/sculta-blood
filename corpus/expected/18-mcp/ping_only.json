@@ -1,0 +1,10 @@
+{
+ "answers": [
+  "{\"id\":\"p1\",\"jsonrpc\":\"2.0\",\"result\":{}}",
+  "{\"id\":\"p2\",\"jsonrpc\":\"2.0\",\"result\":{}}",
+  "{\"id\":\"p3\",\"jsonrpc\":\"2.0\",\"result\":{}}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

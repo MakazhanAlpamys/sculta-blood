@@ -1,0 +1,1 @@
+word = text3d("i!", 10) | add(box(3, 3, 3) | move(40, 0, 0))

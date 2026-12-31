@@ -1,0 +1,9 @@
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+not json
+[]
+{"jsonrpc":"2.0","id":"a","method":"prompts/list"}
+
+{"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":"sculta://spec/scene"}}
+{"jsonrpc":"2.0","id":null,"method":"nope"}
+{"jsonrpc":"2.0","id":3,"method":"prompts/get","params":{"name":"assembly-check","arguments":{"parts":"base"}}}
+{"jsonrpc":"2.0","id":4,"method":"ping"}

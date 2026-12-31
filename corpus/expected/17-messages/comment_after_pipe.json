@@ -1,0 +1,6 @@
+{
+ "error": "line 1: unexpected '//' after end of statement (one statement per line, or separate with ';')",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

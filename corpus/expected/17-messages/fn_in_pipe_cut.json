@@ -1,0 +1,6 @@
+{
+ "error": "line 1: unexpected character '$'; fix: p = box(1, 1, 1) | cut(cyl(0.3, 2, segs=24))",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

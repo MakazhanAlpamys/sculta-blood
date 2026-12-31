@@ -1,0 +1,6 @@
+{
+ "error": "line 1: | polar_pattern(): unknown pipeline op 'polar_pattern' (did you mean 'radial'?); fix: p = box(1, 1, 1) | radial(4, r=2)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

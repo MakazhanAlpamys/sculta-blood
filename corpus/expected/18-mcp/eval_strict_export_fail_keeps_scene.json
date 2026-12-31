@@ -1,0 +1,12 @@
+{
+ "answers": [
+  "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=2\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=216.000 bbox=[-3.00,-3.00,-3.00]..[3.00,3.00,3.00] size=[6.00,6.00,6.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\n- b: V=64 F=34 WT=ok NM=0 B=0 g=0 vol=12.486 bbox=[11.00,-1.00,-2.00]..[13.00,1.00,2.00] size=[2.00,2.00,4.00]\\n  tags: bottom(1) side(32) top(1)\\ndiff: +a (vol=216.000); +b (vol=12.486)\\nOK exported 'out_s39.stl' V=64 F=34 WT=ok NM=0 vol=12.486\\nERR: export 'out_s39.xyz' failed after eval succeeded (scene at r1): operation failed: unsupported export extension '.xyz' (supported: .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .vox, .dxf, .pdf, .step, .stp, .blend)\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=2\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=216.000 bbox=[-3.00,-3.00,-3.00]..[3.00,3.00,3.00] size=[6.00,6.00,6.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\n- b: V=64 F=34 WT=ok NM=0 B=0 g=0 vol=12.486 bbox=[11.00,-1.00,-2.00]..[13.00,1.00,2.00] size=[2.00,2.00,4.00]\\n  tags: bottom(1) side(32) top(1)\\nsync: rev=r1 render=none export=r1(ok)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":4,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK undo\\nOK [ms] parts=0\\nsync: rev=r2 render=none export=r1(stale)\",\"type\":\"text\"}],\"isError\":false}}"
+ ],
+ "exit": 0,
+ "files": [
+  "out_s39.stl"
+ ],
+ "messages": ""
+}

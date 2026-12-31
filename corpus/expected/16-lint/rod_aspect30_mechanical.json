@@ -1,0 +1,49 @@
+{
+ "exit": 0,
+ "lint": [
+  "LINT: 1 finding(s)",
+  "- [WARN|EXTREME_ASPECT] pin: extreme aspect ratio (30.0:1 > 25.0:1)"
+ ],
+ "ok": true,
+ "parts": {
+  "pin": {
+   "bbox_max": [
+    0.1,
+    0.1,
+    3.0
+   ],
+   "bbox_min": [
+    -0.1,
+    -0.1,
+    -3.0
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 96,
+   "euler": 2,
+   "faces": 34,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 0.1872867091354831,
+   "size": [
+    0.2,
+    0.2,
+    6.0
+   ],
+   "surface_area": 3.8262870917002894,
+   "tags": {
+    "bottom": 1,
+    "side": 32,
+    "top": 1
+   },
+   "tris": 124,
+   "verts": 64,
+   "volume": 0.1872867091354831,
+   "watertight": true
+  }
+ }
+}

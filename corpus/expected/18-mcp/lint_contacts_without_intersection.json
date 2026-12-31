@@ -1,0 +1,9 @@
+{
+ "answers": [
+  "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=3\\n- x: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=1000.000 bbox=[-5.00,-5.00,-5.00]..[5.00,5.00,5.00] size=[10.00,10.00,10.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\n- y: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=1000.000 bbox=[5.00,-5.00,-5.00]..[15.00,5.00,5.00] size=[10.00,10.00,10.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\n- z: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=8.000 bbox=[39.00,-1.00,-1.00]..[41.00,1.00,1.00] size=[2.00,2.00,2.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\ndiff: +x (vol=1000.000); +y (vol=1000.000); +z (vol=8.000)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK lint: 0 findings\\ncontacts: x<->y=CONTACT\",\"type\":\"text\"}],\"isError\":false}}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

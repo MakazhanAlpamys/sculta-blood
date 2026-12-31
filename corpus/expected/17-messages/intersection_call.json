@@ -1,0 +1,6 @@
+{
+ "error": "line 1: intersection(): unknown function 'intersection' (did you mean 'intersect'?); fix: p = intersect(box(2, 2, 2), sphere(1.2))",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

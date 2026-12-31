@@ -1,0 +1,3 @@
+import numpy as np
+p = box(1, 1, 1)
+q = cube(2, 2, 2)

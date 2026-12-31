@@ -1,0 +1,6 @@
+{
+ "error": "line 1: | shel(): unknown pipeline op 'shel' (did you mean 'shell'?); fix: p = box(1, 1, 1) | shell(0.1)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

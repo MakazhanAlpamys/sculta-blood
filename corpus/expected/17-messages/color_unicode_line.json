@@ -1,0 +1,6 @@
+{
+ "error": "line 1: | color(): expected RGB (r, g, b) or RGBA (r, g, b, a) tuple; fix: p = box(1, 1, 1) | color(1, 0, 0) # \u043a\u0440\u0430\u0441\u043d\u044b\u0439",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

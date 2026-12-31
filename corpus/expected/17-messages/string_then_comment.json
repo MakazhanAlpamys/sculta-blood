@@ -1,0 +1,6 @@
+{
+ "error": "line 1: | color(): expected RGB (r, g, b) or RGBA (r, g, b, a) tuple",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

@@ -1,0 +1,6 @@
+{
+ "error": "line 2: '//' is floor division, not a comment; start comments with '#'",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

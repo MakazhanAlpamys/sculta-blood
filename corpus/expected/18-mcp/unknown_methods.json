@@ -1,0 +1,14 @@
+{
+ "answers": [
+  "{\"error\":{\"code\":-32601,\"message\":\"method not found: foo/bar\"},\"id\":1,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32601,\"message\":\"method not found: \"},\"id\":2,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32601,\"message\":\"method not found: tools/nope\"},\"id\":3,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32601,\"message\":\"method not found: \"},\"id\":4,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32601,\"message\":\"method not found: \"},\"id\":5,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32601,\"message\":\"method not found: \"},\"id\":6,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32601,\"message\":\"method not found: \"},\"id\":7,\"jsonrpc\":\"2.0\"}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

@@ -1,0 +1,6 @@
+{"jsonrpc":"2.0","id":1,"method":"prompts/get","params":{"name":42}}
+{"jsonrpc":"2.0","id":2,"method":"prompts/get","params":{"name":["visual-review"]}}
+{"jsonrpc":"2.0","id":3,"method":"prompts/get","params":"visual-review"}
+{"jsonrpc":"2.0","id":4,"method":"prompts/get","params":["visual-review"]}
+{"jsonrpc":"2.0","id":5,"method":"prompts/get","params":null}
+{"jsonrpc":"2.0","id":6,"method":"prompts/get","params":42}

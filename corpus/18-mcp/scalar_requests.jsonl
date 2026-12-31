@@ -1,0 +1,6 @@
+42
+"ping"
+true
+null
+-1.5
+{"jsonrpc":"2.0","id":5,"method":"ping"}

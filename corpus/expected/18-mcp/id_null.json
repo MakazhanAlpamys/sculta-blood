@@ -1,0 +1,9 @@
+{
+ "answers": [
+  "{\"id\":null,\"jsonrpc\":\"2.0\",\"result\":{}}",
+  "{\"error\":{\"code\":-32601,\"message\":\"method not found: foo/bar\"},\"id\":null,\"jsonrpc\":\"2.0\"}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

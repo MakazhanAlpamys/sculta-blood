@@ -1,0 +1,1 @@
+p = box(1, 1, 1) | fuse(sphere(0.5)) | merge(cyl(0.2, 2))

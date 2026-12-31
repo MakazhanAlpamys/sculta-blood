@@ -1,0 +1,6 @@
+{
+ "error": "line 1: unknown identifier 'hole'; fix: p = box(1, 1, 1) | cut(cyl(0.5, 2) # hole); next: line 2: expected ')', got end of input",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

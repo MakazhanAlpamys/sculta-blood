@@ -1,0 +1,6 @@
+{
+ "error": "line 1: | hollow(): unknown pipeline op 'hollow' (did you mean 'shell'?); fix: p = box(2, 2, 2) | shell(0.2)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

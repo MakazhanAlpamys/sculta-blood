@@ -1,0 +1,9 @@
+{
+ "exit": 0,
+ "lint": [
+  "LINT: 1 finding(s)",
+  "- [WARN|EMPTY_SCENE] scene: no parts or instances to check"
+ ],
+ "ok": true,
+ "parts": {}
+}

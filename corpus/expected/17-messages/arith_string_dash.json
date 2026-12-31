@@ -1,0 +1,6 @@
+{
+ "error": "line 1: arithmetic: expected number; fix: p = text3d(\"a-b\", 1) | cut(cyl(1, 1))",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

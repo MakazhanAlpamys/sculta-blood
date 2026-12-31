@@ -1,0 +1,5 @@
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1,"reason":"probe"}}
+{"jsonrpc":"2.0","method":"notifications/roots/list_changed"}
+{"jsonrpc":"2.0","method":"ping"}
+{"jsonrpc":"2.0","id":5,"method":"notifications/cancelled","params":{"requestId":1}}

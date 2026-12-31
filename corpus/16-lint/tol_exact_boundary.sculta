@@ -1,0 +1,4 @@
+# flags: --contact-tolerance 0.5 --report-disjoint
+a = box(1, 1, 1)
+b = box(1, 1, 1, at=(1.5, 0, 0))
+c = box(1, 1, 1, at=(1.25, 0, 0))

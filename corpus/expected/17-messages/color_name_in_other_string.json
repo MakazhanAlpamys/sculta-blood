@@ -1,0 +1,6 @@
+{
+ "error": "line 1: | color(): expected RGB (r, g, b) or RGBA (r, g, b, a) tuple; fix: p = text3d(\"red\", 1) | color(0, 0, 1)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

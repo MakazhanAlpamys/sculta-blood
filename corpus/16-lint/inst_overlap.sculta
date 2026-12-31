@@ -1,0 +1,2 @@
+proto = box(10, 10, 10) | array(2, (4, 0, 0), union=false)
+inst(proto, at=[(30, 0, 0), (60, 0, 0)], name="stamp")

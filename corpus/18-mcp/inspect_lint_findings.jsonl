@@ -1,0 +1,4 @@
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"eval","arguments":{"code":"a = box(10, 10, 10)\nb = box(10, 10, 10) | move(5, 0, 0)\nc = box(4, 4, 4) | move(0, 0, 40)"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"inspect","arguments":{"lint":true}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"inspect","arguments":{"lint":false,"part":"c"}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"eval","arguments":{"code":"d = box(10, 10, 10) | move(5, 0, 0)","strict":true}}}

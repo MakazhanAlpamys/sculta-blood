@@ -1,0 +1,4 @@
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"eval","arguments":{"code":"a = box(10, 20, 30)","out":"out_inline_on.png","size":96,"view":"front"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"eval","arguments":{"code":"a = box(10, 20, 30)","out":"out_inline_off.png","inline":false,"size":96,"view":"top"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"export","arguments":{"path":"out_export_inline.png","inline":true,"size":64,"view":"right"}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"export","arguments":{"path":"out_export_noinline.png","inline":false,"size":64,"view":"left"}}}

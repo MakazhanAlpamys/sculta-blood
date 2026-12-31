@@ -456,11 +456,82 @@ fn Mesh.fullness_of(m: Mesh, faces: [u32]) -> f64 {
     if area > 0.0 && area.is_finite() && vol6.is_finite() { vol6 / 6.0 / (area * area.sqrt()) } else { 0.0 }
 }
 
-/// The faces of an island as an operand that can tell what is inside, in a space of size 1.
-fn Mesh.island_solid(m: Mesh, i: Island, u: Unit1) -> Operand {
-    let t = Tiles.new()
+/// Rays with no zero component and no simple ratio, so that they rarely meet an edge.
+const SHELL_RAYS: [V3; 3] = [
+    V3 { x: 0.7310552815, y: 0.5178911243, z: 0.4442371891 }
+    V3 { x: 0.3917284512, y: 0.8129471638, z: 0.4309184726 }
+    V3 { x: 0.4127083561, y: 0.3648120977, z: 0.8346161034 }
+]
+
+/// How many of the `solids` have `p` inside, apart from the shell `own`. `None` if that takes more
+/// than `budget`.
+fn Tiles.count_around(t: Tiles, tree: Bvh, p: V3, own: u64, solids: [bool], mut work: u64, budget: u64) -> Option<u64> needs { Libm } {
+    let pad = ray_pad(tree.root)
+    let lo = p.add(v3(pad, pad, pad))
+    let hi = p.sub(v3(pad, pad, pad))
+    // The shells that the ray meets, once for every time.
+    let met: Vec<u32> = []
+    let stack: Vec<u32> = []
+    for dir in SHELL_RAYS {
+        let inv = v3(1.0 / dir.x, 1.0 / dir.y, 1.0 / dir.z)
+        let grazed = false
+        met.clear()
+        stack.clear()
+        stack.push(0)
+        while !stack.is_empty() && !grazed {
+            let at = stack[stack.len() - 1].to_u64()
+            stack.truncate(stack.len() - 1)
+            for k in 0..4 {
+                let n = tree.nodes[at]
+                let first = n.first[k]
+                if first == NONE { continue }
+                if !slab_hit(lo, hi, inv, v3(n.lo_x[k], n.lo_y[k], n.lo_z[k]), v3(n.hi_x[k], n.hi_y[k], n.hi_z[k])) { continue }
+                if n.count[k] == 0 {
+                    stack.push(first)
+                    continue
+                }
+                work += 1
+                if work > budget { return .None }
+                for i in first..first + n.count[k] {
+                    let c = tree.order[i.to_u64()].to_u64()
+                    let shell = t.shell[c]
+                    if shell.to_u64() == own || !solids[shell.to_u64()] || !slab_hit(lo, hi, inv, t.tris[c].box.min, t.tris[c].box.max) { continue }
+                    let h = ray_hit(p, dir, t.tris[c])
+                    if h == .Through { met.push(shell) }
+                    if h == .Graze { grazed = true }
+                }
+            }
+        }
+        if grazed { continue }
+        met.sort()
+        let count: u64 = 0
+        for i in 0..met.len() {
+            // A shell is around the point if the ray meets it an odd number of times.
+            if i > 0 && met[i - 1] == met[i] { continue }
+            let end = i
+            while end < met.len() && met[end] == met[i] { end += 1 }
+            count += (end - i) % 2
+        }
+        return .Some(count)
+    }
+    work += t.tris.len()
+    if work > budget { return .None }
+    let angles = Vec.filled<f64>(solids.len(), 0.0)
+    for c in 0..t.tris.len() {
+        let shell = t.shell[c].to_u64()
+        if shell != own && solids[shell] { angles[shell] += half_solid_angle(t.tris[c], p) }
+    }
+    let count: u64 = 0
+    for a in angles {
+        if (a / (2.0 * PI)).abs() > 0.5 { count += 1 }
+    }
+    .Some(count)
+}
+
+/// Add the faces of an island as the shell `number`.
+fn Tiles.add_shell(mut t: Tiles, m: Mesh, i: Island, number: u64, u: Unit1) {
     for f in i.faces { t.add_face(m, f.to_u64(), u) }
-    Operand.of(move t.tris, [])
+    for _ in t.shell.len()..t.tris.len() { t.shell.push(number.to_u32()) }
 }
 
 /// Whether separate shells of a mesh cross, share an area, or lie inside each other as solids.
@@ -474,30 +545,16 @@ fn Mesh.find_overlap(m: Mesh) -> Check needs { Libm } {
         if check == .Unknown { check = m.overlap_pass(islands, .Some(a), PROBE_BUDGET) }
     }
     if check == .Unknown { check = m.overlap_pass(islands, .Some(main), FULL_BUDGET) }
-    if check != .Clear { return check }
-    // No surfaces meet, so one point of a shell tells whether it is inside another one.
-    let .Some(u) = Unit1.of(m.bounds(), .None) else { return .Clear }
-    let solids: Vec<Operand> = []
-    for i in islands {
-        if i.fullness > 1e-12 { solids.push(m.island_solid(i, u)) }
-    }
-    let stack: Vec<u32> = []
-    for i in 0..solids.len() {
-        if solids[i].tris.is_empty() { continue }
-        let p = solids[i].tris[0].center()
-        for j in 0..solids.len() {
-            if j != i && solids[j].contains(p, mut stack) == .Some(true) { return .Overlap }
-        }
-    }
-    .Clear
+    check
 }
 
-fn Mesh.overlap_pass(m: Mesh, islands: [Island], axes: Option<[V3; 3]>, budget: u64) -> Check {
+fn Mesh.overlap_pass(m: Mesh, islands: [Island], axes: Option<[V3; 3]>, budget: u64) -> Check needs { Libm } {
     let .Some(u) = Unit1.of(m.bounds(), axes) else { return .Clear }
     let t = Tiles.new()
+    let firsts = Vec.with_capacity<u64>(islands.len())
     for i in 0..islands.len() {
-        for f in islands[i].faces { t.add_face(m, f.to_u64(), u) }
-        for _ in t.shell.len()..t.tris.len() { t.shell.push(i.to_u32()) }
+        firsts.push(t.tris.len())
+        t.add_shell(m, islands[i], i, u)
     }
     let tree = t.tree()
     let stack: Vec<u32> = []
@@ -515,6 +572,20 @@ fn Mesh.overlap_pass(m: Mesh, islands: [Island], axes: Option<[V3; 3]>, budget: 
         work += near.len() + 1
         if work > budget { return .Unknown }
     }
+    // No surfaces meet, so one point of a shell tells whether it is inside another one.
+    let solids = Vec.with_capacity<bool>(islands.len())
+    let count: u64 = 0
+    for x in islands {
+        solids.push(x.fullness > 1e-12)
+        if x.fullness > 1e-12 { count += 1 }
+    }
+    if count < 2 { return .Clear }
+    for i in 0..islands.len() {
+        let is_empty = firsts[i] == if i + 1 < firsts.len() { firsts[i + 1] } else { t.tris.len() }
+        if !solids[i] || is_empty { continue }
+        let .Some(around) = t.count_around(tree, t.tris[firsts[i]].center(), i, solids, mut work, budget) else { return .Unknown }
+        if around > 0 { return .Overlap }
+    }
     .Clear
 }
 
@@ -523,19 +594,22 @@ fn Mesh.has_loose_hollow(m: Mesh) -> bool needs { Libm } {
     let islands = m.islands()
     if islands.len() < 2 || !islands.any({ i => i.fullness < -1e-12 }) { return false }
     let .Some(u) = Unit1.of(m.bounds(), .None) else { return false }
-    let solids: Vec<Operand> = []
-    for i in islands {
-        if i.fullness > 1e-12 { solids.push(m.island_solid(i, u)) }
+    let t = Tiles.new()
+    let solids = Vec.with_capacity<bool>(islands.len())
+    let probes: Vec<V3> = []
+    for i in 0..islands.len() {
+        solids.push(islands[i].fullness > 1e-12)
+        if solids[i] { t.add_shell(m, islands[i], i, u) }
+        if islands[i].fullness >= -1e-12 { continue }
+        let hollow = Tiles.new()
+        hollow.add_shell(m, islands[i], i, u)
+        if !hollow.tris.is_empty() { probes.push(hollow.tris[0].center()) }
     }
-    let stack: Vec<u32> = []
-    for i in islands {
-        if i.fullness >= -1e-12 { continue }
-        let hollow = m.island_solid(i, u)
-        if hollow.tris.is_empty() { continue }
-        let p = hollow.tris[0].center()
-        let around: u64 = 0
-        for s in solids { around += if s.contains(p, mut stack) == .Some(true) { 1 } else { 0 } }
-        if around % 2 == 0 { return true }
+    if probes.is_empty() || t.tris.is_empty() { return !probes.is_empty() }
+    let tree = t.tree()
+    let work: u64 = 0
+    for p in probes {
+        if t.count_around(tree, p, islands.len(), solids, mut work, std.u64.MAX) is .Some(n) && n % 2 == 0 { return true }
     }
     false
 }

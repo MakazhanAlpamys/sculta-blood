@@ -1,0 +1,6 @@
+{
+ "error": "line 1: cyl(): cyl requires positive radius and height (r=-1, h=0.002)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

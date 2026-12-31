@@ -1,0 +1,4 @@
+# flags: --report-disjoint
+a = box(1, 1, 1)
+b = box(1, 1, 1, at=(5, 0, 0))
+c = cyl(0.5, 1, at=(0, 0, 3))

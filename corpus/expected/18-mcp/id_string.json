@@ -1,0 +1,11 @@
+{
+ "answers": [
+  "{\"id\":\"abc\",\"jsonrpc\":\"2.0\",\"result\":{}}",
+  "{\"id\":\"\",\"jsonrpc\":\"2.0\",\"result\":{}}",
+  "{\"id\":\"0\",\"jsonrpc\":\"2.0\",\"result\":{}}",
+  "{\"id\":\"\u00fcn\u00ef-\u00e7\u00f8d\u00e9\",\"jsonrpc\":\"2.0\",\"result\":{}}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

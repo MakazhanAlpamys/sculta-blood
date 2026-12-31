@@ -1,0 +1,6 @@
+{
+ "error": "line 1: cyl(): unknown keyword argument 'segz' \u2014 did you mean 'segs'? (valid: r, radius, h, height, len, length, segs, segments, sides, axis, rot, rotate, at, center, z0); fix: p = cyl(0.5, 2, segs=8)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

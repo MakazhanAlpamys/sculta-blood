@@ -1,0 +1,49 @@
+{
+ "exit": 0,
+ "instances": "instances: 1 (1 proto: c x1)",
+ "ok": true,
+ "parts": {
+  "a": {
+   "bbox_max": [
+    1.15e+18,
+    1e+17,
+    1e+17
+   ],
+   "bbox_min": [
+    8.5e+17,
+    -1e+17,
+    -1e+17
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 12,
+   "euler": 2,
+   "faces": 6,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 1.2e+52,
+   "size": [
+    3e+17,
+    2e+17,
+    2e+17
+   ],
+   "surface_area": 3.2e+35,
+   "tags": {
+    "back": 1,
+    "bottom": 1,
+    "front": 1,
+    "left": 1,
+    "right": 1,
+    "top": 1
+   },
+   "tris": 12,
+   "verts": 8,
+   "volume": 1.2e+52,
+   "watertight": true
+  }
+ }
+}

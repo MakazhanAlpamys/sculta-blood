@@ -1,0 +1,6 @@
+{
+ "error": "line 1: unexpected character '$'; fix line 1: a1 = cube(1, 1, 1, widht=2, segs=8); fix line 2: a2 = cube(2, 2, 2, widht=2, segs=8); fix line 3: a3 = cube(3, 3, 3, widht=2, segs=8); fix line 4: a4 = cube(4, 4, 4, widht=2, segs=8); next: line 5: unexpected character '$'",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

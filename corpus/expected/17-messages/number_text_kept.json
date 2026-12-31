@@ -1,0 +1,6 @@
+{
+ "error": "line 1: cube(): unknown function 'cube' (did you mean 'box'?); note: box is centered on the origin; add | align(z, min, 0) to rest it on z=0; fix: p = box(1.50, 0.0010, 2e3)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

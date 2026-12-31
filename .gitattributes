@@ -1,1 +1,4 @@
 * text=auto eol=lf
+# These test line ends and broken text, so they stay as they are.
+corpus/17-messages/crlf_*.sculta -text
+corpus/18-mcp/*.jsonl -text

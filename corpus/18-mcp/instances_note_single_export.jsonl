@@ -1,0 +1,3 @@
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"eval","arguments":{"code":"peg = cyl(2, 10)\nrow = inst(peg, at=[(0, 0, 0), (8, 0, 0)])\nz = box(3, 3, 3) | move(40, 0, 0)"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"export","arguments":{"path":"out_s44.stl"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"export","arguments":{"path":"out_s44_all.stl","scene":true}}}

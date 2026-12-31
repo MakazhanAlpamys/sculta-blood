@@ -1,0 +1,6 @@
+{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{}}
+{"jsonrpc":"2.0","id":2,"method":"resources/read"}
+{"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":7}}
+{"jsonrpc":"2.0","id":4,"method":"resources/read","params":["sculta://spec"]}
+{"jsonrpc":"2.0","id":5,"method":"resources/read","params":"sculta://spec"}
+{"jsonrpc":"2.0","id":6,"method":"resources/read","params":{"uri":null}}

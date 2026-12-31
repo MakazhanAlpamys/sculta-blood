@@ -1,0 +1,2 @@
+# open sheet, not a closed solid
+s = sheet([[(0.0, 0.0, 0.0), (10.0, 0.0, 2.0)], [(0.0, 10.0, 0.0), (10.0, 10.0, 2.0)]], open=true)

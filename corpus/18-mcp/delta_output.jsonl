@@ -1,0 +1,4 @@
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"eval","arguments":{"code":"a = box(10, 10, 10)\nb = sphere(4) | move(20, 0, 0)"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"eval","arguments":{"code":"a = box(12, 10, 10)"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"eval","arguments":{"code":"c = torus(5, 1)"}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"eval","arguments":{"code":"# only a comment, nothing changes\nb = b"}}}

@@ -1,0 +1,5 @@
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"eval","arguments":{"code":"peg = cyl(2, 10)\nrow = inst(peg, at=[(0, 0, 0), (8, 0, 0), (16, 0, 0)])"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"inspect","arguments":{}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"inspect","arguments":{"part":"row"}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"inspect","arguments":{"part":"peg"}}}
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"export","arguments":{"path":"out_inst.stl","part":"row"}}}

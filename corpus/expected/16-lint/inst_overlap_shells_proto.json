@@ -1,0 +1,10 @@
+{
+ "exit": 0,
+ "instances": "instances: 2 (1 proto: p x2)",
+ "lint": [
+  "LINT: 1 finding(s)",
+  "- [WARN|OVERLAPPING_SHELLS] p: instance prototype has overlapping shells (2 components)"
+ ],
+ "ok": true,
+ "parts": {}
+}

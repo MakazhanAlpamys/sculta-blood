@@ -1,0 +1,10 @@
+{
+ "answers": [
+  "{\"error\":{\"code\":-32700,\"message\":\"parse error: unexpected end of hex escape at line 1 column 30\"},\"id\":null,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32700,\"message\":\"parse error: lone leading surrogate in hex escape at line 1 column 29\"},\"id\":null,\"jsonrpc\":\"2.0\"}",
+  "{\"id\":\"ok\",\"jsonrpc\":\"2.0\",\"result\":{}}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

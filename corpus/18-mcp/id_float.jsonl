@@ -1,0 +1,4 @@
+{"jsonrpc":"2.0","id":1.5,"method":"ping"}
+{"jsonrpc":"2.0","id":1.0,"method":"ping"}
+{"jsonrpc":"2.0","id":-0.0,"method":"ping"}
+{"jsonrpc":"2.0","id":1e3,"method":"ping"}

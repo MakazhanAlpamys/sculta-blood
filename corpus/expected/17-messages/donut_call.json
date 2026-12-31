@@ -1,0 +1,6 @@
+{
+ "error": "line 1: donut(): unknown function 'donut' (did you mean 'torus'?); fix: p = torus(2, 0.5)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

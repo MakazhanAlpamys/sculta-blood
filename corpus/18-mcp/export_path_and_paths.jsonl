@@ -1,0 +1,4 @@
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"eval","arguments":{"code":"a = box(10, 20, 30)\nb = cyl(5, 40) | move(20, 0, 0)"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"export","arguments":{"path":"out_ex1.stl","part":"a"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"export","arguments":{"paths":["out_ex2.obj","out_ex3.glb","out_ex2.obj"]}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"export","arguments":{"path":"out_ex4.stl","paths":["out_ex5.stl"],"scene":true}}}

@@ -1,0 +1,15 @@
+{
+ "answers": [
+  "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\ndiff: +a (vol=6000.000)\\nOK rendered 128x128 quad [wire] preview 'out_s49_wire.png' [ms]\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\nsync: rev=r2 render=r1(stale) export=none\\nOK rendered 128x128 Right [section] preview 'out_s49_sec.png' [ms]\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":4,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: unknown render mode '' (expected shaded|section|wire|scale)\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":5,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK rendered 128x128 top [scale] preview 'out_s49_scale.png' [ms]\",\"type\":\"text\"},{\"data\":\"picture 1\",\"mimeType\":\"image/png\",\"type\":\"image\"}],\"isError\":false}}"
+ ],
+ "exit": 0,
+ "files": [
+  "out_s49_scale.png",
+  "out_s49_sec.png",
+  "out_s49_wire.png"
+ ],
+ "messages": ""
+}

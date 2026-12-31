@@ -1,0 +1,54 @@
+{
+ "exit": 0,
+ "lint": [
+  "LINT: 3 finding(s)",
+  "- [WARN|FLOATING_SHELL] mix: 2 disconnected shells in one part (overlap/union or split into named parts)",
+  "- [WARN|THIN_WALL] mix: paper-thin geometry (wall_proxy=0.0018 < 0.0050)",
+  "- [WARN|EXTREME_ASPECT] mix: extreme aspect ratio (510.0:1 > 200.0:1)"
+ ],
+ "ok": true,
+ "parts": {
+  "mix": {
+   "bbox_max": [
+    20.5,
+    5.0,
+    0.025
+   ],
+   "bbox_min": [
+    -5.0,
+    -5.0,
+    -0.025
+   ],
+   "boundary_edges": 0,
+   "components": 2,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 24,
+   "euler": 4,
+   "faces": 12,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 5.05,
+   "size": [
+    25.5,
+    10.0,
+    0.05
+   ],
+   "surface_area": 204.20000000000005,
+   "tags": {
+    "back": 2,
+    "bottom": 2,
+    "front": 2,
+    "left": 2,
+    "right": 2,
+    "top": 2
+   },
+   "tris": 24,
+   "verts": 16,
+   "volume": 5.05,
+   "watertight": true
+  }
+ }
+}

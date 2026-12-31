@@ -1,0 +1,4 @@
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"eval","arguments":{"code":"a = box(10, 20, 30)","out":"out_s49_wire.png","mode":" WIRE ","size":128,"inline":false}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"eval","arguments":{"code":"a = box(10, 20, 30)","out":"out_s49_sec.png","mode":"Section","view":"Right","size":128,"inline":false}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"eval","arguments":{"code":"a = box(10, 20, 30)","out":"out_s49_empty.png","mode":"","size":128,"inline":false}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"export","arguments":{"path":"out_s49_scale.png","mode":"scale","size":128,"view":"top"}}}

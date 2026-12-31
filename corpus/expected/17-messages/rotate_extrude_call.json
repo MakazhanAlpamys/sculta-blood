@@ -1,0 +1,6 @@
+{
+ "error": "line 1: rotate_extrude(): unknown function 'rotate_extrude' (use revolve([(r,z),...]))",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

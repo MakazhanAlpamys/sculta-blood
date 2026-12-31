@@ -1,0 +1,6 @@
+{
+ "error": "line 1: text3d(): unknown keyword argument 'zzzz' (valid: text, size, h, height, depth, d, t, font, fontfile, rot, rotate, at, center, z0); hint: no { } blocks: name = box(...) | cut(cyl(...)) | move(x, y, z)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

@@ -1,0 +1,91 @@
+{
+ "exit": 0,
+ "lint": [
+  "LINT: 2 finding(s)",
+  "- [WARN|FLOATING_SHELL] b: 2 disconnected shells in one part (overlap/union or split into named parts)",
+  "- [WARN|INVALID_SOLID] s: non-manifold/open solid (WT=false CW=true NM=0 NMV=0 B=6)",
+  "contacts: b<->s=CONTACT"
+ ],
+ "ok": false,
+ "parts": {
+  "b": {
+   "bbox_max": [
+    30.5,
+    5.0,
+    5.0
+   ],
+   "bbox_min": [
+    -5.0,
+    -5.0,
+    -5.0
+   ],
+   "boundary_edges": 0,
+   "components": 2,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 24,
+   "euler": 4,
+   "faces": 12,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 1001.0,
+   "size": [
+    35.5,
+    10.0,
+    10.0
+   ],
+   "surface_area": 606.0,
+   "tags": {
+    "back": 2,
+    "bottom": 2,
+    "front": 2,
+    "left": 2,
+    "right": 2,
+    "top": 2
+   },
+   "tris": 24,
+   "verts": 16,
+   "volume": 1001.0,
+   "watertight": true
+  },
+  "s": {
+   "bbox_max": [
+    2.0,
+    1.0,
+    0.0
+   ],
+   "bbox_min": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "boundary_edges": 6,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 7,
+   "euler": 1,
+   "faces": 2,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 0.0,
+   "size": [
+    2.0,
+    1.0,
+    0.0
+   ],
+   "surface_area": 2.0,
+   "tags": {
+    "front": 2
+   },
+   "tris": 4,
+   "verts": 6,
+   "volume": 0.0,
+   "watertight": false
+  }
+ }
+}

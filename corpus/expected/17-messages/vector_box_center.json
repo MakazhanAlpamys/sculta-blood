@@ -1,0 +1,6 @@
+{
+ "error": "line 1: box(): expected number; fix: p = box(4, 2, 1)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

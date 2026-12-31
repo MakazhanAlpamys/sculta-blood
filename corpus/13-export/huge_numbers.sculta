@@ -1,0 +1,3 @@
+# Numbers from 1e16 on are written with an exponent
+a = box(3e17, 2e17, 2e17, at=(1e18, 0, 0))
+inst(a, at=(5e18, 0, 0), name="c")

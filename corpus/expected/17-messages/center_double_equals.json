@@ -1,0 +1,6 @@
+{
+ "error": "line 1: comparison: cannot compare incompatible values with '=='",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

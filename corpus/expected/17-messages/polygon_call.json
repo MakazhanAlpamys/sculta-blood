@@ -1,0 +1,6 @@
+{
+ "error": "line 1: polygon(): unknown function 'polygon' (use extrude2d([(x,y),...], z0, z1))",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

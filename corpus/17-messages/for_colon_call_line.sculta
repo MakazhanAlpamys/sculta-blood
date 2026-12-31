@@ -1,0 +1,1 @@
+for i in range(3): box(i, 1, 1, zzzz=2)

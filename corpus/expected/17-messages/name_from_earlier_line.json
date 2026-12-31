@@ -1,0 +1,6 @@
+{
+ "error": "line 1: cube(): unknown function 'cube' (did you mean 'box'?); note: box is centered on the origin; add | align(z, min, 0) to rest it on z=0; note: bevel(all, ...) touches every sharp edge; use vertical, top_rim, bottom_rim or outer_rim to limit it; fix line 1: base = box(2,2,2); fix line 2: top = base | bevel(all, 0.1, segs=3)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

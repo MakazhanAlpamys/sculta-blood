@@ -1,0 +1,6 @@
+{
+ "error": "line 3: spher(): unknown function 'spher' (did you mean 'sphere'?); fix: c = sphere(0.4)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

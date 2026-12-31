@@ -1,0 +1,6 @@
+{
+ "error": "line 1: duplicate keyword argument 'widht'",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

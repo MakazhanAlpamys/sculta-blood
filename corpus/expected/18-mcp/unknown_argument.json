@@ -1,0 +1,12 @@
+{
+ "answers": [
+  "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: eval: unknown argument 'stirct' (valid: code, inline, mode, out, part, scene, size, strict, view)\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: eval: unknown argument 'camera' (valid: code, inline, mode, out, part, scene, size, strict, view)\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":4,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: inspect: unknown argument 'verbose' (valid: lint, part, topic)\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":5,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: export: unknown argument 'format' (valid: inline, mode, part, path, paths, scene, size, view)\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":6,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: tx: unknown argument 'force' (valid: action, tag)\",\"type\":\"text\"}],\"isError\":true}}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

@@ -1,0 +1,2 @@
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"eval","arguments":{"code":"a = box(10, 20, 30)\nb = cyl(5, 40) | move(20, 0, 0)","out":"out_a.stl","part":"a"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"eval","arguments":{"code":"c = cone(4, 0, 8)","out":"  out_c.stl  "}}}

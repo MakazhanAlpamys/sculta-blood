@@ -1,0 +1,6 @@
+{
+ "error": "line 1: | rotated(): unknown pipeline op 'rotated' (did you mean 'rot'?); fix: p = box(2, 1, 1) | rot(0, 0, 45)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

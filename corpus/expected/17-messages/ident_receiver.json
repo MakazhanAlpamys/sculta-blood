@@ -1,0 +1,6 @@
+{
+ "error": "line 2: unexpected character '.'; fix: p = q | cut(cyl(0.5, 1.5))",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

@@ -1,0 +1,2 @@
+# flags: --profile mechanical
+plate = box(10, 10, 0.05)

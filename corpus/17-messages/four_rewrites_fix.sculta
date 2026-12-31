@@ -1,0 +1,1 @@
+p = cube(1,1,1) | subtract(cyl(0.2,2)) | polar_pattern(4, r=2) | mirrored(x)

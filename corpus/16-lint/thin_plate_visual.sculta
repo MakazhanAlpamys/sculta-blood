@@ -1,0 +1,2 @@
+# flags: --profile visual
+plate = box(10, 10, 0.05)

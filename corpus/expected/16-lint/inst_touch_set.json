@@ -1,0 +1,10 @@
+{
+ "exit": 0,
+ "instances": "instances: 4 (1 proto: p x4)",
+ "lint": [
+  "OK lint: 0 findings",
+  "contacts: p_0<->p_1=CONTACT, p_1<->p_2=CONTACT, p_2<->p_3=CONTACT"
+ ],
+ "ok": true,
+ "parts": {}
+}

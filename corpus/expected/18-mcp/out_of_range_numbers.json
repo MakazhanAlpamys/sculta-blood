@@ -1,0 +1,17 @@
+{
+ "answers": [
+  "{\"error\":{\"code\":-32700,\"message\":\"parse error: number out of range at line 1 column 27\"},\"id\":null,\"jsonrpc\":\"2.0\"}",
+  "{\"id\":1.8446744073709552e+19,\"jsonrpc\":\"2.0\",\"result\":{}}",
+  "{\"id\":-9.223372036854776e+18,\"jsonrpc\":\"2.0\",\"result\":{}}",
+  "{\"id\":1.7976931348623157e+308,\"jsonrpc\":\"2.0\",\"result\":{}}",
+  "{\"error\":{\"code\":-32700,\"message\":\"parse error: invalid number at line 1 column 24\"},\"id\":null,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32700,\"message\":\"parse error: expected value at line 1 column 23\"},\"id\":null,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32700,\"message\":\"parse error: expected value at line 1 column 23\"},\"id\":null,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32700,\"message\":\"parse error: invalid number at line 1 column 25\"},\"id\":null,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32700,\"message\":\"parse error: expected value at line 1 column 23\"},\"id\":null,\"jsonrpc\":\"2.0\"}",
+  "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{}}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

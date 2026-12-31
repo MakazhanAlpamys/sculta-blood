@@ -1,0 +1,10 @@
+{"jsonrpc":"2.0","id":1e400,"method":"ping"}
+{"jsonrpc":"2.0","id":18446744073709551616,"method":"ping"}
+{"jsonrpc":"2.0","id":-9223372036854775809,"method":"ping"}
+{"jsonrpc":"2.0","id":1.7976931348623157e308,"method":"ping"}
+{"jsonrpc":"2.0","id":00,"method":"ping"}
+{"jsonrpc":"2.0","id":+1,"method":"ping"}
+{"jsonrpc":"2.0","id":.5,"method":"ping"}
+{"jsonrpc":"2.0","id":1.,"method":"ping"}
+{"jsonrpc":"2.0","id":NaN,"method":"ping"}
+{"jsonrpc":"2.0","id":1,"method":"ping"}

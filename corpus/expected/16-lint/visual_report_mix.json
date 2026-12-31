@@ -1,0 +1,137 @@
+{
+ "exit": 0,
+ "lint": [
+  "LINT: 1 finding(s)",
+  "- [INFO|PART_INTERSECTION] body<->pin: parts volumetrically interpenetrate (intended: seated)",
+  "contacts: body<->far=DISJOINT(7.5000), body<->pin=INTERSECTING, far<->pin=DISJOINT(8.5000)"
+ ],
+ "ok": true,
+ "parts": {
+  "body": {
+   "bbox_max": [
+    2.0,
+    2.0,
+    1.0
+   ],
+   "bbox_min": [
+    -2.0,
+    -2.0,
+    -1.0
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 12,
+   "euler": 2,
+   "faces": 6,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 32.0,
+   "size": [
+    4.0,
+    4.0,
+    2.0
+   ],
+   "surface_area": 64.0,
+   "tags": {
+    "back": 1,
+    "bottom": 1,
+    "front": 1,
+    "left": 1,
+    "right": 1,
+    "top": 1
+   },
+   "tris": 12,
+   "verts": 8,
+   "volume": 32.0,
+   "watertight": true
+  },
+  "far": {
+   "bbox_max": [
+    10.5,
+    0.5,
+    0.5
+   ],
+   "bbox_min": [
+    9.5,
+    -0.5,
+    -0.5
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 12,
+   "euler": 2,
+   "faces": 6,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 1.0,
+   "size": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "surface_area": 6.0,
+   "tags": {
+    "back": 1,
+    "bottom": 1,
+    "front": 1,
+    "left": 1,
+    "right": 1,
+    "top": 1
+   },
+   "tris": 12,
+   "verts": 8,
+   "volume": 1.0,
+   "watertight": true
+  },
+  "pin": {
+   "bbox_max": [
+    1.0,
+    1.0,
+    2.0
+   ],
+   "bbox_min": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 12,
+   "euler": 2,
+   "faces": 6,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 3.0,
+   "size": [
+    1.0,
+    1.0,
+    3.0
+   ],
+   "surface_area": 14.0,
+   "tags": {
+    "back": 1,
+    "bottom": 1,
+    "front": 1,
+    "left": 1,
+    "right": 1,
+    "top": 1
+   },
+   "tris": 12,
+   "verts": 8,
+   "volume": 3.0,
+   "watertight": true
+  }
+ }
+}

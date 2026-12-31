@@ -1,0 +1,13 @@
+{
+ "answers": [
+  "{\"error\":{\"code\":-32700,\"message\":\"parse error: expected value at line 1 column 1\"},\"id\":null,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32700,\"message\":\"parse error: key must be a string at line 1 column 2\"},\"id\":null,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32700,\"message\":\"parse error: EOF while parsing an object at line 1 column 39\"},\"id\":null,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32700,\"message\":\"parse error: key must be a string at line 1 column 2\"},\"id\":null,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32700,\"message\":\"parse error: trailing comma at line 1 column 41\"},\"id\":null,\"jsonrpc\":\"2.0\"}",
+  "{\"id\":4,\"jsonrpc\":\"2.0\",\"result\":{}}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

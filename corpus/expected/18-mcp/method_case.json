@@ -1,0 +1,13 @@
+{
+ "answers": [
+  "{\"error\":{\"code\":-32601,\"message\":\"method not found: Ping\"},\"id\":1,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32601,\"message\":\"method not found: TOOLS/LIST\"},\"id\":2,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32601,\"message\":\"method not found: resources/templates/list\"},\"id\":3,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32601,\"message\":\"method not found: prompts/list \"},\"id\":4,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32601,\"message\":\"method not found: sampling/createMessage\"},\"id\":5,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32601,\"message\":\"method not found: logging/setLevel\"},\"id\":6,\"jsonrpc\":\"2.0\"}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

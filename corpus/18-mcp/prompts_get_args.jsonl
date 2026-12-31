@@ -1,0 +1,3 @@
+{"jsonrpc":"2.0","id":1,"method":"prompts/get","params":{"name":"visual-review","arguments":{"part":"  bracket  "}}}
+{"jsonrpc":"2.0","id":2,"method":"prompts/get","params":{"name":"assembly-check","arguments":{"parts":"hinge, pin,lid","extra":"ignored"}}}
+{"jsonrpc":"2.0","id":3,"method":"prompts/get","params":{"name":"print-ready-part","arguments":{"part":"wheel with spokes"}}}

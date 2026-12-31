@@ -1,0 +1,2 @@
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"eval","arguments":{"code":"p1 = box(1, 1, 1)\np2 = box(1, 1, 1) | move(3, 0, 0)\np3 = box(1, 1, 1) | move(6, 0, 0)\np4 = box(1, 1, 1) | move(9, 0, 0)\np5 = box(1, 1, 1) | move(12, 0, 0)\np6 = box(1, 1, 1) | move(15, 0, 0)\np7 = box(1, 1, 1) | move(18, 0, 0)\np8 = box(1, 1, 1) | move(21, 0, 0)\np9 = box(1, 1, 1) | move(24, 0, 0)","out":["out_s45.stl"]}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"export","arguments":{"path":"out_s45_part.obj","part":"p3"}}}

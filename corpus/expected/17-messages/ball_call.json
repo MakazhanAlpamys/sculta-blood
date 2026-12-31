@@ -1,0 +1,6 @@
+{
+ "error": "line 1: ball(): unknown function 'ball' (did you mean 'sphere'?); fix: p = sphere(0.5)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

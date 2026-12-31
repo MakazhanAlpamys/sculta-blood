@@ -1,0 +1,2 @@
+_p = box(1, 1, 1)
+n = inst(_p, at=[(i, 0, 0) for i in range(4)])

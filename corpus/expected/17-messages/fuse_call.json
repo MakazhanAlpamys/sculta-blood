@@ -1,0 +1,6 @@
+{
+ "error": "line 1: fuse(): unknown function 'fuse' (did you mean 'add'?); fix: p = add(box(1, 1, 1), sphere(0.6))",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

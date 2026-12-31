@@ -432,6 +432,10 @@ fn Eval.pipe(mut e: Eval, compares: bool) -> Val needs { Libm } fails { Fault } 
     if e.pos == start + 1 && e.toks[start].tok is .Word(w) { head = e.names.text(w) }
     let combined = false
     let refined = false
+    // Upstream tells only some operations what is known about faces that pass through each other. The
+    // others look for themselves, and can come to another answer after a boolean.
+    let is_known = !(e.toks[start].tok is .LParen) && (head.is_empty() || e.scene.find(head) is .Some(_))
+    let is_after_boolean = false
     while e.accept(.Pipe) {
         let line = e.line()
         let word = e.word_after("op name after '|'", line)?
@@ -450,6 +454,11 @@ fn Eval.pipe(mut e: Eval, compares: bool) -> Val needs { Libm } fails { Fault } 
             args.ctx = "line $line: $op()"
             v = e.call_macro(m, move args, line)?
         } else {
+            let is_kept = is_boolean || keeps_verdict(op)
+            let is_lost = (is_after_boolean && !is_kept) || (!is_known && op is "rot" | "rotate" | "scale")
+            if is_lost && v is .Mesh(id) { v = .Mesh(e.scene.meshes.unproven(id)) }
+            is_known = is_boolean || (is_known && is_kept)
+            is_after_boolean = is_boolean || (is_after_boolean && is_kept)
             let pair = "${if head.is_empty() { e.target } else { head }} $op ${e.operand_text(open)}"
             v = e.pipe_op(op, move v, args, line, pair)?
         }
@@ -471,6 +480,8 @@ fn Eval.pipe(mut e: Eval, compares: bool) -> Val needs { Libm } fails { Fault } 
     e.depth -= 1
     v
 }
+
+fn keeps_verdict(op: str) -> bool { op is "move" | "translate" | "align_z0" | "rot" | "rotate" | "scale" | "mat" | "material" | "color" | "smooth" | "flat" | "pivot" | "group" }
 
 /// The text of a string or number that `+` joins to a string.
 fn joined_text(v: Val, ctx: str) -> str fails { Fault } {

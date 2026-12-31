@@ -1,0 +1,53 @@
+{
+ "exit": 0,
+ "lint": [
+  "LINT: 1 finding(s)",
+  "- [WARN|FLOATING_SHELL] dust: 2 disconnected shells in one part (overlap/union or split into named parts)"
+ ],
+ "ok": true,
+ "parts": {
+  "dust": {
+   "bbox_max": [
+    20.0000005,
+    5.0,
+    5.0
+   ],
+   "bbox_min": [
+    -5.0,
+    -5.0,
+    -5.0
+   ],
+   "boundary_edges": 0,
+   "components": 2,
+   "consistent_winding": true,
+   "degenerate_faces": 4,
+   "edges": 7692,
+   "euler": 4,
+   "faces": 5126,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 522.4673684993312,
+   "size": [
+    25.0000005,
+    10.0,
+    10.0
+   ],
+   "surface_area": 313.78384700240827,
+   "tags": {
+    "back": 1,
+    "bottom": 1,
+    "front": 1,
+    "left": 1,
+    "right": 1,
+    "surface": 5120,
+    "top": 1
+   },
+   "tris": 5132,
+   "verts": 2570,
+   "volume": 522.4673684993312,
+   "watertight": true
+  }
+ }
+}

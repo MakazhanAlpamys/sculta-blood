@@ -1,0 +1,16 @@
+{
+ "answers": [
+  "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=1000.000 bbox=[-5.00,-5.00,-5.00]..[5.00,5.00,5.00] size=[10.00,10.00,10.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\ndiff: +a (vol=1000.000)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK checkpoint 'default' saved (parts=1, rev=r1)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":4,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=2000.000 bbox=[-10.00,-5.00,-5.00]..[10.00,5.00,5.00] size=[20.00,10.00,10.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\ndiff: a: vol +1000.000 -> 2000.000 | F +0\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":5,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK checkpoint 'x' saved (parts=1, rev=r2)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":6,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=3000.000 bbox=[-15.00,-5.00,-5.00]..[15.00,5.00,5.00] size=[30.00,10.00,10.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\ndiff: a: vol +1000.000 -> 3000.000 | F +0\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":7,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK checkpoint 'x' saved (parts=1, rev=r3)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":8,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=4000.000 bbox=[-20.00,-5.00,-5.00]..[20.00,5.00,5.00] size=[40.00,10.00,10.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\ndiff: a: vol +1000.000 -> 4000.000 | F +0\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":9,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK rolled back to 'x'\\nOK [ms] parts=1\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=3000.000 bbox=[-15.00,-5.00,-5.00]..[15.00,5.00,5.00] size=[30.00,10.00,10.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":10,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK rolled back to 'default'\\nOK [ms] parts=1\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=1000.000 bbox=[-5.00,-5.00,-5.00]..[5.00,5.00,5.00] size=[10.00,10.00,10.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\",\"type\":\"text\"}],\"isError\":false}}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

@@ -1,0 +1,3 @@
+{"jsonrpc":"2.0","id":"\ud800","method":"ping"}
+{"jsonrpc":"2.0","id":"\udc00x","method":"ping"}
+{"jsonrpc":"2.0","id":"ok","method":"ping"}

@@ -1,0 +1,9 @@
+{
+ "answers": [
+  "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"prompts\":[{\"arguments\":[{\"description\":\"Part to prepare; the whole scene if omitted.\",\"name\":\"part\",\"required\":false}],\"description\":\"Model a part in millimetres, prove it is printable, and write a preview and a 3MF file.\",\"name\":\"print-ready-part\"},{\"arguments\":[{\"description\":\"Part to review; the whole scene if omitted.\",\"name\":\"part\",\"required\":false}],\"description\":\"Judge the shape and proportions of a part from its measurements, several views and a section.\",\"name\":\"visual-review\"},{\"arguments\":[{\"description\":\"Parts to check, separated by commas; every part in the scene if omitted.\",\"name\":\"parts\",\"required\":false}],\"description\":\"Check that the parts of a scene rest, touch and clear each other as intended, then export it.\",\"name\":\"assembly-check\"}]}}",
+  "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"prompts\":[{\"arguments\":[{\"description\":\"Part to prepare; the whole scene if omitted.\",\"name\":\"part\",\"required\":false}],\"description\":\"Model a part in millimetres, prove it is printable, and write a preview and a 3MF file.\",\"name\":\"print-ready-part\"},{\"arguments\":[{\"description\":\"Part to review; the whole scene if omitted.\",\"name\":\"part\",\"required\":false}],\"description\":\"Judge the shape and proportions of a part from its measurements, several views and a section.\",\"name\":\"visual-review\"},{\"arguments\":[{\"description\":\"Parts to check, separated by commas; every part in the scene if omitted.\",\"name\":\"parts\",\"required\":false}],\"description\":\"Check that the parts of a scene rest, touch and clear each other as intended, then export it.\",\"name\":\"assembly-check\"}]}}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

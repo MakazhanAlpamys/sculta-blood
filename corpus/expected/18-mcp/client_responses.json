@@ -1,0 +1,11 @@
+{
+ "answers": [
+  "{\"error\":{\"code\":-32601,\"message\":\"method not found: \"},\"id\":5,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32601,\"message\":\"method not found: \"},\"id\":\"srv-1\",\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32601,\"message\":\"method not found: \"},\"id\":6,\"jsonrpc\":\"2.0\"}",
+  "{\"id\":7,\"jsonrpc\":\"2.0\",\"result\":{}}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

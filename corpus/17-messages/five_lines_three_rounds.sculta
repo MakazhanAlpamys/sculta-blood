@@ -1,0 +1,5 @@
+a1 = cube(1).cut(ball(0.5))
+a2 = cube(1).cut(ball(0.5))
+a3 = cube(1).cut(ball(0.5))
+a4 = cube(1).cut(ball(0.5))
+a5 = cube(1).cut(ball(0.5))

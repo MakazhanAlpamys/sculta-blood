@@ -1,0 +1,6 @@
+{
+ "error": "line 1: | mirrored(): unknown pipeline op 'mirrored' (did you mean 'mirror'?); fix: p = box(1, 1, 1) | mirror(x)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

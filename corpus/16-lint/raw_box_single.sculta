@@ -1,0 +1,2 @@
+# flags: --raw-box
+block = box(10, 10, 10)

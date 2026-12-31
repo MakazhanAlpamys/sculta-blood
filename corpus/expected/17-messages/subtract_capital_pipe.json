@@ -1,0 +1,6 @@
+{
+ "error": "line 1: | Subtract(): unknown pipeline op 'Subtract' (did you mean 'cut'?); fix: p = box(1, 1, 1) | cut(cyl(0.5, 2))",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

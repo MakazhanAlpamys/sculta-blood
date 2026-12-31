@@ -1,0 +1,4 @@
+{"jsonrpc":"2.0","id":5,"result":{}}
+{"jsonrpc":"2.0","id":"srv-1","error":{"code":-1,"message":"client says no"}}
+{"jsonrpc":"2.0","id":6,"result":{"roots":[]}}
+{"jsonrpc":"2.0","id":7,"method":"ping"}

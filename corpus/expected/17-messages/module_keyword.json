@@ -1,0 +1,6 @@
+{
+ "error": "line 1: unknown identifier 'module'; hint: no { } blocks: name = box(...) | cut(cyl(...)) | move(x, y, z)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

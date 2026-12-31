@@ -109,7 +109,13 @@ fn Mesh.measure(m: Mesh, origin: V3) -> Measure {
                 if d != 0.0 && !(d * d <= 1e-24 * sq * e.len_sq()) { flat = false }
             }
         }
-        sum.vol6 += if flat { v0.sub(origin).dot(normal) } else { m.face_volume6(f, origin, mut tris) }
+        if flat {
+            sum.vol6 += v0.sub(origin).dot(normal)
+        } else {
+            tris.clear()
+            m.triangulate(f, mut tris)
+            for t in tris { sum.vol6 += m.at(t.a).sub(origin).dot(m.at(t.b).sub(origin).cross(m.at(t.c).sub(origin))) }
+        }
         let area = 0.5 * normal.length()
         sum.area += area
         if area < 1e-12 { sum.degenerate += 1 }

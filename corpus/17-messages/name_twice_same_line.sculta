@@ -1,0 +1,1 @@
+p = add(cube(1), cube(2))

@@ -1,0 +1,6 @@
+{
+ "error": "line 1: | subdivide(): unknown pipeline op 'subdivide' (did you mean 'subsurf'?); fix: p = box(1, 1, 1) | subsurf(1)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

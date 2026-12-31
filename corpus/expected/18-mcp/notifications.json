@@ -1,0 +1,8 @@
+{
+ "answers": [
+  "{\"error\":{\"code\":-32601,\"message\":\"method not found: notifications/cancelled\"},\"id\":5,\"jsonrpc\":\"2.0\"}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

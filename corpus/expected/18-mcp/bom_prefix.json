@@ -1,0 +1,9 @@
+{
+ "answers": [
+  "{\"error\":{\"code\":-32700,\"message\":\"parse error: expected value at line 1 column 1\"},\"id\":null,\"jsonrpc\":\"2.0\"}",
+  "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{}}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

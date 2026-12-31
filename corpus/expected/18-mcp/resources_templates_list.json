@@ -1,0 +1,10 @@
+{
+ "answers": [
+  "{\"error\":{\"code\":-32601,\"message\":\"method not found: resources/templates/list\"},\"id\":1,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32601,\"message\":\"method not found: resources/subscribe\"},\"id\":2,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32601,\"message\":\"method not found: completion/complete\"},\"id\":3,\"jsonrpc\":\"2.0\"}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

@@ -1,0 +1,18 @@
+{
+ "answers": [
+  "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=2\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\n- b: V=64 F=34 WT=ok NM=0 B=0 g=0 vol=1498.294 bbox=[14.00,-4.00,-15.00]..[22.00,4.00,15.00] size=[8.00,8.00,30.00]\\n  tags: bottom(1) side(32) top(1)\\ndiff: +a (vol=6000.000); +b (vol=1498.294)\\nOK rendered 128x128 FRONT preview 'out_s48_front.png' [ms]\\nNOTE: exported last part 'b' only (parts=2); pass scene=true for all parts [omitted: a]\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=2\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\n- b: V=64 F=34 WT=ok NM=0 B=0 g=0 vol=1498.294 bbox=[14.00,-4.00,-15.00]..[22.00,4.00,15.00] size=[8.00,8.00,30.00]\\n  tags: bottom(1) side(32) top(1)\\nsync: rev=r2 render=r1(stale) export=none\\nOK rendered 128x128 f preview 'out_s48_f.png' [ms]\\nNOTE: exported last part 'a' only (parts=2); pass scene=true for all parts [omitted: b]\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":4,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=2\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\n- b: V=64 F=34 WT=ok NM=0 B=0 g=0 vol=1498.294 bbox=[14.00,-4.00,-15.00]..[22.00,4.00,15.00] size=[8.00,8.00,30.00]\\n  tags: bottom(1) side(32) top(1)\\nsync: rev=r3 render=r2(stale) export=none\\nOK rendered 128x128 Hero preview 'out_s48_hero.png' [ms]\\nNOTE: exported last part 'a' only (parts=2); pass scene=true for all parts [omitted: b]\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":5,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=2\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\n- b: V=64 F=34 WT=ok NM=0 B=0 g=0 vol=1498.294 bbox=[14.00,-4.00,-15.00]..[22.00,4.00,15.00] size=[8.00,8.00,30.00]\\n  tags: bottom(1) side(32) top(1)\\nsync: rev=r4 render=r3(stale) export=none\\nOK rendered 128x128 Iso preview 'out_s48_iso.png' [ms]\\nNOTE: exported last part 'a' only (parts=2); pass scene=true for all parts [omitted: b]\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":6,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=2\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\n- b: V=64 F=34 WT=ok NM=0 B=0 g=0 vol=1498.294 bbox=[14.00,-4.00,-15.00]..[22.00,4.00,15.00] size=[8.00,8.00,30.00]\\n  tags: bottom(1) side(32) top(1)\\nsync: rev=r5 render=r4(stale) export=none\\nOK rendered 128x128 top preview 'out_s48_bad.png' [ms]\\nNOTE: exported last part 'a' only (parts=2); pass scene=true for all parts [omitted: b]\",\"type\":\"text\"}],\"isError\":false}}"
+ ],
+ "exit": 0,
+ "files": [
+  "out_s48_bad.png",
+  "out_s48_f.png",
+  "out_s48_front.png",
+  "out_s48_hero.png",
+  "out_s48_iso.png"
+ ],
+ "messages": ""
+}

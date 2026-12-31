@@ -1,0 +1,90 @@
+{
+ "exit": 0,
+ "lint": [
+  "LINT: 1 finding(s)",
+  "- [WARN|GRAZING_GAP] a<->b: unintended micro-gap (min_dist=0.00020); seat flush with on()/align() or widen clearance",
+  "contacts: a<->b=NEAR_GAP(0.0002)"
+ ],
+ "ok": true,
+ "parts": {
+  "a": {
+   "bbox_max": [
+    2.0,
+    2.0,
+    0.5
+   ],
+   "bbox_min": [
+    -2.0,
+    -2.0,
+    -0.5
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 12,
+   "euler": 2,
+   "faces": 6,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 16.0,
+   "size": [
+    4.0,
+    4.0,
+    1.0
+   ],
+   "surface_area": 48.0,
+   "tags": {
+    "back": 1,
+    "bottom": 1,
+    "front": 1,
+    "left": 1,
+    "right": 1,
+    "top": 1
+   },
+   "tris": 12,
+   "verts": 8,
+   "volume": 16.0,
+   "watertight": true
+  },
+  "b": {
+   "bbox_max": [
+    0.5,
+    0.5,
+    1.5002
+   ],
+   "bbox_min": [
+    -0.5,
+    -0.5,
+    0.5002
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 992,
+   "euler": 2,
+   "faces": 512,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 0.515242717598232,
+   "size": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "surface_area": 3.1164235221626404,
+   "tags": {
+    "surface": 512
+   },
+   "tris": 960,
+   "verts": 482,
+   "volume": 0.515242717598232,
+   "watertight": true
+  }
+ }
+}

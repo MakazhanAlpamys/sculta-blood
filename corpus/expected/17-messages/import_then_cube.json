@@ -1,0 +1,6 @@
+{
+ "error": "line 1: unknown identifier 'import'; note: box is centered on the origin; add | align(z, min, 0) to rest it on z=0; fix line 1: delete line 1 (not Sculta-Pipe); fix line 2: p = box(1)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

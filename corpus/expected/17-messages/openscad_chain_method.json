@@ -1,0 +1,6 @@
+{
+ "error": "line 1: unexpected character '$'; fix: p = cyl(1, 2, segs=8) | move(1, 0, 0)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

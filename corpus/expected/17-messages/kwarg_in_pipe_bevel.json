@@ -1,0 +1,6 @@
+{
+ "error": "line 1: | bevel(): unknown keyword argument 'segz' \u2014 did you mean 'segs'? (valid: edges, select, w, width, r, radius, segs, segments, shape); fix: p = box(1, 1, 1) | bevel(all, 0.1, segs=3)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

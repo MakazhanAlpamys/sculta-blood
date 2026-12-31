@@ -1,0 +1,12 @@
+{
+ "answers": [
+  "{\"id\":{\"a\":1},\"jsonrpc\":\"2.0\",\"result\":{}}",
+  "{\"id\":[1,2],\"jsonrpc\":\"2.0\",\"result\":{}}",
+  "{\"id\":false,\"jsonrpc\":\"2.0\",\"result\":{}}",
+  "{\"id\":true,\"jsonrpc\":\"2.0\",\"result\":{}}",
+  "{\"id\":{\"deep\":{\"deeper\":[null,{\"x\":\"y\"}]}},\"jsonrpc\":\"2.0\",\"result\":{}}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

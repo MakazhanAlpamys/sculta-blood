@@ -1,0 +1,6 @@
+a = cube(1, 1, 1)
+b = ball(0.5)
+c = box(1, 1, 1) | subtract(cyl(0.2, 2))
+d = box(2, 2, 2) | hollow(0.2)
+e = box(1, 1, 1) | fillet(0.1)
+f = frobnicate(1)

@@ -1,0 +1,11 @@
+{
+ "answers": [
+  "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=2\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=1000.000 bbox=[-5.00,-5.00,-5.00]..[5.00,5.00,5.00] size=[10.00,10.00,10.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\n- b: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=263.804 bbox=[16.00,-4.00,-4.00]..[24.00,4.00,4.00] size=[8.00,8.00,8.00]\\n  tags: surface(512)\\ndiff: +a (vol=1000.000); +b (vol=263.804)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=2\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=1200.000 bbox=[-6.00,-5.00,-5.00]..[6.00,5.00,5.00] size=[12.00,10.00,10.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\n- b: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=263.804 bbox=[16.00,-4.00,-4.00]..[24.00,4.00,4.00] size=[8.00,8.00,8.00]\\n  tags: surface(512)\\ndiff: a: vol +200.000 -> 1200.000 | F +0\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":4,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=3\\n- c: V=512 F=512 WT=ok NM=0 B=0 g=1 vol=95.562 bbox=[-6.00,-6.00,-1.00]..[6.00,6.00,1.00] size=[12.00,12.00,2.00]\\n  tags: surface(512)\\nunchanged(2): a, b (all WT=ok)\\ndiff: +c (vol=95.562)\\nlint[WARN|PART_INTERSECTION]: a<->c: parts volumetrically interpenetrate (add clearance or boolean-union)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":5,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=3\\nunchanged(3): a, b, c (all WT=ok)\\nlint[WARN|PART_INTERSECTION]: a<->c: parts volumetrically interpenetrate (add clearance or boolean-union)\",\"type\":\"text\"}],\"isError\":false}}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

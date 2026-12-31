@@ -1,0 +1,18 @@
+{
+ "answers": [
+  "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- body: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-15.00,-10.00,-5.00]..[15.00,10.00,5.00] size=[30.00,20.00,10.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\ndiff: +body (vol=6000.000)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK checkpoint 'body' saved (parts=1, rev=r1)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":4,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=2\\n- body: V=72 F=140 WT=ok NM=0 B=0 g=0 vol=5850.171 bbox=[-15.00,-10.00,-5.00]..[15.00,10.00,5.00] size=[30.00,20.00,10.00]\\n  tags: back(2) bottom(32) front(2) left(2) right(2) side(64) top(36)\\n- boss: V=64 F=34 WT=ok NM=0 B=0 g=0 vol=299.659 bbox=[-4.00,-4.00,2.00]..[4.00,4.00,8.00] size=[8.00,8.00,6.00]\\n  tags: bottom(1) side(32) top(1)\\ndiff: body: vol -149.829 -> 5850.171 | F +134; +boss (vol=299.659)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":5,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=4\\n- all: V=565 F=1130 WT=ok NM=0 B=0 g=1 vol=5902.647 bbox=[-15.00,-10.00,-5.00]..[22.00,10.00,5.00] size=[37.00,20.00,10.00]\\n  tags: back(2) bottom(32) front(2) left(2) right(32) side(64) surface(960) top(36)\\n- ear: V=512 F=512 WT=ok NM=0 B=0 g=1 vol=57.337 bbox=[14.00,-4.00,-1.00]..[22.00,4.00,1.00] size=[8.00,8.00,2.00]\\n  tags: surface(512)\\nunchanged(2): body, boss (all WT=ok)\\ndiff: +all (vol=5902.647); +ear (vol=57.337)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":6,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK lint: 0 findings\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":7,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK rolled back to 'body'\\nOK [ms] parts=1\\n- body: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-15.00,-10.00,-5.00]..[15.00,10.00,5.00] size=[30.00,20.00,10.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":8,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=2\\n- body: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-15.00,-10.00,-5.00]..[15.00,10.00,5.00] size=[30.00,20.00,10.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\n- pin: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=32.976 bbox=[-2.00,8.00,-2.00]..[2.00,12.00,2.00] size=[4.00,4.00,4.00]\\n  tags: surface(512)\\ndiff: +pin (vol=32.976)\\nlint[WARN|PART_INTERSECTION]: body<->pin: parts volumetrically interpenetrate (add clearance or boolean-union)\\nOK exported 'out_long.stl' V=8 F=6 WT=ok NM=0 vol=6000.000\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":9,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK rendered 128x128 iso preview 'out_long.png' [ms]\",\"type\":\"text\"}],\"isError\":false}}"
+ ],
+ "exit": 0,
+ "files": [
+  "out_long.png",
+  "out_long.stl"
+ ],
+ "messages": ""
+}

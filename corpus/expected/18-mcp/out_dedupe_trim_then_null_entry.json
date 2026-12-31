@@ -1,0 +1,12 @@
+{
+ "answers": [
+  "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=27.000 bbox=[-1.50,-1.50,-1.50]..[1.50,1.50,1.50] size=[3.00,3.00,3.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\ndiff: +a (vol=27.000)\\nOK exported 'out_s52.stl' V=8 F=6 WT=ok NM=0 vol=27.000\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: every entry in 'out' must be a non-empty string\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":4,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=27.000 bbox=[-1.50,-1.50,-1.50]..[1.50,1.50,1.50] size=[3.00,3.00,3.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\nsync: rev=r1 render=none export=r1(ok)\",\"type\":\"text\"}],\"isError\":false}}"
+ ],
+ "exit": 0,
+ "files": [
+  "out_s52.stl"
+ ],
+ "messages": ""
+}

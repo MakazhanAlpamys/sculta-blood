@@ -157,9 +157,8 @@ const TOOLS: str = """
 """
 
 fn list_tools() -> Json {
-    let tools = parse_json(TOOLS) catch { Fault { .. } => return .Null }
     let out = Vec.new<Json>()
-    for t in tools.items() {
+    for t in parse_our_json(TOOLS).items() {
         if t.says("name", "eval") {
             out.push(t.clone().with("description", json_str("${t.text_at("description") ?? ""}\n$SPEC")))
         } else {
@@ -171,8 +170,7 @@ fn list_tools() -> Json {
 
 /// The arguments a tool takes, in order, or `None` for an unknown tool.
 fn tool_arguments(tool: str) -> Option<Vec<str>> {
-    let tools = parse_json(TOOLS) catch { Fault { .. } => return .None }
-    for t in tools.items() {
+    for t in parse_our_json(TOOLS).items() {
         if !t.says("name", tool) { continue }
         let .Some(schema) = t.get("inputSchema") else { return .None }
         let .Some(known) = schema.get("properties") else { return .None }

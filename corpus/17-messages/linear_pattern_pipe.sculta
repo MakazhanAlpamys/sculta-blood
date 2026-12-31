@@ -1,0 +1,1 @@
+p = box(1, 1, 1) | linear_pattern(3, 2, 0, 0)

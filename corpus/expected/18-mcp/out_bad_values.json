@@ -1,0 +1,11 @@
+{
+ "answers": [
+  "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: 'out' path must be non-empty\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: every entry in 'out' must be a non-empty string\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":4,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: every entry in 'out' must be a non-empty string\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":5,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: 'out' must be a path string or array of path strings\",\"type\":\"text\"}],\"isError\":true}}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

@@ -1,0 +1,6 @@
+{
+ "error": "line 1: unterminated string literal",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

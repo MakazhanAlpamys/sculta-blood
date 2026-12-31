@@ -1,0 +1,6 @@
+{
+ "error": "line 1: box(): unknown keyword argument 'widht' \u2014 did you mean 'width'? (valid: sx, x, w, width, sy, y, d, depth, sz, z, h, height, rot, rotate, at, center, z0)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

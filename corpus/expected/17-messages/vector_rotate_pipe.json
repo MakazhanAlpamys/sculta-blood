@@ -1,0 +1,6 @@
+{
+ "error": "line 1: | rotate(): expected number; fix: p = box(1, 1, 1) | rotate(0, 0, 45)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

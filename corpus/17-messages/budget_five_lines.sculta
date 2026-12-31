@@ -1,0 +1,5 @@
+a1 = cube(1, 1, 1, widht=2, $fn=8)
+a2 = cube(2, 2, 2, widht=2, $fn=8)
+a3 = cube(3, 3, 3, widht=2, $fn=8)
+a4 = cube(4, 4, 4, widht=2, $fn=8)
+a5 = cube(5, 5, 5, widht=2, $fn=8)

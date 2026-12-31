@@ -1,0 +1,13 @@
+{
+ "answers": [
+  "{\"error\":{\"code\":-32602,\"message\":\"unknown resource; use one of: sculta://spec, sculta://spec/patterns, sculta://spec/deform, sculta://spec/curves, sculta://spec/uv, sculta://spec/normals, sculta://spec/remesh, sculta://spec/scene\"},\"id\":1,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32602,\"message\":\"unknown resource; use one of: sculta://spec, sculta://spec/patterns, sculta://spec/deform, sculta://spec/curves, sculta://spec/uv, sculta://spec/normals, sculta://spec/remesh, sculta://spec/scene\"},\"id\":2,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32602,\"message\":\"unknown resource; use one of: sculta://spec, sculta://spec/patterns, sculta://spec/deform, sculta://spec/curves, sculta://spec/uv, sculta://spec/normals, sculta://spec/remesh, sculta://spec/scene\"},\"id\":3,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32602,\"message\":\"unknown resource; use one of: sculta://spec, sculta://spec/patterns, sculta://spec/deform, sculta://spec/curves, sculta://spec/uv, sculta://spec/normals, sculta://spec/remesh, sculta://spec/scene\"},\"id\":4,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32602,\"message\":\"unknown resource; use one of: sculta://spec, sculta://spec/patterns, sculta://spec/deform, sculta://spec/curves, sculta://spec/uv, sculta://spec/normals, sculta://spec/remesh, sculta://spec/scene\"},\"id\":5,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32602,\"message\":\"unknown resource; use one of: sculta://spec, sculta://spec/patterns, sculta://spec/deform, sculta://spec/curves, sculta://spec/uv, sculta://spec/normals, sculta://spec/remesh, sculta://spec/scene\"},\"id\":6,\"jsonrpc\":\"2.0\"}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

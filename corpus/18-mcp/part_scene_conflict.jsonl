@@ -1,0 +1,3 @@
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"eval","arguments":{"code":"a = box(10, 20, 30)\nb = sphere(5) | move(30, 0, 0)","out":"out_conflict.stl","part":"a","scene":true}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"eval","arguments":{"code":"a = box(10, 20, 30)\nb = sphere(5) | move(30, 0, 0)","out":"out_conflict_png.png","part":"b","scene":true,"inline":false}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"eval","arguments":{"code":"a = box(10, 20, 30)\nb = sphere(5) | move(30, 0, 0)","out":"out_scene_only.stl","scene":true}}}

@@ -1,0 +1,53 @@
+{
+ "exit": 0,
+ "lint": [
+  "LINT: 2 finding(s)",
+  "- [WARN|THIN_WALL] panel: paper-thin geometry (wall_proxy=0.0025 < 0.0030)",
+  "- [WARN|EXTREME_ASPECT] panel: extreme aspect ratio (300.5:1 > 300.0:1)"
+ ],
+ "ok": true,
+ "parts": {
+  "panel": {
+   "bbox_max": [
+    0.5,
+    1.5,
+    150.25
+   ],
+   "bbox_min": [
+    -0.5,
+    -1.5,
+    -150.25
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 12,
+   "euler": 2,
+   "faces": 6,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 901.5,
+   "size": [
+    1.0,
+    3.0,
+    300.5
+   ],
+   "surface_area": 2410.0,
+   "tags": {
+    "back": 1,
+    "bottom": 1,
+    "front": 1,
+    "left": 1,
+    "right": 1,
+    "top": 1
+   },
+   "tris": 12,
+   "verts": 8,
+   "volume": 901.5,
+   "watertight": true
+  }
+ }
+}

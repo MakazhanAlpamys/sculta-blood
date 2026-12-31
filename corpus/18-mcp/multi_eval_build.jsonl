@@ -1,0 +1,4 @@
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"eval","arguments":{"code":"base = box(40, 40, 4)"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"eval","arguments":{"code":"post = cyl(3, 20) | move(0, 0, 12)\nhole = cut(base, post)"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"eval","arguments":{"code":"arm = box(6, 6, 20) | move(15, 0, 10)\narm2 = arm | mirror(x)"}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"inspect","arguments":{}}}

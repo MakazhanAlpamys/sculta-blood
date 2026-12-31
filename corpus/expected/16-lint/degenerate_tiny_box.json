@@ -1,0 +1,52 @@
+{
+ "exit": 0,
+ "lint": [
+  "LINT: 1 finding(s)",
+  "- [WARN|DEGENERATE_FACES] dust: 6/6 micro-sliver faces (100.00% > 0.50%)"
+ ],
+ "ok": true,
+ "parts": {
+  "dust": {
+   "bbox_max": [
+    5e-08,
+    5e-08,
+    5e-08
+   ],
+   "bbox_min": [
+    -5e-08,
+    -5e-08,
+    -5e-08
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 6,
+   "edges": 12,
+   "euler": 2,
+   "faces": 6,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 1e-21,
+   "size": [
+    1e-07,
+    1e-07,
+    1e-07
+   ],
+   "surface_area": 5.999999999999998e-14,
+   "tags": {
+    "back": 1,
+    "bottom": 1,
+    "front": 1,
+    "left": 1,
+    "right": 1,
+    "top": 1
+   },
+   "tris": 12,
+   "verts": 8,
+   "volume": 1e-21,
+   "watertight": true
+  }
+ }
+}

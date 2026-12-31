@@ -1,0 +1,6 @@
+{
+ "error": "line 1: difference(): unknown function 'difference' (did you mean 'cut'?); fix: p = cut(box(2, 2, 2), cyl(0.5, 3))",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

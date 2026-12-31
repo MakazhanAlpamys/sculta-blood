@@ -1,0 +1,6 @@
+{
+ "error": "line 1: unexpected character '.'; fix: p = box(1, 1, 1) | move(1, 0, 0) | cut(cyl(0.5, 2))",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

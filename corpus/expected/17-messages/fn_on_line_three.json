@@ -1,0 +1,6 @@
+{
+ "error": "line 3: unexpected character '$'; fix: c = sphere(0.6, segs=16)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

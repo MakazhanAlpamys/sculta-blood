@@ -1,0 +1,6 @@
+{
+ "error": "line 1: boxx(): unknown function 'boxx' (did you mean 'box'?); fix: p = box(1, 1, 1)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

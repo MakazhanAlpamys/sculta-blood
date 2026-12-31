@@ -1,0 +1,4 @@
+# Without strict mode: a shell around another one that is not closed
+# flags: --no-strict
+a = torus(65.25, 16.3125, segs=8)
+  | extrude("sides", -0.8152)

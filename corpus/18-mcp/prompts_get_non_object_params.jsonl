@@ -1,0 +1,11 @@
+{"jsonrpc":"2.0","id":1,"method":"prompts/get","params":[{"name":"visual-review"}]}
+{"jsonrpc":"2.0","id":2,"method":"prompts/get","params":"visual-review"}
+{"jsonrpc":"2.0","id":3,"method":"prompts/get","params":null}
+{"jsonrpc":"2.0","id":4,"method":"prompts/get","params":{"name":null}}
+{"jsonrpc":"2.0","id":5,"method":"prompts/get","params":{"name":["visual-review"]}}
+{"jsonrpc":"2.0","id":6,"method":"prompts/get","params":{}}
+{"jsonrpc":"2.0","id":7,"method":"resources/read","params":[]}
+{"jsonrpc":"2.0","id":8,"method":"resources/read"}
+{"jsonrpc":"2.0","id":9,"method":"prompts/get","params":{"name":"print-ready-part","arguments":null}}
+{"jsonrpc":"2.0","id":10,"method":"prompts/list","params":"x"}
+{"jsonrpc":"2.0","id":11,"method":"resources/list","params":[1]}

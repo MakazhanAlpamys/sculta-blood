@@ -1,0 +1,4 @@
+{"jsonrpc":"2.0","id":"abc","method":"ping"}
+{"jsonrpc":"2.0","id":"","method":"ping"}
+{"jsonrpc":"2.0","id":"0","method":"ping"}
+{"jsonrpc":"2.0","id":"ünï-çødé","method":"ping"}

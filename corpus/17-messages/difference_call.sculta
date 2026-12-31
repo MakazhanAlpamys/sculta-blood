@@ -1,0 +1,1 @@
+p = difference(box(2, 2, 2), cyl(0.5, 3))

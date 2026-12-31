@@ -1,0 +1,2 @@
+# flags: --profile print --raw-box
+dust = box(1e-7, 1e-7, 1e-7)

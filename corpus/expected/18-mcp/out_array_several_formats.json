@@ -1,0 +1,12 @@
+{
+ "answers": [
+  "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=2\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\n- b: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=890.339 bbox=[-6.00,-6.00,19.00]..[6.00,6.00,31.00] size=[12.00,12.00,12.00]\\n  tags: surface(512)\\ndiff: +a (vol=6000.000); +b (vol=890.339)\\nOK exported multi-node scene 'out_m1.glb' (20328 bytes, parts=2)\\nOK exported multi-node scene 'out_m2.obj' (48754 bytes, parts=2)\\nOK exported multi-node scene 'out_m3.stl' (48684 bytes, parts=2)\",\"type\":\"text\"}],\"isError\":false}}"
+ ],
+ "exit": 0,
+ "files": [
+  "out_m1.glb",
+  "out_m2.obj",
+  "out_m3.stl"
+ ],
+ "messages": ""
+}

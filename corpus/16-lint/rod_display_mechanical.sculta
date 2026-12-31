@@ -1,0 +1,2 @@
+# flags: --profile mechanical
+pin = box(1, 1, 30) | intent("display")

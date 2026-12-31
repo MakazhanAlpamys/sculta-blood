@@ -70,6 +70,14 @@ pub fn Meshes.take(mut s: Meshes, id: u32) -> Mesh {
 }
 
 /// What is known about nudged booleans in a mesh, which forgets it.
+/// The same mesh, to be checked again for faces that pass through each other.
+fn Meshes.unproven(mut s: Meshes, id: u32) -> u32 {
+    if !s.at(id).is_clear { return id }
+    let m = s.take(id)
+    m.is_clear = false
+    s.put(move m)
+}
+
 fn Meshes.take_shift(mut s: Meshes, id: u32) -> Option<Shift> { s.items[id.to_u64()].shift.take() }
 
 /// Mark every mesh inside `v` as named.

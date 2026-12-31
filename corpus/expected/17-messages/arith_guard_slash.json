@@ -1,0 +1,6 @@
+{
+ "error": "line 1: arithmetic: expected number, got axis name 'x' (assign a number to 'x' before use)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

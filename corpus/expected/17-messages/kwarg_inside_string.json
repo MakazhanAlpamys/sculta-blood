@@ -1,0 +1,6 @@
+{
+ "error": "line 1: text3d(): unknown keyword argument 'segz' (valid: text, size, h, height, depth, d, t, font, fontfile, rot, rotate, at, center, z0)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

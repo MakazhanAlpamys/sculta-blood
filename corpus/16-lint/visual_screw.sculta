@@ -1,0 +1,3 @@
+# flags: --profile visual
+body = box(4, 4, 2)
+screw = cyl(0.3, 3, at=(0, 0, 0.5)) | intent("seated")

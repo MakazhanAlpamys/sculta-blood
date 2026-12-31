@@ -1,0 +1,12 @@
+{
+ "answers": [
+  "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=1000.000 bbox=[-5.00,-5.00,-5.00]..[5.00,5.00,5.00] size=[10.00,10.00,10.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\ndiff: +a (vol=1000.000)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK checkpoint 'ok1' saved (parts=1, rev=r1)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":4,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: line 2: expected ')', got end of input\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":5,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK rolled back to 'ok1'\\nOK [ms] parts=1\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=1000.000 bbox=[-5.00,-5.00,-5.00]..[5.00,5.00,5.00] size=[10.00,10.00,10.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":6,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=1000.000 bbox=[-5.00,-5.00,-5.00]..[5.00,5.00,5.00] size=[10.00,10.00,10.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\nsync: rev=r2 render=none export=none\",\"type\":\"text\"}],\"isError\":false}}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

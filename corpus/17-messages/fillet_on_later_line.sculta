@@ -1,0 +1,2 @@
+base = box(3, 3, 3)
+p = base | fillet(0.2)

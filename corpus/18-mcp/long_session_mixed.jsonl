@@ -1,0 +1,8 @@
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"eval","arguments":{"code":"body = box(30, 20, 10)"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"tx","arguments":{"action":"checkpoint","tag":"body"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"eval","arguments":{"code":"boss = cyl(4, 6) | move(0, 0, 5)\nbody = cut(body, boss)"}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"eval","arguments":{"code":"ear = torus(3, 1) | move(18, 0, 0)\nall = add(body, ear)","strict":true}}}
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"inspect","arguments":{"lint":true}}}
+{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"tx","arguments":{"action":"rollback","tag":"body"}}}
+{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"eval","arguments":{"code":"pin = sphere(2) | move(0, 10, 0)\nbody = body","out":["out_long.stl"],"part":"body","size":32}}}
+{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"export","arguments":{"path":"out_long.png","part":"body","view":"iso","size":80,"inline":false}}}

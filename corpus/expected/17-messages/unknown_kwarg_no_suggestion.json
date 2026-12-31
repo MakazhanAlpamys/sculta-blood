@@ -1,0 +1,6 @@
+{
+ "error": "line 1: cyl(): unknown keyword argument 'zzzz' (valid: r, radius, h, height, len, length, segs, segments, sides, axis, rot, rotate, at, center, z0)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

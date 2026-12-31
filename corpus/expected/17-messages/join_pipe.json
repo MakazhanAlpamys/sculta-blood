@@ -1,0 +1,6 @@
+{
+ "error": "line 1: | join(): unknown pipeline op 'join' (did you mean 'add'?); fix: p = box(1, 1, 1) | add(sphere(0.6))",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

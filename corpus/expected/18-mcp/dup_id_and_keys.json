@@ -1,0 +1,12 @@
+{
+ "answers": [
+  "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{}}",
+  "{\"error\":{\"code\":-32601,\"message\":\"method not found: foo/bar\"},\"id\":3,\"jsonrpc\":\"2.0\"}",
+  "{\"id\":4,\"jsonrpc\":\"2.0\",\"result\":{}}",
+  "{\"id\":5,\"jsonrpc\":\"2.0\",\"result\":{}}",
+  "{\"id\":6,\"jsonrpc\":\"2.0\",\"result\":{}}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

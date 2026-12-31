@@ -1,0 +1,1 @@
+p = text3d("segz=8", 0.5, segz=8)

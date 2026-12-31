@@ -1,0 +1,5 @@
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"eval","arguments":{"code":"a = box(10, 20, 30)","out":"out_s_float.png","size":80.0,"inline":false}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"eval","arguments":{"code":"a = box(10, 20, 30)","out":"out_s_frac.png","size":80.5,"inline":false}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"eval","arguments":{"code":"a = box(10, 20, 30)","out":"out_s_neg.png","size":-16,"inline":false}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"eval","arguments":{"code":"a = box(10, 20, 30)","out":"out_s_str.png","size":"64","inline":false}}}
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"eval","arguments":{"code":"a = box(10, 20, 30)","out":"out_s_zero.png","size":0,"inline":false}}}

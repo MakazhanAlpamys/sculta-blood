@@ -116,10 +116,22 @@ struct JsonReader {
     src: Vec<u8>
     at: u64
     depth: u64
+    /// Keep numbers as they are written.
+    is_ours: bool = false
 }
 
 fn parse_json(text: str) -> Json fails { Fault } {
     let r = JsonReader { src: std.bytes.of_str(text), at: 0, depth: 0 }
+    r.document()?
+}
+
+/// Read what this program has written.
+fn parse_our_json(text: str) -> Json {
+    let r = JsonReader { src: std.bytes.of_str(text), at: 0, depth: 0, is_ours: true }
+    r.document() catch { Fault { .. } => .Null }
+}
+
+fn JsonReader.document(mut r: JsonReader) -> Json fails { Fault } {
     let v = r.value()?
     if r.next_byte() is .Some(_) { fail r.wrong_here("trailing characters") }
     v
@@ -241,7 +253,7 @@ fn JsonReader.number(mut r: JsonReader) -> JsonNum fails { Fault } {
     let text = std.text.from_utf8_slice(r.src.view_of()[from..r.at]) catch { std.Malformed { .. } => fail r.wrong_last("invalid number") }
     let value = read_json_number(text)
     if !value.is_finite() { fail r.wrong_last("number out of range") }
-    JsonNum { value, text: reprinted(text) }
+    JsonNum { value, text: if r.is_ours { text } else { reprinted(text) } }
 }
 
 fn JsonReader.list(mut r: JsonReader) -> Json fails { Fault } {

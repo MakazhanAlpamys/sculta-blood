@@ -1,0 +1,6 @@
+{
+ "error": "line 1: | move(): expected number",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

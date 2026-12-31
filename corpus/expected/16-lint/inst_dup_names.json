@@ -1,0 +1,54 @@
+{
+ "exit": 0,
+ "instances": "instances: 2 (1 proto: proto x2)",
+ "lint": [
+  "LINT: 2 finding(s)",
+  "- [WARN|FLOATING_SHELL] proto: 2 disconnected shells in one part (overlap/union or split into named parts)",
+  "- [WARN|FLOATING_SHELL] proto: 2 disconnected shells in one part (overlap/union or split into named parts)"
+ ],
+ "ok": true,
+ "parts": {
+  "proto": {
+   "bbox_max": [
+    32.0,
+    5.0,
+    5.0
+   ],
+   "bbox_min": [
+    -5.0,
+    -5.0,
+    -5.0
+   ],
+   "boundary_edges": 0,
+   "components": 2,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 24,
+   "euler": 4,
+   "faces": 12,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 1064.0,
+   "size": [
+    37.0,
+    10.0,
+    10.0
+   ],
+   "surface_area": 696.0,
+   "tags": {
+    "back": 2,
+    "bottom": 2,
+    "front": 2,
+    "left": 2,
+    "right": 2,
+    "top": 2
+   },
+   "tris": 24,
+   "verts": 16,
+   "volume": 1064.0,
+   "watertight": true
+  }
+ }
+}

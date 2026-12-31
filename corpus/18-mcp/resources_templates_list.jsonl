@@ -1,0 +1,3 @@
+{"jsonrpc":"2.0","id":1,"method":"resources/templates/list"}
+{"jsonrpc":"2.0","id":2,"method":"resources/subscribe","params":{"uri":"sculta://spec"}}
+{"jsonrpc":"2.0","id":3,"method":"completion/complete","params":{}}

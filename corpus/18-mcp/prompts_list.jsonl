@@ -1,0 +1,2 @@
+{"jsonrpc":"2.0","id":1,"method":"prompts/list"}
+{"jsonrpc":"2.0","id":2,"method":"prompts/list","params":{"cursor":null}}

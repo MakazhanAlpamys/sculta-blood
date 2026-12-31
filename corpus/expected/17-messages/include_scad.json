@@ -1,0 +1,6 @@
+{
+ "error": "line 1: unexpected character '.'; fix: delete line 1 (not Sculta-Pipe)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

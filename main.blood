@@ -109,8 +109,7 @@ fn Scene.answer(s: Scene, r: Report, o: Options) -> str needs { Libm } {
         return findings.json().with("warnings", json_strs(r.warnings)).with("boolean_approximate", .Bool(s.state.is_shifted)).print()
     }
     if o.json {
-        let all = parse_json(s.json(r)) catch { Fault { .. } => Json.Null }
-        return all.with("lint", findings.json()).print()
+        return parse_our_json(s.json(r)).with("lint", findings.json()).print()
     }
     if findings.critique() is .Some(text) { "${r.text}\n$text" } else { r.text.clone() }
 }

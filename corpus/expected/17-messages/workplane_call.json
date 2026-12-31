@@ -1,0 +1,6 @@
+{
+ "error": "line 1: workplane(): unknown function 'workplane' (no workplanes: name = box(...) | cut(...))",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

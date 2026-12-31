@@ -1,0 +1,6 @@
+{
+ "error": "line 1: | fillet(): unknown pipeline op 'fillet' (did you mean 'bevel'?); note: bevel(all, ...) touches every sharp edge; use vertical, top_rim, bottom_rim or outer_rim to limit it; fix: p = [box(1, 1, 1) | bevel(all, 0.1, segs=3) for i in range(2)]",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

@@ -1,0 +1,18 @@
+{"jsonrpc":"2.0","id":1,"method":"prompts/get","params":{"name":"print-ready-part","arguments":{"part":"\u3000\u00a0"}}}
+{"jsonrpc":"2.0","id":2,"method":"prompts/get","params":{"name":"print-ready-part","arguments":{"part":"  bracket\t"}}}
+{"jsonrpc":"2.0","id":3,"method":"prompts/get","params":{"name":"print-ready-part","arguments":{"part":"two  words"}}}
+{"jsonrpc":"2.0","id":4,"method":"visual-review"}
+{"jsonrpc":"2.0","id":5,"method":"prompts/get","params":{"name":"visual-review","arguments":{"part":0}}}
+{"jsonrpc":"2.0","id":6,"method":"prompts/get","params":{"name":"visual-review","arguments":{"part":null}}}
+{"jsonrpc":"2.0","id":7,"method":"prompts/get","params":{"name":"assembly-check","arguments":{"parts":["a","b"]}}}
+{"jsonrpc":"2.0","id":8,"method":"prompts/get","params":{"name":"assembly-check","arguments":{"part":"wrong key"}}}
+{"jsonrpc":"2.0","id":9,"method":"prompts/get","params":{"name":"assembly-check","arguments":{"parts":"a, b"}}}
+{"jsonrpc":"2.0","id":10,"method":"prompts/get","params":{"name":"assembly-check","arguments":["parts"]}}
+{"jsonrpc":"2.0","id":11,"method":"prompts/get","params":{"name":"assembly-check","arguments":"parts"}}
+{"jsonrpc":"2.0","id":12,"method":"prompts/get","params":{"name":"assembly-check","arguments":{"parts":"\u00e9 \u00fcn\u00efcode"}}}
+{"jsonrpc":"2.0","id":13,"method":"prompts/get","params":{"name":"Visual-Review"}}
+{"jsonrpc":"2.0","id":14,"method":"prompts/get","params":{"name":"visual-review "}}
+{"jsonrpc":"2.0","id":15,"method":"prompts/get","params":{"name":"visual-review","arguments":{"part":"x"},"extra":1}}
+{"jsonrpc":"2.0","id":16,"method":"prompts/get","params":{"name":"print-ready-part","arguments":{"part":"\"quoted\" \\ back"}}}
+{"jsonrpc":"2.0","id":17,"method":"prompts/get","params":{"name":"print-ready-part","arguments":{"part":"\u0000 nul"}}}
+{"jsonrpc":"2.0","id":18,"method":"prompts/get","params":{"name":"print-ready-part","arguments":{"part":"\u2028x\u2029"}}}

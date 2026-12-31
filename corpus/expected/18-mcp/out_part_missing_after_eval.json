@@ -1,0 +1,12 @@
+{
+ "answers": [
+  "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\ndiff: +a (vol=6000.000)\\nERR: export 'out_ghost.stl' failed after eval succeeded (scene at r1): unknown part 'ghost' (existing parts: a)\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=2\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\n- b: V=33 F=33 WT=ok NM=0 B=0 g=0 vol=56.186 bbox=[-3.00,-3.00,-3.00]..[3.00,3.00,3.00] size=[6.00,6.00,6.00]\\n  tags: bottom(1) side(32)\\ndiff: +b (vol=56.186)\\nlint[WARN|PART_INTERSECTION]: a<->b: parts volumetrically interpenetrate (add clearance or boolean-union)\\nOK exported 'out_ok_first.stl' V=33 F=33 WT=ok NM=0 vol=56.186\\nERR: export 'out_bad_second.xyz' failed after eval succeeded (scene at r2): operation failed: unsupported export extension '.xyz' (supported: .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .vox, .dxf, .pdf, .step, .stp, .blend)\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":4,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=2\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\n- b: V=33 F=33 WT=ok NM=0 B=0 g=0 vol=56.186 bbox=[-3.00,-3.00,-3.00]..[3.00,3.00,3.00] size=[6.00,6.00,6.00]\\n  tags: bottom(1) side(32)\\nsync: rev=r2 render=none export=r2(ok)\",\"type\":\"text\"}],\"isError\":false}}"
+ ],
+ "exit": 0,
+ "files": [
+  "out_ok_first.stl"
+ ],
+ "messages": ""
+}

@@ -1,0 +1,13 @@
+{
+ "answers": [
+  "{\"error\":{\"code\":-32602,\"message\":\"unknown prompt; use one of: print-ready-part, visual-review, assembly-check\"},\"id\":1,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32602,\"message\":\"unknown prompt; use one of: print-ready-part, visual-review, assembly-check\"},\"id\":2,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32602,\"message\":\"unknown prompt; use one of: print-ready-part, visual-review, assembly-check\"},\"id\":3,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32602,\"message\":\"unknown prompt; use one of: print-ready-part, visual-review, assembly-check\"},\"id\":4,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32602,\"message\":\"unknown prompt; use one of: print-ready-part, visual-review, assembly-check\"},\"id\":5,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32602,\"message\":\"unknown prompt; use one of: print-ready-part, visual-review, assembly-check\"},\"id\":6,\"jsonrpc\":\"2.0\"}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

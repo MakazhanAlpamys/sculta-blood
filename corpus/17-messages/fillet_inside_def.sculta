@@ -1,0 +1,2 @@
+def soft(b) = b | fillet(0.1)
+p = soft(box(2, 2, 2))

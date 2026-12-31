@@ -1,0 +1,55 @@
+{
+ "exit": 0,
+ "lint": [
+  "LINT: 2 finding(s)",
+  "- [WARN|FLOATING_SHELL] nested: 2 disconnected shells in one part (overlap/union or split into named parts)",
+  "- [WARN|OVERLAPPING_SHELLS] nested: overlapping multi-shell mesh (3 components overlap; boolean-union or split)"
+ ],
+ "ok": false,
+ "parts": {
+  "nested": {
+   "bbox_max": [
+    2.0,
+    2.0,
+    2.0
+   ],
+   "bbox_min": [
+    -2.0,
+    -2.0,
+    -2.0
+   ],
+   "boundary_edges": 0,
+   "components": 3,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 54,
+   "euler": 6,
+   "faces": 36,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 37.125,
+   "size": [
+    4.0,
+    4.0,
+    4.0
+   ],
+   "surface_area": 151.5,
+   "tags": {
+    "back": 4,
+    "bool:cavity": 12,
+    "bottom": 6,
+    "front": 4,
+    "left": 4,
+    "right": 4,
+    "side": 8,
+    "top": 6
+   },
+   "tris": 36,
+   "verts": 24,
+   "volume": 37.125,
+   "watertight": true
+  }
+ }
+}

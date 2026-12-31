@@ -1,0 +1,2 @@
+{"jsonrpc":"2.0","id":1,"method":"prompts/get","params":{"name":"print-ready-part"}}
+{"jsonrpc":"2.0","id":2,"method":"prompts/get","params":{"name":"assembly-check","arguments":{}}}

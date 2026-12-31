@@ -1,0 +1,1 @@
+p = box(1,1,1) | solidify(0.2, offst=2)

@@ -1,0 +1,16 @@
+{
+ "answers": [
+  "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\ndiff: +a (vol=6000.000)\\nOK rendered 128x128 front preview 'out_inline_on.png' [ms]\",\"type\":\"text\"},{\"data\":\"picture 1\",\"mimeType\":\"image/png\",\"type\":\"image\"}],\"isError\":false}}",
+  "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6000.000 bbox=[-5.00,-10.00,-15.00]..[5.00,10.00,15.00] size=[10.00,20.00,30.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\nsync: rev=r2 render=r1(stale) export=none\\nOK rendered 128x128 top preview 'out_inline_off.png' [ms]\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":4,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK rendered 128x128 right preview 'out_export_inline.png' [ms]\",\"type\":\"text\"},{\"data\":\"picture 1\",\"mimeType\":\"image/png\",\"type\":\"image\"}],\"isError\":false}}",
+  "{\"id\":5,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK rendered 128x128 left preview 'out_export_noinline.png' [ms]\",\"type\":\"text\"}],\"isError\":false}}"
+ ],
+ "exit": 0,
+ "files": [
+  "out_export_inline.png",
+  "out_export_noinline.png",
+  "out_inline_off.png",
+  "out_inline_on.png"
+ ],
+ "messages": ""
+}

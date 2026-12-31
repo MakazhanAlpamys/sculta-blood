@@ -1,0 +1,5 @@
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"ping"}
+{"jsonrpc":"2.0","id":4,"method":"no/such/method"}
+this line is not json
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"eval","arguments":{"code":"a = box(1, 1, 1)"}}}

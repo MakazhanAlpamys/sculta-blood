@@ -1,0 +1,2 @@
+# flags: --profile print
+plate = box(10, 10, 0.1)

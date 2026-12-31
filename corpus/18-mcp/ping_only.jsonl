@@ -1,0 +1,3 @@
+{"jsonrpc":"2.0","id":"p1","method":"ping"}
+{"jsonrpc":"2.0","id":"p2","method":"ping","params":{"echo":"x"}}
+{"jsonrpc":"2.0","id":"p3","method":"ping","params":[1,2]}

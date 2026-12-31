@@ -1,0 +1,6 @@
+{
+ "error": "line 1: cbore_hole(): unknown function 'cbore_hole' (no hole op: | cut(cyl(r, h)) with h taller than the part)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

@@ -1,0 +1,2 @@
+# flags: --profile print
+pin = cyl(0.1, 6)

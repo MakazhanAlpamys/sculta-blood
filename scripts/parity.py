@@ -3,35 +3,43 @@
 
   python scripts/parity.py                 # compare ./sculta.exe with the reference
   python scripts/parity.py corpus/01-primitives
-  python scripts/parity.py --text          # also compare the report text and error messages
-  python scripts/parity.py --no-files      # only the statistics, no exported files and no previews
+  python scripts/parity.py --no-files      # no exported files, previews and findings of `lint`
+  python scripts/parity.py --no-text       # ignore report texts and messages
   python scripts/parity.py --record        # write reference results to corpus/expected/
-The reference is oracle/sculta.exe (v0.6.0). Elapsed times and free text are ignored.
+The references are oracle/sculta.exe and oracle/sculta-mcp.exe (v0.6.0). Elapsed times are ignored.
 
 Statistics may differ by a relative 1e-6 (TOL). Exported files (.glb, .stl and .obj, of the last
 part and of the whole scene) have to be equal byte for byte, so there is no tolerance for them.
 Previews are drawn with every set of options in PICTURES. All their pixels have to be equal, again
-without a tolerance; only the compression of the PNG files may differ.
+without a tolerance; only the compression of the PNG files may differ. The findings of `lint` with
+every set of options in LINTS have to be equal character by character, as text and as JSON.
+
+A `.jsonl` file holds the messages of an MCP session, which both servers get. All answers have to be
+equal, and so do the files that the servers write; pictures are compared by their pixels.
 
 A line `# flags: --pivot base --smooth 50` in a script adds options to the command line.
 """
-import json, math, os, pathlib, re, shlex, struct, subprocess, sys, tempfile, zlib
+import base64, json, math, os, pathlib, re, shlex, struct, subprocess, sys, tempfile, zlib
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ORACLE = ROOT / "oracle" / "sculta.exe"
 OURS = ROOT / ("sculta.exe" if sys.platform == "win32" else "sculta")
+ORACLE_MCP = [str(ROOT / "oracle" / "sculta-mcp.exe")]
+OURS_MCP = [str(OURS), "mcp"]
 TOL = 1e-6
 FORMATS = ["glb", "stl", "obj"]
 PICTURES = ["", "--scene --view iso --size 300 --aa", "--mode wire --view left --size 256", "--scene --mode scale",
             "--mode scale --view top --size 256", "--scene --mode section", "--mode section --view right --aa --size 200"]
+LINTS = ["", "--no-strict --report-disjoint --profile print", "--no-strict --raw-box --profile visual",
+         "--no-strict --profile mechanical --contact-tolerance 0.01"]
 
 def flags(script):
     found = re.search(r"^# flags: (.*)$", script.read_text(encoding="utf-8"), re.M)
     return shlex.split(found[1]) if found else []
 
-def call(binary, script, *options):
-    return subprocess.run([str(binary), "eval", *options, *flags(script), str(script)],
+def call(binary, script, *options, verb="eval"):
+    return subprocess.run([str(binary), verb, *options, *flags(script), str(script)],
                           capture_output=True, text=True, encoding="utf-8", cwd=script.parent, timeout=300)
 
 def run(binary, script, text=False):
@@ -52,8 +60,11 @@ def read_report(p, text):
     if text:
         for key in ("text", "diff", "warnings", "error"):
             out[key] = data.get(key)
-        out["text"] = re.sub(r"\[[0-9.]+ms\]", "[ms]", out["text"] or "")
+        out["text"] = without_times(out["text"] or "")
     return out
+
+def without_times(text):
+    return re.sub(r'"elapsed_ms":[^,]+', '"elapsed_ms":0', re.sub(r"\[[0-9.]+ms\]", "[ms]", text))
 
 def diff(want, got, path=""):
     if isinstance(want, dict) and isinstance(got, dict):
@@ -165,21 +176,83 @@ def compare_preview(script, options, text=False):
     far = [max(abs(p - q) for p, q in zip(a, b)) for a, b in zip(pixels(want[2]), pixels(got[2]))]
     return [name + f"{sum(map(bool, far))} pixels differ, by up to {max(far)}"]
 
-def compare(script, text=False, files=True):
-    """The differences between our binary and the reference on one script."""
-    want = run(ORACLE, script, text)
+def first_change(want, got):
+    at = next((i for i, (a, b) in enumerate(zip(want, got)) if a != b), min(len(want), len(got)))
+    start = max(0, at - 40)
+    return f"{want[start:at + 60]!r} != {got[start:at + 60]!r}"
+
+def compare_lint(script, options):
+    """What differs in the findings, as text, as JSON and in the JSON of `eval`."""
+    out = []
+    for verb, form in (("lint", []), ("lint", ["--json"]), ("eval", ["--critique", "--json"])):
+        runs = [call(b, script, *form, *shlex.split(options), verb=verb) for b in (ORACLE, OURS)]
+        want, got = (f"{p.returncode}\n{without_times(p.stdout)}\n{p.stderr}" for p in runs)
+        if want != got:
+            out.append(f"{verb} {' '.join(form)} [{options}]: {first_change(want, got)}")
+    return out
+
+def session(server, script):
+    """The exit code of an MCP server, its answers, its messages and the files it writes."""
+    with tempfile.TemporaryDirectory(prefix="sculta-parity-") as folder:
+        p = subprocess.run(server, input=script.read_bytes(), capture_output=True, cwd=folder, timeout=300)
+        files = {}
+        for path in sorted(pathlib.Path(folder).rglob("*")):
+            if path.is_file():
+                data = path.read_bytes()
+                files[path.relative_to(folder).as_posix()] = read_png(data) if data.startswith(b"\x89PNG") else data
+    answers = []
+    for line in p.stdout.decode("utf-8").splitlines():
+        pictures = []
+        def show(found):
+            pictures.append(read_png(base64.b64decode(found[1])))
+            return f'"data":"picture {len(pictures)}"'
+        answers.append((without_times(re.sub(r'"data":"(iVBOR[^"]*)"', show, line)), pictures))
+    return p.returncode, answers, p.stderr.decode("utf-8"), files
+
+def compare_session(script):
+    want, got = session(ORACLE_MCP, script), session(OURS_MCP, script)
+    out = [f"answer {i + 1}: " + (first_change(a[0], b[0]) if a[0] != b[0] else "other pixels")
+           for i, (a, b) in enumerate(zip(want[1], got[1])) if a != b]
+    if len(want[1]) != len(got[1]):
+        out.append(f"{len(want[1])} and {len(got[1])} answers")
+    if want[::2] != got[::2]:
+        out.append(f"{want[::2]} != {got[::2]}")
+    return out + [f"file {name}" for name in sorted(set(want[3]) | set(got[3])) if want[3].get(name) != got[3].get(name)]
+
+def compare(script, text=True, files=True):
+    """The differences between our binary and the reference on one script or session."""
     try:
-        return diff(want, run(OURS, script, text)) + (compare_files(script, text) + [d for o in PICTURES for d in compare_preview(script, o, text)] if files else [])
+        if script.suffix == ".jsonl":
+            return compare_session(script)
+        out = diff(run(ORACLE, script, text), run(OURS, script, text))
+        if files:
+            out += compare_files(script, text)
+            out += [d for o in PICTURES for d in compare_preview(script, o, text)]
+            out += [d for o in LINTS for d in compare_lint(script, o)]
+        return out
     except subprocess.TimeoutExpired:
         return ["timeout"]
 
+def recorded(script):
+    """What `--record` writes down."""
+    if script.suffix == ".jsonl":
+        code, answers, messages, files = session(ORACLE_MCP, script)
+        return {"exit": code, "answers": [a for a, _ in answers], "messages": messages, "files": sorted(files)}
+    out = run(ORACLE, script)
+    # These folders are about texts.
+    if script.parent.name == "17-messages":
+        out["error"] = run(ORACLE, script, True)["error"]
+    if script.parent.name == "16-lint":
+        out["lint"] = call(ORACLE, script, verb="lint").stdout.splitlines()
+    return out
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    text = "--text" in sys.argv
+    text = "--no-text" not in sys.argv
     files = "--no-files" not in sys.argv
     record = "--record" in sys.argv
     base = pathlib.Path(args[0]).resolve() if args else ROOT / "corpus"
-    scripts = sorted(base.rglob("*.sculta"))
+    scripts = sorted([*base.rglob("*.sculta"), *base.rglob("*.jsonl")])
     if not scripts:
         sys.exit(f"no scripts in {base}")
     if not record and not OURS.exists():
@@ -188,11 +261,11 @@ def main():
     failed = 0
     with ThreadPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
         if record:
-            for name, want in zip(names, pool.map(lambda s: run(ORACLE, s, text), scripts)):
+            for name, want in zip(names, pool.map(recorded, scripts)):
                 out = ROOT / "corpus" / "expected" / f"{name}.json"
                 out.parent.mkdir(parents=True, exist_ok=True)
                 out.write_text(json.dumps(want, indent=1, sort_keys=True), encoding="utf-8")
-                print(f"recorded {name} exit={want['exit']} parts={len(want['parts'])}")
+                print(f"recorded {name} exit={want['exit']}")
             return
         for name, problems in zip(names, pool.map(lambda s: compare(s, text, files), scripts)):
             failed += bool(problems)

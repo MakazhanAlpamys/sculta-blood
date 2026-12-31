@@ -1,0 +1,13 @@
+{"jsonrpc":"2.0","id":1e2,"method":"ping"}
+{"jsonrpc":"2.0","id":1.5e-7,"method":"ping"}
+{"jsonrpc":"2.0","id":1e21,"method":"ping"}
+{"jsonrpc":"2.0","id":1e-7,"method":"ping"}
+{"jsonrpc":"2.0","id":5e-324,"method":"ping"}
+{"jsonrpc":"2.0","id":0.1,"method":"ping"}
+{"jsonrpc":"2.0","id":123456789.123456789,"method":"ping"}
+{"jsonrpc":"2.0","id":1E+2,"method":"ping"}
+{"jsonrpc":"2.0","id":-1e-400,"method":"ping"}
+{"jsonrpc":"2.0","id":0.30000000000000004,"method":"ping"}
+{"jsonrpc":"2.0","id":-0,"method":"ping"}
+{"jsonrpc":"2.0","id":0,"method":"ping"}
+{"jsonrpc":"2.0","id":-1,"method":"ping"}

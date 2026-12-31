@@ -1,0 +1,6 @@
+{
+ "error": "line 1: | translated(): unknown pipeline op 'translated' (did you mean 'move'?); fix: p = box(1, 1, 1) | move(2, 0, 0)",
+ "exit": 1,
+ "ok": false,
+ "parts": {}
+}

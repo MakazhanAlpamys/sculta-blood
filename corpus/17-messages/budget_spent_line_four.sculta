@@ -1,0 +1,4 @@
+a = cube(1,1,1) | subtract(cyl(0.2,2)) | polar_pattern(4, r=2) | mirrored(x)
+b = cube(2,2,2) | subtract(cyl(0.2,2)) | polar_pattern(4, r=2) | mirrored(x)
+c = cube(3,3,3) | subtract(cyl(0.2,2)) | polar_pattern(4, r=2) | mirrored(x)
+d = cube(4,4,4) | subtract(cyl(0.2,2)) | polar_pattern(4, r=2) | mirrored(x)

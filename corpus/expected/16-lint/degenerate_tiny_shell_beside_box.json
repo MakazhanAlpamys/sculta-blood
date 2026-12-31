@@ -1,0 +1,53 @@
+{
+ "exit": 0,
+ "lint": [
+  "LINT: 2 finding(s)",
+  "- [WARN|FLOATING_SHELL] body: 2 disconnected shells in one part (overlap/union or split into named parts)",
+  "- [WARN|DEGENERATE_FACES] body: 4/12 micro-sliver faces (33.33% > 0.50%)"
+ ],
+ "ok": true,
+ "parts": {
+  "body": {
+   "bbox_max": [
+    20.0000005,
+    5.0,
+    5.0
+   ],
+   "bbox_min": [
+    -5.0,
+    -5.0,
+    -5.0
+   ],
+   "boundary_edges": 0,
+   "components": 2,
+   "consistent_winding": true,
+   "degenerate_faces": 4,
+   "edges": 24,
+   "euler": 4,
+   "faces": 12,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 1000.0,
+   "size": [
+    25.0000005,
+    10.0,
+    10.0
+   ],
+   "surface_area": 600.0000000000061,
+   "tags": {
+    "back": 2,
+    "bottom": 2,
+    "front": 2,
+    "left": 2,
+    "right": 2,
+    "top": 2
+   },
+   "tris": 24,
+   "verts": 16,
+   "volume": 1000.0,
+   "watertight": true
+  }
+ }
+}

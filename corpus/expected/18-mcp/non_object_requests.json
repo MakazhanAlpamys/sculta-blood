@@ -1,0 +1,10 @@
+{
+ "answers": [
+  "{\"error\":{\"code\":-32601,\"message\":\"method not found: \"},\"id\":null,\"jsonrpc\":\"2.0\"}",
+  "{\"error\":{\"code\":-32601,\"message\":\"method not found: \"},\"id\":[],\"jsonrpc\":\"2.0\"}",
+  "{\"id\":8,\"jsonrpc\":\"2.0\",\"result\":{}}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}
