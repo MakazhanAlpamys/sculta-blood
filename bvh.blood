@@ -26,6 +26,7 @@ pub struct Bvh {
     nodes: Vec<BvhNode>
     order: Vec<u32>
     pub root: Bounds
+    is_rounded: bool
 }
 
 @inline
@@ -151,8 +152,49 @@ fn select_at(mut v: Vec<Item>, from: u64, to: u64, mid: u64, axis: u64) {
 
 fn key_value(k: u64) -> f64 { std.f64.from_bits(if (k >> 63) != 0 { k ^ (1 << 63) } else { ~k }) }
 
+/// Order 2 to 8 entries as far as `SWAPS` does.
+fn swap_into_place(mut v: Vec<Item>, lo: u64, n: u64, axis: u64) {
+    let i: u64 = 0
+    while i < 38 && SWAPS[n][i] != 9 {
+        let a = lo + SWAPS[n][i].to_u64()
+        let b = lo + SWAPS[n][i + 1].to_u64()
+        if v[b].before(v[a], axis) { swap_items(mut v, a, b) }
+        i += 2
+    }
+}
+
+/// `select_at` as upstream does it for up to 64 entries with rounded keys.
+fn select_rounded(mut v: Vec<Item>, from: u64, to: u64, mid: u64, axis: u64) {
+    let lo = from
+    let hi = to
+    while hi - lo > 1 {
+        let n = hi - lo
+        if n <= 4 || (n <= 8 && mid - lo == n / 2) {
+            swap_into_place(mut v, lo, n, axis)
+            return
+        }
+        let last = hi - 1
+        let m = lo + n / 2
+        if v[m].before(v[lo], axis) { swap_items(mut v, lo, m) }
+        if v[last].before(v[m], axis) { swap_items(mut v, m, last) }
+        if v[m].before(v[lo], axis) { swap_items(mut v, lo, m) }
+        swap_items(mut v, m, last)
+        let pivot = v[last]
+        let at = lo
+        for k in lo..last {
+            if v[k].before(pivot, axis) {
+                swap_items(mut v, at, k)
+                at += 1
+            }
+        }
+        swap_items(mut v, at, last)
+        if at == mid { return }
+        if at < mid { lo = at + 1 } else { hi = at }
+    }
+}
+
 /// Split `v[lo..hi]` at its middle, along the axis on which the keys spread the most.
-fn halve(mut v: Vec<Item>, lo: u64, hi: u64) -> u64 {
+fn halve(mut v: Vec<Item>, lo: u64, hi: u64, is_rounded: bool) -> u64 {
     let least = v[lo].k
     let most = v[lo].k
     for i in lo + 1..hi {
@@ -165,19 +207,20 @@ fn halve(mut v: Vec<Item>, lo: u64, hi: u64) -> u64 {
     let x = key_value(most[0]) - key_value(least[0])
     let y = key_value(most[1]) - key_value(least[1])
     let z = key_value(most[2]) - key_value(least[2])
+    if is_rounded {
+        x = x.to_f32().to_f64()
+        y = y.to_f32().to_f64()
+        z = z.to_f32().to_f64()
+    }
     let axis: u64 = if x >= y && x >= z { 0 } else if y >= z { 1 } else { 2 }
     let n = hi - lo
     let mid = lo + n / 2
-    if n > 8 {
-        select_at(mut v, lo, hi, mid, axis)
+    if n <= 8 {
+        swap_into_place(mut v, lo, n, axis)
+    } else if is_rounded && n <= 64 {
+        select_rounded(mut v, lo, hi, mid, axis)
     } else {
-        let i: u64 = 0
-        while i < 38 && SWAPS[n][i] != 9 {
-            let a = lo + SWAPS[n][i].to_u64()
-            let b = lo + SWAPS[n][i + 1].to_u64()
-            if v[b].before(v[a], axis) { swap_items(mut v, a, b) }
-            i += 2
-        }
+        select_at(mut v, lo, hi, mid, axis)
     }
     mid
 }
@@ -185,8 +228,8 @@ fn halve(mut v: Vec<Item>, lo: u64, hi: u64) -> u64 {
 fn Bvh.build_node(mut t: Bvh, mut v: Vec<Item>, lo: u64, hi: u64, boxes: [Bounds]) -> (u32, Bounds) {
     let at = t.nodes.len()
     t.nodes.push(BvhNode.empty())
-    let mid = halve(mut v, lo, hi)
-    let ends: [u64; 5] = [lo, halve(mut v, lo, mid), mid, halve(mut v, mid, hi), hi]
+    let mid = halve(mut v, lo, hi, t.is_rounded)
+    let ends: [u64; 5] = [lo, halve(mut v, lo, mid, t.is_rounded), mid, halve(mut v, mid, hi, t.is_rounded), hi]
     let node = BvhNode.empty()
     let all = Bounds.empty()
     for lane in 0..4 {
@@ -214,8 +257,17 @@ pub fn Bounds.join(mut a: Bounds, b: Bounds) {
 }
 
 /// Build a tree over boxes. `centers` are points to sort by, one for each box.
-pub fn Bvh.build(boxes: [Bounds], centers: [V3]) -> Bvh {
-    let t = Bvh { nodes: [], order: [], root: Bounds.empty() }
+pub fn Bvh.build(boxes: [Bounds], centers: [V3]) -> Bvh { Bvh.build_as(boxes, centers, false) }
+
+/// Upstream rounds the centers to f32 for some trees and orders the entries of those in another way.
+fn Bvh.build_rounded(boxes: [Bounds], centers: [V3]) -> Bvh {
+    let rounded = Vec.with_capacity<V3>(centers.len())
+    for c in centers { rounded.push(v3(c.x.to_f32().to_f64(), c.y.to_f32().to_f64(), c.z.to_f32().to_f64())) }
+    Bvh.build_as(boxes, rounded, true)
+}
+
+fn Bvh.build_as(boxes: [Bounds], centers: [V3], is_rounded: bool) -> Bvh {
+    let t = Bvh { nodes: [], order: [], root: Bounds.empty(), is_rounded }
     let n = boxes.len()
     if n == 0 { return t }
     if n <= 4 {

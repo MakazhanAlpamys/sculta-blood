@@ -1,0 +1,9 @@
+# The distances become sizes, so that a wrong one shows
+a = box(2, 2, 2)
+apart = clearance(a, sphere(0.5, at=(3, 1, 0)))
+round = clearance(cyl(1, 2, segs=48), torus(2, 0.3, segs=48))
+touch = clearance(a, box(2, 2, 2, at=(2, 0, 0)))
+crossing = clearance(a, box(2, 2, 2, at=(1.5, 0.2, 0.1)))
+inside = clearance(sphere(3), a)
+pin = clearance(cyl(0.45, 3), pipe(0.8, 0.5, 2))
+sizes = box(apart, round, 1 + touch, at=(8, 0, 0)) | add(box(1 + crossing, 1 + inside, 1 + pin, at=(8, 0, 1)))

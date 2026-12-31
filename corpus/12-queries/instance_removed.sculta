@@ -1,0 +1,7 @@
+p = box(1, 1, 1)
+inst(p, at=[(2, 0, 0), (4, 0, 0)], name="row")
+checkpoint("both")
+del("row")
+inst(p, at=(0, 0, 3), name="top")
+rollback("both")
+group("shelf", ["row", "p"])

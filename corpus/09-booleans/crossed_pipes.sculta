@@ -1,0 +1,3 @@
+# Tee and cross pieces: round walls that meet round walls
+tee = pipe(1, 0.8, 6, axis=x) | add(cyl(0.7, 3, z0=0)) | cut(cyl(0.5, 4, z0=0)) | cut(cyl(0.8, 7, axis=x))
+cross = union([cyl(0.5, 4), cyl(0.5, 4, axis=x), cyl(0.5, 4, axis=y)]) | cut(sphere(0.45))

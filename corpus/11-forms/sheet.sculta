@@ -1,0 +1,2 @@
+roof = sheet([[(x, y, 0.3 * sin(rad(x * 60)) * cos(rad(y * 60))) for x in range(7)] for y in range(5)], t=0.1)
+ring = sheet([[(cos(rad(a * 45)) * (2 + z * 0.2), sin(rad(a * 45)) * (2 + z * 0.2), z) for a in range(8)] for z in range(3)], t=0.1, closed=true)

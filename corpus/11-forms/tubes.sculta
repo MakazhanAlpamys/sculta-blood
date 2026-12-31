@@ -1,0 +1,5 @@
+a = tube([(0, 0, 0), (2, 0, 0), (2, 2, 0), (2, 2, 2)], r=0.2)
+b = tube([(cos(rad(t * 30)) * 2, sin(rad(t * 30)) * 2, t * 0.2) for t in range(20)], r=0.3, segs=12)
+c = tube([(0, 0, 0), (3, 0, 0), (3, 3, 0), (0, 3, 0)], r=0.2, closed=true)
+d = arc_tube(center=(0, 0, 0), rx=2, rz=1, start=-90, end=90, r=0.15)
+e = tube([(0, 0, 0), (0, 0, 2), (1, 0, 3)], r=0.3, cap="round", scale_end=0.4)

@@ -1,0 +1,4 @@
+# Boxes that share faces, edges and corners
+a = box(2, 2, 1, z0=0) | add(box(2, 2, 1, z0=1)) | add(box(1, 1, 1, at=(1.5, 0, 0.5)))
+b = box(1, 1, 1) | add(box(1, 1, 1), at=(1, 0, 0)) | add(box(1, 1, 1), at=(0, 1, 0))
+c = box(4, 4, 1) | cut(box(4, 1, 0.5, z0=0)) | cut(box(1, 4, 0.5, z0=0))

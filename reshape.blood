@@ -20,7 +20,8 @@ fn Eval.reshape(mut e: Eval, op: str, id: u32, a: Args, op_id: u32) -> Mesh need
         }
         _ => {
             let .Some(v) = a.arg(0, ["faces"]) else { fail fault("${a.ctx}: missing faces selector") }
-            let pick = FaceSel.parse(v.as_text(a.ctx)?) catch { Fault { msg, strict } => fail Fault { msg: "${a.ctx}: $msg", strict } }
+            let faces = v.as_text(a.ctx)?
+            let pick = FaceSel.parse(faces) catch { Fault { msg, strict } => fail Fault { msg: "${a.ctx}: $msg", strict } }
             let m = e.scene.meshes.at(id)
             if op == "extrude" {
                 let .Some(d) = a.arg(1, ["dist", "d"]) else { fail fault("${a.ctx}: missing dist") }
@@ -71,7 +72,8 @@ fn Eval.subsurf(mut e: Eval, id: u32, a: Args, op_id: u32) -> Mesh needs { Libm 
 fn Eval.bevel(mut e: Eval, id: u32, a: Args, op_id: u32) -> Mesh needs { Libm } fails { Fault } {
     let ctx = a.ctx
     let .Some(v) = a.arg(0, ["edges", "select"]) else { fail fault("$ctx: missing edges selector") }
-    let sel = EdgeSel.parse(v.as_text(ctx)?) catch { Fault { msg, strict } => fail Fault { msg: "$ctx: $msg", strict } }
+    let edges = v.as_text(ctx)?
+    let sel = EdgeSel.parse(edges) catch { Fault { msg, strict } => fail Fault { msg: "$ctx: $msg", strict } }
     // With a named selector the other arguments start one place earlier.
     let at: u64 = if a.key(["edges", "select"]) is .Some(_) { 0 } else { 1 }
     let .Some(w) = a.arg(at, ["w", "width", "r", "radius"]) else { fail fault("$ctx: missing width") }

@@ -1,0 +1,2 @@
+# A solid inside a cavity makes a part of several shells
+nested = sphere(1) | cut(sphere(0.8)) | add(sphere(0.5)) | cut(sphere(0.3))

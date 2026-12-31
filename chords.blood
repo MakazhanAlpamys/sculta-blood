@@ -1,0 +1,59 @@
+namespace sculta
+
+/// How closely the flat sides of a round wall follow the circle, when the script sets `chord_tol`.
+pub struct Chord {
+    pub part: str
+    pub is_bore: bool
+    pub radius: f64
+    pub tol: f64
+    /// The largest distance between a side and the circle.
+    pub miss: f64
+}
+
+fn Chord.kind(c: Chord) -> str { if c.is_bore { "bore" } else { "shaft" } }
+
+fn Chord.is_met(c: Chord) -> bool { c.miss <= c.tol + 1e-9 }
+
+fn Chord.put(c: Chord, mut w: std.json.Writer) {
+    w.begin_object()
+    w.field_str("part", c.part)
+    w.field_str("kind", c.kind())
+    w.field_f64("radius", c.radius)
+    w.field_f64("target_tol", c.tol)
+    w.field_f64("achieved_dev", c.miss)
+    w.field_bool("met", c.is_met())
+    w.end_object()
+}
+
+/// The distance from the axis of a round wall to the middle of its closest side.
+fn Mesh.inner_radius(m: Mesh, w: RoundWall, level: f64) -> f64 {
+    let least = w.surf.radius
+    let axis = w.surf.axis.normalized()
+    for f in w.faces {
+        let c = m.corners(f.to_u64())
+        for i in 0..c.len() {
+            let p = m.at(c[i])
+            let q = m.at(c[(i + 1) % c.len()])
+            if (q.dot(axis) - p.dot(axis)).abs() > level { continue }
+            let d = p.add(q).mul(0.5).sub(w.surf.origin)
+            let r = d.sub(axis.mul(d.dot(axis))).length()
+            if r > 1e-9 { least = least.min(r) }
+        }
+    }
+    least
+}
+
+/// Every round wall of the scene, or nothing without a `chord_tol`.
+fn Scene.chords(s: Scene) -> Vec<Chord> {
+    let out = Vec.new<Chord>()
+    let .Some(tol) = s.state.chord_tol else { return out }
+    for p in s.state.parts {
+        let m = s.meshes.at(p.mesh)
+        let diag = m.bounds().size().length().max(1e-9)
+        for w in m.round_walls(Vec.filled(m.faces.len(), true), (1e-4 * diag).max(1e-7)) {
+            let r = m.inner_radius(w, 1e-4 * diag)
+            if r < w.surf.radius { out.push(Chord { part: p.name.clone(), is_bore: !w.same_sense, radius: w.surf.radius, tol, miss: w.surf.radius - r }) }
+        }
+    }
+    out
+}

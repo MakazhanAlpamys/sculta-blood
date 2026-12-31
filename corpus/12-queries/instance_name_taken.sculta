@@ -1,0 +1,2 @@
+drop_1 = box(1, 1, 1)
+inst(sphere(1), at=[(0, 0, 0), (3, 0, 0)], name="drop")

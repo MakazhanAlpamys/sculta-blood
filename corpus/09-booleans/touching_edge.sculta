@@ -1,0 +1,2 @@
+# Two boxes that share only an edge cannot be one solid
+a = box(1, 1, 1) | add(box(1, 1, 1, at=(1, 1, 0)))

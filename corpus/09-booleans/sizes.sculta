@@ -1,0 +1,6 @@
+# The same shape at very different sizes and far from the origin
+def part(s) = box(4 * s, 2 * s, s) | cut(cyl(0.5 * s, 3 * s, segs=24)) | add(cyl(0.7 * s, s, segs=24, at=(1.2 * s, 0, 0.8 * s)))
+tiny = part(0.001)
+usual = part(1)
+huge = part(1000)
+far = part(1) | move(5000, -3000, 1000)

@@ -1,0 +1,3 @@
+# Batches of tools at points from loops
+plate = box(20, 12, 1) | cut(cyl(0.3, 2, segs=16), at=[(x * 2 - 9, y * 2 - 5, 0) for x in range(10) for y in range(6)])
+disc = cyl(5, 1, segs=96) | cut(cyl(0.25, 3, segs=12) | radial(24, r=4)) | cut(cyl(1, 3)) | add(cyl(0.4, 1.5, segs=12) | radial(8, r=2.5))

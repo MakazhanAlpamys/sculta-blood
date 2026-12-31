@@ -1,0 +1,4 @@
+a = box(1, 1, 1) | subsurf(1)
+b = box(1, 1, 1) | subsurf(levels=3, crease=true)
+c = box(1, 1, 1) | cut(box(0.4, 0.4, 2)) | subsurf(2)
+d = cyl(1, 2, segs=8) | subsurf(1, crease=true) | scale(1, 1, 0.5)

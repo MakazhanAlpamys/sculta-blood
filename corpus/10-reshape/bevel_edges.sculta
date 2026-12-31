@@ -1,0 +1,6 @@
+a = box(2, 2, 2) | bevel(all, 0.2)
+b = box(2, 3, 1) | bevel(vertical, 0.3, segs=6)
+c = cyl(1, 2, segs=32) | bevel(top_rim, 0.2, segs=3)
+d = box(2, 2, 1) | bevel(outer_rim, 0.1, segs=2)
+e = box(3, 2, 1) | bevel(vertical, 0.4, segs=5) | bevel(bottom_rim, 0.1)
+f = box(2, 2, 1) | bevel(between(top, sides), 0.15, segs=2)

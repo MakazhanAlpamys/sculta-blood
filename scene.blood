@@ -405,6 +405,7 @@ pub struct Report {
     pub diff: str
     pub warnings: Vec<str>
     pub text: str
+    pub chords: Vec<Chord>
 }
 
 fn point_text(p: V3) -> str { "[${fixed(p.x, 2)},${fixed(p.y, 2)},${fixed(p.z, 2)}]" }
@@ -504,9 +505,16 @@ pub fn Scene.observe(s: Scene, elapsed_ms: f64, before: [Mark]) -> Report {
     if s.state.unit != Unit.Meter { text.push(" unit=${s.state.unit.symbol()}") }
     text.push(body)
     if !diff.is_empty() { text.push("\ndiff: $diff") }
+    let chords = s.chords()
+    let is_smooth = !s.state.chord_capped
+    for c in chords {
+        if c.is_met() { continue }
+        is_smooth = false
+        warnings.push("chord_tol: ${c.part} ${c.kind()} (r=${fixed(c.radius, 4)}) achieved radial deviation ${fixed(c.miss, 6)} > target ${fixed(c.tol, 6)}")
+    }
     if !warnings.is_empty() { text.push("\nWARN: ${std.text.join(warnings, " | ")}") }
     for note in s.notes { text.push("\nquery: $note") }
-    Report { ok: sound && !(s.strict && s.state.chord_capped), elapsed_ms, diff, warnings: move warnings, text }
+    Report { ok: sound && (is_smooth || !s.strict), elapsed_ms, diff, warnings: move warnings, text, chords: move chords }
 }
 
 fn put_point(mut w: std.json.Writer, name: str, p: V3) {
@@ -570,6 +578,12 @@ pub fn Scene.json(s: Scene, r: Report) -> str {
         w.key("sections")
         w.begin_array()
         for x in s.sections { x.put(mut w) }
+        w.end_array()
+    }
+    if !r.chords.is_empty() {
+        w.key("chord_features")
+        w.begin_array()
+        for c in r.chords { c.put(mut w) }
         w.end_array()
     }
     w.field_str("text", r.text)

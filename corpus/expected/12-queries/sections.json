@@ -1,0 +1,320 @@
+{
+ "exit": 0,
+ "ok": true,
+ "parts": {
+  "ball": {
+   "bbox_max": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "bbox_min": [
+    -1.0,
+    -1.0,
+    -1.0
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 4032,
+   "euler": 2,
+   "faces": 2048,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 4.17199576186933,
+   "size": [
+    2.0,
+    2.0,
+    2.0
+   ],
+   "surface_area": 12.541153640033976,
+   "tags": {
+    "surface": 2048
+   },
+   "tris": 3968,
+   "verts": 1986,
+   "volume": 4.17199576186933,
+   "watertight": true
+  },
+  "bar": {
+   "bbox_max": [
+    3.6098193559677436,
+    3.609819355967744,
+    5.5
+   ],
+   "bbox_min": [
+    -3.6098193559677436,
+    -3.609819355967744,
+    4.5
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 12,
+   "euler": 2,
+   "faces": 6,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 52.123183130877514,
+   "size": [
+    7.219638711935487,
+    7.219638711935488,
+    1.0
+   ],
+   "surface_area": 133.12492110949697,
+   "tags": {
+    "back": 1,
+    "bottom": 1,
+    "front": 1,
+    "left": 1,
+    "right": 1,
+    "top": 1
+   },
+   "tris": 12,
+   "verts": 8,
+   "volume": 52.123183130877514,
+   "watertight": true
+  },
+  "part": {
+   "bbox_max": [
+    2.0,
+    1.0,
+    1.0
+   ],
+   "bbox_min": [
+    -2.0,
+    -1.0,
+    -1.0
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 240,
+   "euler": 0,
+   "faces": 160,
+   "genus": 1,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 13.93927742387097,
+   "size": [
+    4.0,
+    2.0,
+    2.0
+   ],
+   "surface_area": 45.71237440496281,
+   "tags": {
+    "back": 4,
+    "bottom": 38,
+    "front": 4,
+    "left": 4,
+    "right": 6,
+    "side": 64,
+    "top": 40
+   },
+   "tris": 160,
+   "verts": 80,
+   "volume": 13.93927742387097,
+   "watertight": true
+  }
+ },
+ "sections": [
+  {
+   "area": 7.219638711935487,
+   "bbox_max": [
+    2.0,
+    1.0
+   ],
+   "bbox_min": [
+    -2.0,
+    -1.0
+   ],
+   "loops": 2,
+   "part": "part",
+   "perimeter": 15.136548490545932,
+   "size": [
+    4.0,
+    2.0
+   ],
+   "z": -0.5
+  },
+  {
+   "area": 0.0,
+   "bbox_max": [
+    0.0,
+    0.0
+   ],
+   "bbox_min": [
+    0.0,
+    0.0
+   ],
+   "loops": 0,
+   "part": "part",
+   "perimeter": 0.0,
+   "size": [
+    0.0,
+    0.0
+   ],
+   "z": -2.0
+  },
+  {
+   "area": 0.0,
+   "bbox_max": [
+    0.0,
+    0.0
+   ],
+   "bbox_min": [
+    0.0,
+    0.0
+   ],
+   "loops": 0,
+   "part": "part",
+   "perimeter": 0.0,
+   "size": [
+    0.0,
+    0.0
+   ],
+   "z": -1.0
+  },
+  {
+   "area": 7.219638711935488,
+   "bbox_max": [
+    2.0,
+    1.0
+   ],
+   "bbox_min": [
+    -2.0,
+    -1.0
+   ],
+   "loops": 2,
+   "part": "part",
+   "perimeter": 15.13654849054592,
+   "size": [
+    4.0,
+    2.0
+   ],
+   "z": 0.0
+  },
+  {
+   "area": 6.219638711935479,
+   "bbox_max": [
+    2.0,
+    1.0
+   ],
+   "bbox_min": [
+    -2.0,
+    -1.0
+   ],
+   "loops": 2,
+   "part": "part",
+   "perimeter": 17.136548490545934,
+   "size": [
+    4.0,
+    2.0
+   ],
+   "z": 0.75
+  },
+  {
+   "area": 6.219638711935488,
+   "bbox_max": [
+    2.0,
+    1.0
+   ],
+   "bbox_min": [
+    -2.0,
+    -1.0
+   ],
+   "loops": 2,
+   "part": "part",
+   "perimeter": 17.136548490545938,
+   "size": [
+    4.0,
+    2.0
+   ],
+   "z": 1.0
+  },
+  {
+   "area": 3.136548490545937,
+   "bbox_max": [
+    1.0,
+    1.0
+   ],
+   "bbox_min": [
+    -1.0,
+    -1.0
+   ],
+   "loops": 1,
+   "part": "ball",
+   "perimeter": 6.280662313909509,
+   "size": [
+    2.0,
+    2.0
+   ],
+   "z": 0.0
+  },
+  {
+   "area": 2.933140783689752,
+   "bbox_max": [
+    0.967031122079967,
+    0.967031122079967
+   ],
+   "bbox_min": [
+    -0.967031122079967,
+    -0.967031122079967
+   ],
+   "loops": 1,
+   "part": "ball",
+   "perimeter": 6.073595924825269,
+   "size": [
+    1.934062244159934,
+    1.934062244159934
+   ],
+   "z": 0.25
+  },
+  {
+   "area": 2.3456347965952458,
+   "bbox_max": [
+    0.8647771281738243,
+    0.8647771281738243
+   ],
+   "bbox_min": [
+    -0.8647771281738243,
+    -0.8647771281738243
+   ],
+   "loops": 1,
+   "part": "ball",
+   "perimeter": 5.431373118852232,
+   "size": [
+    1.7295542563476487,
+    1.7295542563476487
+   ],
+   "z": 0.5
+  },
+  {
+   "area": 1.3653756444685672,
+   "bbox_max": [
+    0.6597814071139704,
+    0.6597814071139704
+   ],
+   "bbox_min": [
+    -0.6597814071139704,
+    -0.6597814071139704
+   ],
+   "loops": 1,
+   "part": "ball",
+   "perimeter": 4.143864219078901,
+   "size": [
+    1.3195628142279408,
+    1.3195628142279408
+   ],
+   "z": 0.75
+  }
+ ]
+}

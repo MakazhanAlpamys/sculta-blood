@@ -1,0 +1,4 @@
+# Cavities stay inside
+ball = sphere(1) | cut(sphere(0.8))
+opened = ball | cut(box(1, 1, 3, z0=0))
+crate = box(3, 3, 3) | cut(box(2, 2, 2)) | cut(cyl(0.4, 1, z0=1, segs=16)) | cut(sphere(0.3, at=(1.25, 0, 0)))

@@ -1,0 +1,3 @@
+# mirror and align after a boolean, and a half made by a large box
+half = sphere(1, segs=48) | cut(box(4, 4, 4, z0=0)) | align(z, min, 0)
+whole = half | add(half | mirror(z)) | on(half)

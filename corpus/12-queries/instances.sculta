@@ -1,0 +1,5 @@
+_bolt = cyl(0.2, 1, segs=12) | add(prism(0.4, 0.3, 6, z0=0.5))
+base = box(4, 4, 0.5)
+n = inst(_bolt, at=[(x, y, 0.5) for x in [-1, 1] for y in [-1, 1]], rot=(0, 0, 15), group="frame/bolts")
+m = inst(base, at=(0, 0, 5), scale=0.5, name="lid")
+count = box(n, m, 1, at=(10, 0, 0))

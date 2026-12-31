@@ -1,0 +1,2 @@
+# Nothing is left
+a = box(1, 1, 1) | cut(box(2, 2, 2))

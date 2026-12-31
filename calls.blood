@@ -179,15 +179,38 @@ fn Eval.builtin(mut e: Eval, name: str, a: Args, line: u64) -> Val needs { Libm 
     if maths(name, a)? is .Some(x) { return .Num(x) }
     if lists(name, a)? is .Some(v) { return v.clone() }
     if e.scene_call(name, a)? is .Some(v) { return v.clone() }
+    if name is "between" | "slope" { return .Str(selector_text(name, a)?) }
     if word_in(PIPE_NAMES, name) && !(name is "fillet2d" | "chamfer2d" | "offset2d" | "union2d" | "cut2d" | "intersect2d" | "extrude2d") {
         if a.pos.is_empty() { fail fault("${a.ctx}: requires target mesh as first argument (or use `mesh | $name(...)`)") }
         let rest = a.clone()
         let target = rest.pos.remove(0) catch { NotFound => Val.Bool(false) }
+        let _ = rest.words.remove(0) catch { NotFound => UNNAMED }
         rest.ctx = "line $line: | $name()"
-        return e.pipe_op(name, move target, rest, line, "${e.target} $name tool")?
+        let id = e.one_mesh(target, a.ctx)?
+        if target is .List(_) && rest.pos.is_empty() && rest.kw.is_empty() && name is "add" | "union" { return .Mesh(id) }
+        return e.pipe_op(name, .Mesh(id), rest, line, "${e.target} $name tool")?
     }
     let m = e.primitive(name, a, line)?
     .Mesh(e.scene.meshes.put(move m))
+}
+
+/// `between(top, sides)` and `slope(55, 90)` are text that a selector argument reads.
+fn selector_text(name: str, a: Args) -> str fails { Fault } {
+    let ctx = a.ctx
+    if name == "between" {
+        let .Some(first) = a.arg(0, ["a"]) else { fail fault("$ctx: missing first face selector (e.g. between(top, sides))") }
+        let one = first.as_text(ctx)?
+        let .Some(second) = a.arg(1, ["b"]) else { fail fault("$ctx: missing second face selector (e.g. between(top, sides))") }
+        let two = second.as_text(ctx)?
+        for side in [one.clone(), two.clone()] { let _ = FaceSel.parse(side) catch { Fault { msg, .. } => fail fault("$ctx: $msg") } }
+        return "between:$one,$two"
+    }
+    let .Some(least) = a.arg(0, ["min", "min_deg"]) else { fail fault("$ctx: missing min_deg (e.g. slope(55, 90))") }
+    let lo = least.as_num(ctx)?
+    let .Some(most) = a.arg(1, ["max", "max_deg"]) else { fail fault("$ctx: missing max_deg (e.g. slope(55, 90))") }
+    let text = "slope(${num(lo)},${num(most.as_num(ctx)?)})"
+    let _ = FaceSel.parse(text) catch { Fault { msg, .. } => fail fault("$ctx: $msg") }
+    text
 }
 
 /// Text from the first argument or one of `keys`.

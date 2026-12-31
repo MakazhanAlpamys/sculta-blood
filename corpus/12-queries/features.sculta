@@ -1,0 +1,6 @@
+# The numbers of features become sizes, so that a wrong one shows
+flange = cyl(3, 0.5, segs=64) | add(cyl(1, 2, segs=48, z0=0)) | cut(cyl(0.6, 6, segs=32)) | cut(cyl(0.2, 2, segs=16) | radial(6, r=2.2))
+tilted = flange | rot(25, 40, 10)
+plain = icosphere(1, subdiv=2)
+bracket = box(4, 1, 3) | cut(box(3, 2, 2, at=(0.6, 0, 0.6))) | bevel(sharp, 0.1, segs=3)
+counts = box(features(flange), features(tilted), 1 + features(plain), at=(20, 0, 0)) | add(box(features(bracket), 2, 2, at=(20, 0, 5)))

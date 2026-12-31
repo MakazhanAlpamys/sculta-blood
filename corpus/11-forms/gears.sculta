@@ -1,0 +1,3 @@
+a = gear(12)
+b = gear(24, m=0.5, h=0.4, bore=1.5)
+c = gear(20, m=1, h=3, bore=4) | cut(cyl(1, 10, segs=16) | radial(5, r=5.5))

@@ -83,11 +83,10 @@ fn Tiles.tree(t: Tiles) -> Bvh {
     let centers = Vec.with_capacity<V3>(t.tris.len())
     for x in t.tris {
         boxes.push(x.box)
-        let c = x.v[0].add(x.v[1]).add(x.v[2])
-        // Upstream sorts by rounded centers here, and the place that is reported depends on it.
-        centers.push(v3(c.x.to_f32().to_f64(), c.y.to_f32().to_f64(), c.z.to_f32().to_f64()))
+        centers.push(x.v[0].add(x.v[1]).add(x.v[2]))
     }
-    Bvh.build(boxes, centers)
+    // The place that is reported depends on the order in the tree.
+    Bvh.build_rounded(boxes, centers)
 }
 
 @inline

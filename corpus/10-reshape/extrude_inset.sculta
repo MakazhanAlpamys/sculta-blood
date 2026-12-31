@@ -1,0 +1,5 @@
+a = box(2, 2, 1) | extrude(top, 0.5) | inset(top, 0.3) | extrude(top, 0.4)
+b = box(2, 2, 1) | inset(top, 0.3, depth=-0.4)
+c = box(3, 2, 1) | inset(sides, 0.2, depth=0.1)
+d = cyl(1, 1, segs=24) | extrude(top, 1) | inset(top, 0.2, depth=-0.8)
+e = box(2, 2, 1) | add(box(1, 1, 1, z0=0.4)) | extrude("max_z", 0.25)

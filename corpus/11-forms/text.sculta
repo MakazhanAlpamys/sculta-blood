@@ -1,0 +1,2 @@
+name = text3d("Sculta 0.6", height=2, depth=0.3)
+plate = box(14, 3, 0.5) | cut(text3d("A-1 & B", height=2, depth=1))

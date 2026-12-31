@@ -1,0 +1,6 @@
+part = box(4, 2, 2) | cut(cyl(0.5, 4)) | cut(box(1, 1, 1, at=(1.5, 0, 1)))
+low = section(part, -0.5)
+all = section(part, [-2, -1, 0, 0.75, 1])
+bar = box(low, all[2], 1, at=(0, 0, 5))
+ball = sphere(1, segs=64)
+section(ball, [z * 0.25 for z in range(4)])

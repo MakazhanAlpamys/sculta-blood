@@ -1,0 +1,4 @@
+# The angles are degrees given as radians, so the outlines cross themselves
+vase = loft([(0, [(cos(a * 30), sin(a * 30)) for a in range(12)]), (1, [(1.5 * cos(a * 30), 1.5 * sin(a * 30)) for a in range(12)]), (3, [(0.6 * cos(a * 30), 0.6 * sin(a * 30)) for a in range(12)])])
+cup = loft([(0, [(cos(a * 30), sin(a * 30)) for a in range(12)]), (2, [(1.5 * cos(a * 30), 1.5 * sin(a * 30)) for a in range(12)])], t=0.1)
+adapter = loft([(0, [(-1, -1), (1, -1), (1, 1), (-1, 1)]), (2, [(cos(a * 45), sin(a * 45)) for a in range(8)])])
