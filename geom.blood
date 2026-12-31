@@ -1,0 +1,151 @@
+namespace sculta
+
+/// The C runtime's transcendental functions. Upstream is Rust built for MSVC, which calls exactly
+/// these; Blood's own `std.f64.sin` differs in the last bit for about 2% of arguments.
+pub extern service Libm {
+    fn sin(x: f64) -> f64 = "sin"
+    fn cos(x: f64) -> f64 = "cos"
+    fn tan(x: f64) -> f64 = "tan"
+    fn asin(x: f64) -> f64 = "asin"
+    fn acos(x: f64) -> f64 = "acos"
+    fn atan(x: f64) -> f64 = "atan"
+    fn atan2(y: f64, x: f64) -> f64 = "atan2"
+    fn exp(x: f64) -> f64 = "exp"
+    fn log(x: f64) -> f64 = "log"
+    fn pow(x: f64, y: f64) -> f64 = "pow"
+    fn hypot(x: f64, y: f64) -> f64 = "_hypot"
+}
+
+pub const PI: f64 = std.f64.PI
+const RAD_PER_DEG: f64 = PI / 180.0
+const DEG_PER_RAD: f64 = 180.0 / PI
+
+pub fn to_radians(deg: f64) -> f64 { deg * RAD_PER_DEG }
+
+pub fn to_degrees(rad: f64) -> f64 { rad * DEG_PER_RAD }
+
+/// A point or direction. Z is up.
+@derive(Copy, Eq)
+pub struct V3 {
+    pub x: f64
+    pub y: f64
+    pub z: f64
+}
+
+pub const ZERO: V3 = V3 { x: 0.0, y: 0.0, z: 0.0 }
+pub const X_AXIS: V3 = V3 { x: 1.0, y: 0.0, z: 0.0 }
+pub const Y_AXIS: V3 = V3 { x: 0.0, y: 1.0, z: 0.0 }
+pub const Z_AXIS: V3 = V3 { x: 0.0, y: 0.0, z: 1.0 }
+
+@inline
+pub fn v3(x: f64, y: f64, z: f64) -> V3 { V3 { x, y, z } }
+
+@inline
+pub fn V3.add(a: V3, b: V3) -> V3 { V3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
+
+@inline
+pub fn V3.sub(a: V3, b: V3) -> V3 { V3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
+
+@inline
+pub fn V3.mul(a: V3, s: f64) -> V3 { V3 { x: a.x * s, y: a.y * s, z: a.z * s } }
+
+@inline
+pub fn V3.div(a: V3, s: f64) -> V3 { V3 { x: a.x / s, y: a.y / s, z: a.z / s } }
+
+@inline
+pub fn V3.neg(a: V3) -> V3 { V3 { x: -a.x, y: -a.y, z: -a.z } }
+
+/// Component by component.
+@inline
+pub fn V3.scaled(a: V3, s: V3) -> V3 { V3 { x: a.x * s.x, y: a.y * s.y, z: a.z * s.z } }
+
+@inline
+pub fn V3.dot(a: V3, b: V3) -> f64 { a.x * b.x + a.y * b.y + a.z * b.z }
+
+@inline
+pub fn V3.cross(a: V3, b: V3) -> V3 {
+    V3 { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }
+}
+
+@inline
+pub fn V3.len_sq(a: V3) -> f64 { a.dot(a) }
+
+@inline
+pub fn V3.length(a: V3) -> f64 { a.dot(a).sqrt() }
+
+/// The unit vector along `a`, or zero when `a` is shorter than 1e-15.
+@inline
+pub fn V3.normalized(a: V3) -> V3 {
+    let l = a.length()
+    if l > 1e-15 { a.div(l) } else { ZERO }
+}
+
+pub fn V3.is_finite(a: V3) -> bool { a.x.is_finite() && a.y.is_finite() && a.z.is_finite() }
+
+/// The largest absolute coordinate.
+pub fn V3.reach(a: V3) -> f64 { a.x.abs().max(a.y.abs()).max(a.z.abs()) }
+
+@derive(Copy)
+pub struct Mat3 {
+    pub r0: V3
+    pub r1: V3
+    pub r2: V3
+}
+
+/// Rotation about X, then Y, then Z.
+pub fn Mat3.euler_deg(rx: f64, ry: f64, rz: f64) -> Mat3 needs { Libm } {
+    let x = to_radians(rx)
+    let y = to_radians(ry)
+    let z = to_radians(rz)
+    let sx = Libm.sin(x)
+    let cx = Libm.cos(x)
+    let sy = Libm.sin(y)
+    let cy = Libm.cos(y)
+    let sz = Libm.sin(z)
+    let cz = Libm.cos(z)
+    Mat3 {
+        r0: v3(cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx)
+        r1: v3(sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx)
+        r2: v3(-sy, cy * sx, cy * cx)
+    }
+}
+
+@inline
+pub fn Mat3.apply(m: Mat3, v: V3) -> V3 { V3 { x: m.r0.dot(v), y: m.r1.dot(v), z: m.r2.dot(v) } }
+
+/// Axis-aligned bounds. Empty bounds have `min > max`.
+@derive(Copy)
+pub struct Bounds {
+    pub min: V3
+    pub max: V3
+}
+
+const INF: f64 = std.f64.INFINITY
+const NEG_INF: f64 = std.f64.NEG_INFINITY
+
+pub fn Bounds.empty() -> Bounds { Bounds { min: v3(INF, INF, INF), max: v3(NEG_INF, NEG_INF, NEG_INF) } }
+
+@inline
+pub fn Bounds.include(mut b: Bounds, p: V3) {
+    b.min = v3(b.min.x.min(p.x), b.min.y.min(p.y), b.min.z.min(p.z))
+    b.max = v3(b.max.x.max(p.x), b.max.y.max(p.y), b.max.z.max(p.z))
+}
+
+pub fn Bounds.of(points: [V3]) -> Bounds {
+    let b = Bounds.empty()
+    for p in points { b.include(p) }
+    b
+}
+
+pub fn Bounds.is_valid(b: Bounds) -> bool { b.min.x <= b.max.x && b.min.y <= b.max.y && b.min.z <= b.max.z }
+
+pub fn Bounds.size(b: Bounds) -> V3 { if b.is_valid() { b.max.sub(b.min) } else { ZERO } }
+
+pub fn Bounds.center(b: Bounds) -> V3 { if b.is_valid() { b.min.add(b.max).mul(0.5) } else { ZERO } }
+
+pub fn Bounds.moved(b: Bounds, d: V3) -> Bounds { Bounds { min: b.min.add(d), max: b.max.add(d) } }
+
+pub fn Bounds.overlaps(a: Bounds, b: Bounds, eps: f64) -> bool {
+    a.min.x <= b.max.x + eps && a.max.x >= b.min.x - eps && a.min.y <= b.max.y + eps && a.max.y >= b.min.y - eps
+        && a.min.z <= b.max.z + eps && a.max.z >= b.min.z - eps
+}
