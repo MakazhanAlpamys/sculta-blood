@@ -1,0 +1,424 @@
+namespace sculta
+
+/// The most items a list of points, meshes or placements may have.
+pub const MAX_BATCH: u64 = 512
+pub const MAX_COMP_ITEMS: u64 = 2048
+
+/// `(p, n) -> expr`, as the tokens of its body.
+pub struct Lambda {
+    pub params: Vec<u32>
+    pub start: u64
+    pub end: u64
+}
+
+pub enum Val {
+    Num(f64)
+    /// Three numbers in parentheses: a point, a colour or a list of three.
+    Triple(V3)
+    Bool(bool)
+    Str(str)
+    /// A bare `x`, `y` or `z` that names no variable.
+    Axis(str)
+    List(Vec<Val>)
+    /// A mesh in the scene's `Meshes`.
+    Mesh(u32)
+    Lambda(Lambda)
+}
+
+pub fn fault(msg: str) -> Fault { Fault { msg: msg.clone() } }
+
+pub fn Val.is_truthy(v: Val) -> bool {
+    match v {
+        .Bool(b) => b
+        .Num(n) => n != 0.0
+        .Str(s) => !s.is_empty()
+        .List(xs) => !xs.is_empty()
+        _ => true
+    }
+}
+
+pub fn Val.as_num(v: Val, ctx: str) -> f64 fails { Fault } {
+    match v {
+        .Num(n) => n
+        .Axis(s) => fail fault("$ctx: expected number, got axis name '$s' (assign a number to '$s' before use)")
+        _ => fail fault("$ctx: expected number")
+    }
+}
+
+pub fn Val.as_bool(v: Val, ctx: str) -> bool fails { Fault } {
+    match v {
+        .Bool(b) => b
+        .Num(n) => n != 0.0
+        _ => fail fault("$ctx: expected bool")
+    }
+}
+
+pub fn Val.as_text(v: Val, ctx: str) -> str fails { Fault } {
+    match v {
+        .Str(s) | .Axis(s) => s.clone()
+        _ => fail fault("$ctx: expected string")
+    }
+}
+
+pub fn Val.as_mesh(v: Val, ctx: str) -> u32 fails { Fault } {
+    match v {
+        .Mesh(m) => m
+        _ => fail fault("$ctx: expected mesh")
+    }
+}
+
+pub fn Val.as_point(v: Val, ctx: str) -> V3 fails { Fault } {
+    match v {
+        .Triple(p) => p
+        .List(xs) if xs.len() == 3 => v3(xs[0].as_num(ctx)?, xs[1].as_num(ctx)?, xs[2].as_num(ctx)?)
+        _ => fail fault("$ctx: expected 3-tuple (x, y, z)")
+    }
+}
+
+/// One point or a list of points.
+pub fn Val.as_points(v: Val, ctx: str) -> Vec<V3> fails { Fault } {
+    match v {
+        .Triple(p) => [p]
+        .List(xs) => {
+            // Three items with no tuple among them can only be one point.
+            if xs.len() == 3 && (xs[0] is .Num(_) || !xs.any({ x => x is .List(_) | .Triple(_) })) { return [v.as_point(ctx)?] }
+            let out = Vec.with_capacity<V3>(xs.len())
+            for x in xs { out.push(x.as_point(ctx)?) }
+            out
+        }
+        _ => fail fault("$ctx: expected (x,y,z) or [(x,y,z), ...]")
+    }
+}
+
+/// Colour channels with alpha last.
+pub fn Val.as_rgba(v: Val, ctx: str) -> [f32; 4] fails { Fault } {
+    match v {
+        .Triple(p) => [p.x.to_f32(), p.y.to_f32(), p.z.to_f32(), 1.0]
+        .List(xs) if xs.len() == 3 || xs.len() == 4 => {
+            let r = xs[0].as_num(ctx)?.to_f32()
+            let g = xs[1].as_num(ctx)?.to_f32()
+            let b = xs[2].as_num(ctx)?.to_f32()
+            [r, g, b, if xs.len() == 4 { xs[3].as_num(ctx)?.to_f32() } else { 1.0 }]
+        }
+        _ => fail fault("$ctx: expected RGB (r, g, b) or RGBA (r, g, b, a) tuple")
+    }
+}
+
+/// A list of `(a, b)` pairs.
+pub fn Val.as_pairs(v: Val, ctx: str) -> Vec<P2> fails { Fault } {
+    let .List(xs) = v else { fail fault("$ctx: expected list of (a, b) pairs") }
+    let out = Vec.with_capacity<P2>(xs.len())
+    for x in xs {
+        match x {
+            .List(p) if p.len() == 2 => out.push(P2 { x: p[0].as_num(ctx)?, y: p[1].as_num(ctx)? })
+            _ => fail fault("$ctx: expected list of (a, b) pairs")
+        }
+    }
+    out
+}
+
+/// One outline, or a list of outlines.
+pub fn Val.as_region(v: Val, ctx: str) -> Vec<Vec<P2>> fails { Fault } {
+    let .List(xs) = v else { fail fault("$ctx: expected 2D loop [(x,y),...] or region [[(x,y),...], ...]") }
+    if xs.is_empty() { return [] }
+    if xs[0] is .List(p) && p.len() == 2 && p[0] is .Num(_) && p[1] is .Num(_) { return [v.as_pairs(ctx)?] }
+    let out = Vec.new<Vec<P2>>()
+    for x in xs { out.push(x.as_pairs(ctx)?) }
+    out
+}
+
+/// A lathe profile: pairs, or triples in the plane z = 0.
+pub fn Val.as_profile(v: Val, ctx: str) -> Vec<P2> fails { Fault } {
+    let .List(xs) = v else { fail fault("$ctx: expected list of (r, z) pairs") }
+    let out = Vec.with_capacity<P2>(xs.len())
+    for x in xs {
+        match x {
+            .List(p) if p.len() == 2 => out.push(P2 { x: p[0].as_num(ctx)?, y: p[1].as_num(ctx)? })
+            .Triple(_) => out.push(flat_point(x.as_point(ctx)?, ctx)?)
+            .List(p) if p.len() == 3 => {
+                let _ = p[2].as_num(ctx)?
+                out.push(flat_point(x.as_point(ctx)?, ctx)?)
+            }
+            _ => fail fault("$ctx: expected list of (r, z) pairs")
+        }
+    }
+    out
+}
+
+fn flat_point(p: V3, ctx: str) -> P2 fails { Fault } {
+    if p.z.abs() > 1e-6 { fail fault("$ctx: 3D revolve profile points must lie in the z=0 plane (got z=${num(p.z)})") }
+    P2 { x: p.x, y: p.y }
+}
+
+pub fn Val.as_pivot(v: Val, ctx: str) -> Pivot fails { Fault } {
+    if v is .Triple(_) | .List(_) { return .Point(v.as_point(ctx)?) }
+    let name = std.text.ascii_lower_str(v.as_text(ctx)?.trim())
+    match name {
+        "origin" | "world" => .Origin
+        "center" | "centre" => .Center
+        "base" | "bottom" => .Base
+        _ => fail fault("$ctx: unknown pivot '$name' (expected origin, center, base, or a point (x,y,z))")
+    }
+}
+
+/// A list as its items; `None` for anything else.
+pub fn Val.items(v: Val) -> Option<Vec<Val>> {
+    match v {
+        .List(xs) => .Some(xs.clone())
+        .Triple(p) => .Some([.Num(p.x), .Num(p.y), .Num(p.z)])
+        _ => .None
+    }
+}
+
+/// How many items a list has, or characters a string.
+pub fn Val.count(v: Val) -> Option<u64> {
+    match v {
+        .Triple(_) => .Some(3)
+        .List(xs) => .Some(xs.len())
+        .Str(s) | .Axis(s) => {
+            let n: u64 = 0
+            for _ in s.chars() { n += 1 }
+            .Some(n)
+        }
+        _ => .None
+    }
+}
+
+/// Whether the value is a mesh or holds one at any depth.
+pub fn Val.holds_mesh(v: Val) -> bool {
+    match v {
+        .Mesh(_) => true
+        .List(xs) => xs.any({ x => x.holds_mesh() })
+        _ => false
+    }
+}
+
+/// What an error calls a value that is no list. `quote` goes around numbers and bools.
+fn Val.kind_of(v: Val, quote: str) -> str {
+    match v {
+        .Num(n) => "number $quote${num(n)}$quote"
+        .Bool(b) => "bool $quote$b$quote"
+        .Str(s) | .Axis(s) => "string \"$s\""
+        .Mesh(_) => "a mesh"
+        .Lambda(_) => "a function"
+        .List(_) | .Triple(_) => "a list"
+    }
+}
+
+/// -0 becomes 0; every other number is unchanged.
+pub fn plus_zero(v: f64) -> f64 { v + 0.0 }
+
+/// `(a // b, a % b)` with the sign of `b` on the remainder, or `None` for a zero divisor.
+pub fn floored_div(a: f64, b: f64) -> Option<(f64, f64)> {
+    if b == 0.0 { return .None }
+    let rem = a % b
+    let quot = ((a - rem) / b).round()
+    if (rem < 0.0 && b > 0.0) || (rem > 0.0 && b < 0.0) {
+        rem += b
+        quot -= 1.0
+    }
+    .Some((plus_zero(quot), plus_zero(rem)))
+}
+
+pub fn finite(v: f64, ctx: str) -> f64 fails { Fault } {
+    if !v.is_finite() { fail fault("$ctx: non-finite numeric result (${num(v)})") }
+    v
+}
+
+/// A count such as `segs`: a whole number from 0 to 1e9.
+pub fn whole(v: f64, what: str, ctx: str) -> u64 fails { Fault } {
+    if v.fract() != 0.0 || !(v >= 0.0 && v <= 1e9) {
+        fail fault("$ctx: $what must be whole numbers >= 0 and at most 1e9 (got ${num(v)})")
+    }
+    v.to_u64()
+}
+
+pub fn count_of(v: f64, ctx: str) -> u64 fails { Fault } { whole(v, "counts such as segs, levels, n and degree", ctx)? }
+
+/// The numbers of `range(stop)`, `range(start, stop)` or `range(start, stop, step)`.
+pub fn expand_range(args: Args) -> Vec<Val> fails { Fault } {
+    let ctx = args.ctx
+    if !args.kw.is_empty() {
+        fail fault("$ctx: range() takes positional arguments only: range(stop) or range(start, stop, step)")
+    }
+    let n = args.pos.len()
+    if n == 0 || n > 3 { fail fault("$ctx: range() takes 1 to 3 arguments, got $n") }
+    let v = Vec.new<i64>()
+    for a in args.pos {
+        let x = a.as_num(ctx)?
+        if x.fract() != 0.0 || !(x.abs() <= 1e9) {
+            fail fault("$ctx: range() arguments must be whole integers from -1e9 to 1e9 (got ${num(x)})")
+        }
+        v.push(x.to_i64())
+    }
+    let start = if n == 1 { 0 } else { v[0] }
+    let stop = if n == 1 { v[0] } else { v[1] }
+    let step = if n == 3 { v[2] } else { 1 }
+    if step == 0 { fail fault("$ctx: range() step must not be 0") }
+    let span = if step > 0 { stop - start } else { start - stop }
+    let stride = if step > 0 { step } else { -step }
+    let count = if span > 0 { (span + stride - 1) / stride } else { 0 }
+    if count > MAX_COMP_ITEMS.to_i64() {
+        fail fault("$ctx: range count ($count) exceeds limit ($MAX_COMP_ITEMS). Split into ranges of $MAX_COMP_ITEMS or fewer, one call each")
+    }
+    let out = Vec.with_capacity<Val>(count.to_u64())
+    for i in 0..count { out.push(.Num((start + i * step).to_f64())) }
+    out
+}
+
+/// What a comprehension walks over when its source is no `range(...)`.
+pub fn loop_items(v: Val, ctx: str) -> Vec<Val> fails { Fault } {
+    let .Some(xs) = v.items() else { fail fault("$ctx: expected 'range(...)' or list after 'in', got ${v.kind_of("")}") }
+    if xs.len() > MAX_COMP_ITEMS {
+        fail fault("$ctx: list length (${xs.len()}) exceeds limit ($MAX_COMP_ITEMS). Split the list into chunks of $MAX_COMP_ITEMS or fewer")
+    }
+    xs
+}
+
+/// The `want` values of item `index` of `count`.
+pub fn unpack(v: Val, want: u64, index: u64, count: u64, ctx: str) -> Vec<Val> fails { Fault } {
+    let problem = match v.items() {
+        .Some(xs) => {
+            if xs.len() == want { return xs.clone() }
+            "has ${xs.len()} values, expected $want"
+        }
+        .None => "is ${v.kind_of("'")}, expected $want value${if want == 1 { "" } else { "s" }}"
+    }
+    fail fault("$ctx: element ${index + 1} of $count $problem")
+}
+
+/// The positions `[start:stop:step]` picks from `n` items.
+fn slice_picks(n: i64, start: Option<i64>, stop: Option<i64>, step: i64) -> Vec<u64> {
+    let lo: i64 = if step > 0 { 0 } else { -1 }
+    let hi = if step > 0 { n } else { n - 1 }
+    let from = if start is .Some(v) { std.num.clamp(if v < 0 { n + v } else { v }, lo, hi) } else if step > 0 { 0 } else { n - 1 }
+    let to = if stop is .Some(v) { std.num.clamp(if v < 0 { n + v } else { v }, lo, hi) } else if step > 0 { n } else { -1 }
+    let out = Vec.new<u64>()
+    let i = from
+    while (step > 0 && i < to) || (step < 0 && i > to) {
+        out.push(i.to_u64())
+        i += step
+    }
+    out
+}
+
+fn chars_of(s: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let i: u64 = 0
+    while i < s.len() {
+        let end = i + 1
+        while end < s.len() && !s.is_char_boundary(end) { end += 1 }
+        let c: view str = s[i..end]
+        out.push(c.to_owned())
+        i = end
+    }
+    out
+}
+
+pub fn Val.sliced(v: Val, start: Option<i64>, stop: Option<i64>, step: i64, line: u64) -> Val fails { Fault } {
+    if v is .Str(s) {
+        let chars = chars_of(s)
+        let out = ""
+        for i in slice_picks(chars.len().to_i64(), start, stop, step) { out.push(chars[i]) }
+        return .Str(out)
+    }
+    let .Some(xs) = v.items() else { fail fault("line $line: slicing with [start:stop:step] requires a list or string") }
+    let out = Vec.new<Val>()
+    for i in slice_picks(xs.len().to_i64(), start, stop, step) { out.push(xs[i].clone()) }
+    .List(out)
+}
+
+pub fn Val.item_at(v: Val, i: i64, line: u64) -> Val fails { Fault } {
+    let chars = Vec.new<str>()
+    let list = Vec.new<Val>()
+    let what = "list"
+    match v {
+        .Str(s) => {
+            chars = chars_of(s)
+            what = "string"
+        }
+        .List(xs) => {
+            let n = xs.len().to_i64()
+            let at = if i < 0 { n + i } else { i }
+            if at >= 0 && at < n { return xs[at.to_u64()].clone() }
+            fail fault("line $line: index $i out of range for list of length $n")
+        }
+        .Triple(_) => { list = v.items() ?? [] }
+        _ => {
+            let kind = match v {
+                .Num(_) => "number"
+                .Bool(_) => "boolean"
+                .Axis(_) => "axis"
+                .Mesh(_) => "mesh"
+                _ => "function"
+            }
+            fail fault("line $line: cannot index into $kind with [...] (only lists, tuples and strings are indexable)")
+        }
+    }
+    let n = (chars.len() + list.len()).to_i64()
+    let at = if i < 0 { n + i } else { i }
+    if at < 0 || at >= n { fail fault("line $line: index $i out of range for $what of length $n") }
+    if list.is_empty() { .Str(chars[at.to_u64()].clone()) } else { list[at.to_u64()].clone() }
+}
+
+fn sign_of(t: Tok) -> str {
+    match t {
+        .EqEq => "=="
+        .BangEq => "!="
+        .Lt => "<"
+        .Le => "<="
+        .Gt => ">"
+        _ => ">="
+    }
+}
+
+pub fn Tok.is_comparison(t: Tok) -> bool { t is .EqEq | .BangEq | .Lt | .Le | .Gt | .Ge }
+
+/// Compare two values. Returns the verdict and, for a failed `assert`, what was expected.
+pub fn compare(op: Tok, a: Val, b: Val, ctx: str) -> (bool, str) fails { Fault } {
+    let sign = sign_of(op)
+    if a is .Num(x) && b is .Num(y) {
+        if !x.is_finite() || !y.is_finite() { fail fault("$ctx: non-finite number in comparison (${num(x)} $sign ${num(y)})") }
+        let tol = 1e-9 * (1.0 + x.abs().max(y.abs()))
+        let ok = match op {
+            .EqEq => (x - y).abs() <= tol
+            .BangEq => (x - y).abs() > tol
+            .Lt => x < y
+            .Le => x <= y + 1e-12
+            .Gt => x > y
+            _ => x >= y - 1e-12
+        }
+        let delta = std.text.fmt_f64_fixed_ties_even(x - y, 6)
+        let plus = if delta.starts_with("-") { "" } else { "+" }
+        return (ok, "expected ${fixed(x, 6)} $sign ${fixed(y, 6)} (delta=$plus$delta)")
+    }
+    let same = false
+    let what = ""
+    let shown = ""
+    if a is .Bool(x) && b is .Bool(y) {
+        same = x == y
+        what = "booleans"
+        shown = "expected $x $sign $y"
+    } else if a is .Str(x) | .Axis(x) && b is .Str(y) | .Axis(y) {
+        same = x == y
+        what = "strings"
+        shown = "expected \"$x\" $sign \"$y\""
+    } else if a.items() is .Some(xs) && b.items() is .Some(ys) {
+        same = xs.len() == ys.len()
+        for i in 0..xs.len() {
+            if !same { break }
+            same = compare(.EqEq, xs[i], ys[i], ctx)?.0
+        }
+        what = "lists"
+        shown = "expected list (len ${xs.len()}) $sign list (len ${ys.len()})"
+    } else {
+        if a is .Axis(s) && b is .Num(_) { fail fault("$ctx: expected number, got axis name '$s' (assign a number to '$s' before use)") }
+        if a is .Num(_) && b is .Axis(s) { fail fault("$ctx: expected number, got axis name '$s' (assign a number to '$s' before use)") }
+        fail fault("$ctx: cannot compare incompatible values with '$sign'")
+    }
+    if op != .EqEq && op != .BangEq { fail fault("$ctx: operator '$sign' is not valid for $what (use '==' or '!=')") }
+    (same == (op == .EqEq), shown)
+}
+
+/// A number with a fixed count of decimals, the way Rust's `{:.n}` prints it.
+pub fn fixed(x: f64, decimals: u64) -> str { std.text.fmt_f64_fixed_ties_even(x, decimals) }

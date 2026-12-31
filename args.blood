@@ -1,0 +1,204 @@
+namespace sculta
+
+/// No name: the argument was not a single word.
+pub const UNNAMED: u32 = std.u32.MAX
+
+pub struct Named {
+    pub key: str
+    pub val: Val
+    /// The word the value was written as, or `UNNAMED`.
+    pub word: u32
+}
+
+/// The arguments of one call, with the text that starts its error messages.
+pub struct Args {
+    pub ctx: str
+    pub pos: Vec<Val>
+    pub words: Vec<u32>
+    pub kw: Vec<Named>
+}
+
+pub fn Args.has(a: Args, key: str) -> bool {
+    for k in a.kw {
+        if k.key == key { return true }
+    }
+    false
+}
+
+/// The keyword argument under the first of `keys` that was given.
+pub fn Args.key(a: Args, keys: [str]) -> Option<view Val> {
+    for key in keys {
+        for i in 0..a.kw.len() {
+            if a.kw[i].key == key { return .Some(a.kw[i].val) }
+        }
+    }
+    .None
+}
+
+/// A keyword argument, or else the positional one.
+pub fn Args.arg(a: Args, i: u64, keys: [str]) -> Option<view Val> {
+    if a.key(keys) is .Some(v) { return .Some(v) }
+    a.pos.get_view(i)
+}
+
+/// A positional argument, or else the keyword one.
+pub fn Args.pos_first(a: Args, i: u64, keys: [str]) -> Option<view Val> {
+    if a.pos.get_view(i) is .Some(v) { return .Some(v) }
+    a.key(keys)
+}
+
+/// A required number.
+pub fn Args.num(a: Args, i: u64, keys: [str]) -> f64 fails { Fault } {
+    if a.arg(i, keys) is .Some(v) { return v.as_num(a.ctx)? }
+    fail fault("${a.ctx}: missing argument '${keys[0]}' (pos $i)")
+}
+
+pub fn Args.num_or(a: Args, i: u64, keys: [str], other: f64) -> f64 fails { Fault } {
+    if a.arg(i, keys) is .Some(v) { v.as_num(a.ctx)? } else { other }
+}
+
+pub fn Args.count_or(a: Args, i: u64, keys: [str], other: u64) -> u64 fails { Fault } {
+    count_of(a.num_or(i, keys, other.to_f64())?, a.ctx)?
+}
+
+/// A number by position only, as `move`, `rot` and `scale` take them.
+pub fn Args.at_or(a: Args, i: u64, other: f64) -> f64 fails { Fault } {
+    if a.pos.get_view(i) is .Some(v) { v.as_num(a.ctx)? } else { other }
+}
+
+pub fn Args.flag_or(a: Args, i: u64, keys: [str], other: bool) -> bool fails { Fault } {
+    if a.arg(i, keys) is .Some(v) { v.as_bool(a.ctx)? } else { other }
+}
+
+pub fn edit_distance(a: str, b: str) -> u64 {
+    let xs = chars_of(a)
+    let ys = chars_of(b)
+    let prev = Vec.with_capacity<u64>(ys.len() + 1)
+    for j in 0..ys.len() + 1 { prev.push(j) }
+    for i in 0..xs.len() {
+        let row = Vec.with_capacity<u64>(ys.len() + 1)
+        row.push(i + 1)
+        for j in 0..ys.len() {
+            let swap = prev[j] + (if xs[i] == ys[j] { 0 } else { 1 })
+            row.push(std.num.min(std.num.min(prev[j + 1] + 1, row[j] + 1), swap))
+        }
+        prev = move row
+    }
+    prev[ys.len()]
+}
+
+/// Refuse keywords the function does not know. `keywords` is a space-separated list or `*`.
+pub fn Args.check_keywords(a: Args, keywords: str) fails { Fault } {
+    if a.kw.is_empty() || keywords == "*" { return }
+    let known = if keywords.is_empty() { [] } else { keywords.split(" ") }
+    let bad = Vec.new<str>()
+    for k in a.kw {
+        if !known.contains(k.key) { bad.push(k.key.clone()) }
+    }
+    if bad.is_empty() { return }
+    bad.sort()
+    if known.is_empty() { fail fault("${a.ctx}: unknown keyword argument '${bad[0]}' (accepts positional arguments only)") }
+    let near = ""
+    let best: u64 = 3
+    for k in known {
+        let d = edit_distance(bad[0], k)
+        if d < best {
+            best = d
+            near = " — did you mean '$k'?"
+        }
+    }
+    fail fault("${a.ctx}: unknown keyword argument '${bad[0]}'$near (valid: ${std.text.join(known, ", ")})")
+}
+
+pub fn Args.check(a: Args, rule: Option<Rule>) fails { Fault } {
+    let .Some(r) = rule else { return }
+    a.check_keywords(r.keywords)?
+    let n = a.pos.len()
+    if n <= r.most { return }
+    let tail = if r.keywords.is_empty() || r.keywords == "*" { "" } else { "; keywords: ${r.keywords.replace(" ", ", ")}" }
+    fail fault("${a.ctx}: takes at most ${r.most} positional argument(s), got $n$tail")
+}
+
+/// `x`, `y` or `z` from an axis argument, or `None` when there is none.
+pub fn axis_name(v: Option<view Val>, ctx: str) -> Option<str> fails { Fault } {
+    let .Some(a) = v else { return .None }
+    if a is .Str(s) | .Axis(s) { return .Some(s.clone()) }
+    let got = match a {
+        .Num(n) => num(n)
+        .Bool(b) => "$b"
+        .List(_) | .Triple(_) => "a list"
+        .Lambda(_) => "a function"
+        _ => "a mesh"
+    }
+    fail fault("$ctx: invalid axis: got $got, not x, y or z (quote the axis if a variable or part has that name)")
+}
+
+/// The first letter of an axis argument, lower case; z when there is none.
+pub fn axis_letter(v: Option<view Val>, ctx: str) -> str fails { Fault } {
+    let .Some(s) = axis_name(v, ctx)? else { return "z" }
+    if s.is_empty() { fail fault("$ctx: invalid axis '' (use x, y, z)") }
+    std.text.ascii_lower_str(chars_of(s)[0])
+}
+
+/// What to add to an unknown-name error: a suggestion if there is one, then every accepted name.
+pub fn unknown_name_hint(name: str, known: Vec<str>) -> str {
+    let accepted = "; accepted: ${std.text.join(known, ", ")}"
+    let lower = std.text.ascii_lower_str(name)
+    if synonym(lower) is .Some(s) {
+        return if s.1 { " (did you mean '${s.0}'?)$accepted" } else { " (${s.0})" }
+    }
+    let hint = match lower {
+        "camera" | "light" | "lamp" | "sun" | "spot" | "point_light" | "spot_light" | "sun_light" | "area_light" | "env" | "sky" | "world" => " (frame a preview with the native CLI `sculta render --camera frame.json --out preview.png scene.sculta`. Add lights in a renderer such as Jolteon)"
+        "lean" | "tilt" | "slant" | "skew" | "shear" => " (use rot(rx, ry, rz) to tilt rigidly, or | deform(\"shear\", axis=z, angle=15, dir=x) / | deform(\"bend\", axis=z, angle=30) to slant or curve geometry)"
+        "bend" | "twist" | "taper" => " (use | deform(\"$lower\", axis=z, ...); run inspect(topic=\"deform\") for options)"
+        _ => ""
+    }
+    if hint.is_empty() {
+        let best = std.u64.MAX
+        let near = ""
+        for k in known {
+            let d = edit_distance(lower, k)
+            // Ties go to the alphabetically first name.
+            if d < best || (d == best && k < near) {
+                best = d
+                near = k.clone()
+            }
+        }
+        if best <= std.num.max(name.len() / 3, 2) { hint = " (did you mean '$near'?)" }
+    }
+    "$hint$accepted"
+}
+
+/// Names from other modellers: ours with `true`, or advice with `false`.
+fn synonym(name: str) -> Option<(str, bool)> {
+    let rename = match name {
+        "cube" | "cuboid" | "block" => "box"
+        "ball" => "sphere"
+        "donut" | "doughnut" => "torus"
+        "difference" | "subtract" | "minus" => "cut"
+        "intersection" => "intersect"
+        "fuse" | "join" | "merge" | "combine" => "add"
+        "translated" | "moved" => "move"
+        "rotated" => "rot"
+        "scaled" => "scale"
+        "mirrored" => "mirror"
+        "fillet" | "chamfer" => "bevel"
+        "hollow" => "shell"
+        "subdivide" => "subsurf"
+        "colour" => "color"
+        "linear_pattern" => "array"
+        "polar_pattern" | "circular_pattern" | "polar_array" => "radial"
+        _ => ""
+    }
+    if !rename.is_empty() { return .Some((rename, true)) }
+    let hint = match name {
+        "hole" | "cbore_hole" | "csk_hole" | "cborehole" | "cskhole" => "no hole op: | cut(cyl(r, h)) with h taller than the part"
+        "linear_extrude" | "polygon" | "polyline" => "use extrude2d([(x,y),...], z0, z1)"
+        "rotate_extrude" => "use revolve([(r,z),...])"
+        "hull" => "no hull op; use loft([(z,[(x,y),...]),...]) or revolve(...)"
+        "minkowski" => "no minkowski op; use bevel(edges, w, segs=3) or shell(t)"
+        "workplane" => "no workplanes: name = box(...) | cut(...)"
+        _ => return .None
+    }
+    .Some((hint, false))
+}

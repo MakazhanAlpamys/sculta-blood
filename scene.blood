@@ -1,0 +1,496 @@
+namespace sculta
+
+@derive(Copy, Eq)
+pub enum Unit {
+    Micrometer
+    Millimeter
+    Centimeter
+    Meter
+    Inch
+    Foot
+}
+
+pub fn Unit.parse(s: str) -> Unit fails { Fault } {
+    let name = std.text.ascii_lower_str(s.trim())
+    match name {
+        "um" | "micron" | "microns" | "micrometer" | "micrometers" | "micrometre" | "micrometres" => .Micrometer
+        "mm" | "millimeter" | "millimeters" | "millimetre" | "millimetres" => .Millimeter
+        "cm" | "centimeter" | "centimeters" | "centimetre" | "centimetres" => .Centimeter
+        "m" | "meter" | "meters" | "metre" | "metres" => .Meter
+        "in" | "inch" | "inches" => .Inch
+        "ft" | "foot" | "feet" => .Foot
+        _ => fail fault("unknown unit '$name' (valid: m, cm, mm, um, in, ft)")
+    }
+}
+
+pub fn Unit.symbol(u: Unit) -> str {
+    match u {
+        .Micrometer => "um"
+        .Millimeter => "mm"
+        .Centimeter => "cm"
+        .Meter => "m"
+        .Inch => "in"
+        .Foot => "ft"
+    }
+}
+
+pub fn Unit.meters(u: Unit) -> f64 {
+    match u {
+        .Micrometer => 1e-6
+        .Millimeter => 1e-3
+        .Centimeter => 1e-2
+        .Meter => 1.0
+        .Inch => 0.0254
+        .Foot => 0.3048
+    }
+}
+
+/// Every mesh of a run. Values hold an index. A mesh nobody has named is a temporary, and the next
+/// operation may reuse it instead of copying it.
+pub struct Meshes {
+    items: Vec<Mesh>
+    named: Vec<bool>
+}
+
+pub fn Meshes.put(mut s: Meshes, move m: Mesh) -> u32 {
+    s.items.push(move m)
+    s.named.push(false)
+    (s.items.len() - 1).to_u32()
+}
+
+pub fn Meshes.at(s: Meshes, id: u32) -> view Mesh { s.items[id.to_u64()] }
+
+/// The mesh to edit: the temporary itself, or a copy of a named one.
+pub fn Meshes.take(mut s: Meshes, id: u32) -> Mesh {
+    let i = id.to_u64()
+    if s.named[i] { return s.items[i].clone() }
+    std.mem.replace(mut s.items[i], Mesh.new())
+}
+
+/// Mark every mesh inside `v` as named.
+pub fn Meshes.keep(mut s: Meshes, v: Val) {
+    match v {
+        .Mesh(id) => { s.named[id.to_u64()] = true }
+        .List(xs) => {
+            for x in xs { s.keep(x) }
+        }
+        _ => {}
+    }
+}
+
+pub struct Part {
+    pub name: str
+    pub mesh: u32
+    pub stats: Stats
+}
+
+/// What a checkpoint saves.
+pub struct State {
+    /// Sorted by name.
+    pub parts: Vec<Part>
+    /// Part names, the newest assignment last.
+    pub order: Vec<str>
+    pub scalars: Map<str, f64>
+    pub unit: Unit
+    pub chord_tol: Option<f64>
+    /// A round shape needed more sides than allowed to meet `chord_tol`.
+    pub chord_capped: bool
+    pub groups: Map<str, str>
+    pub group_pivots: Map<str, Pivot>
+    pub pivot: Pivot
+    pub smooth_deg: Option<f64>
+    /// Parts that went into another part.
+    pub consumed: Vec<str>
+}
+
+pub struct Scene {
+    pub state: State
+    pub meshes: Meshes
+    pub checkpoints: Map<str, State>
+    pub undo: Vec<State>
+    pub strict: bool
+    pub warnings: Vec<str>
+    pub notes: Vec<str>
+    pub ops: u32
+}
+
+pub const MAX_FACES: u64 = 200_000
+pub const MAX_STATEMENTS: u64 = 4096
+
+pub fn Scene.new() -> Scene {
+    let state = State {
+        parts: []
+        order: []
+        scalars: Map.new()
+        unit: .Meter
+        chord_tol: .None
+        chord_capped: false
+        groups: Map.new()
+        group_pivots: Map.new()
+        pivot: .Origin
+        smooth_deg: .None
+        consumed: []
+    }
+    Scene {
+        state
+        meshes: Meshes { items: [], named: [] }
+        checkpoints: Map.new()
+        undo: []
+        strict: true
+        warnings: []
+        notes: []
+        ops: 0
+    }
+}
+
+pub fn Scene.next_op(mut s: Scene) -> u32 {
+    s.ops += 1
+    s.ops
+}
+
+pub fn Scene.warn(mut s: Scene, text: str) { s.warnings.push(text.clone()) }
+
+/// Where `name` is in the sorted parts, or where it would go.
+fn Scene.slot(s: Scene, name: str) -> (u64, bool) {
+    for i in 0..s.state.parts.len() {
+        if s.state.parts[i].name == name { return (i, true) }
+        if s.state.parts[i].name > name { return (i, false) }
+    }
+    (s.state.parts.len(), false)
+}
+
+pub fn Scene.find(s: Scene, name: str) -> Option<u32> {
+    let (i, found) = s.slot(name)
+    if found { .Some(s.state.parts[i].mesh) } else { .None }
+}
+
+fn unknown_part(s: Scene, name: str) -> Fault {
+    let names = Vec.new<str>()
+    for p in s.state.parts { names.push(p.name.clone()) }
+    fault("unknown part '$name' (existing parts: ${if names.is_empty() { "none" } else { std.text.join(names, ", ") }})")
+}
+
+pub fn Scene.last_part(s: Scene) -> Option<str> { s.state.order.get_cloned(s.state.order.len().wrapping_sub(1)) }
+
+fn drop_name(mut names: Vec<str>, name: str) { names.retain { n => n != name } }
+
+/// Check a mesh and store it as part `name`, the newest one.
+pub fn Scene.set_part(mut s: Scene, name: str, id: u32) fails { Fault } {
+    let faces = s.meshes.at(id).faces.len()
+    if faces > MAX_FACES {
+        fail fault("operation failed: part '$name' has $faces faces, exceeding safety budget ($MAX_FACES). Lower segs/subsurf levels, decimate(), or split into separate parts / inst()")
+    }
+    let stats = s.meshes.at(id).stats()
+    let place = id
+    if stats.boundary_edges == 0 && stats.signed_volume < 0.0 {
+        let m = s.meshes.take(id)
+        m.flip()
+        stats = m.stats()
+        place = s.meshes.put(move m)
+    }
+    if s.strict { check_solid_part(name, s.meshes.at(place), stats)? }
+    s.meshes.named[place.to_u64()] = true
+    let _ = s.state.scalars.shift_remove(name)
+    drop_name(mut s.state.consumed, name)
+    drop_name(mut s.state.order, name)
+    s.state.order.push(name.clone())
+    let (i, found) = s.slot(name)
+    if found {
+        s.state.parts[i] = Part { name: name.clone(), mesh: place, stats: move stats }
+    } else {
+        s.state.parts.insert(i, Part { name: name.clone(), mesh: place, stats: move stats }) ?? ()
+    }
+}
+
+/// The promises strict mode makes about every part.
+fn check_solid_part(name: str, m: Mesh, s: Stats) fails { Fault } {
+    let why = ""
+    if m.faces.is_empty() {
+        why = "empty result: no geometry is left (for cut/intersect the tool contains the part, the operands do not overlap, or what remains is thinner than the boolean tolerance)"
+    } else if !s.watertight {
+        why = "non-manifold result (WT=${s.watertight}, CW=${s.consistent_winding}, NM=${s.non_manifold_edges}, NMV=${s.non_manifold_verts}, B=${s.boundary_edges}, NaN=${s.nan_verts})"
+    } else if s.has_no_volume() {
+        why = "zero or negligible volume result (vol=${sci(s.signed_volume, 3)}, vol/area^1.5=${sci(s.compactness(), 1)}, minimum ${sci(MIN_COMPACTNESS, 0)})"
+    }
+    if !why.is_empty() { fail Fault { msg: broken_promise(name, why), strict: true } }
+}
+
+pub fn broken_promise(part: str, why: str) -> str { "invariant violation on '$part': $why (auto-rolled back)" }
+
+pub fn Scene.remove_part(mut s: Scene, name: str) fails { Fault } {
+    let (i, found) = s.slot(name)
+    if !found { fail unknown_part(s, name) }
+    let _ = s.state.parts.remove(i) catch { NotFound => fail unknown_part(s, name) }
+    let _ = s.state.groups.shift_remove(name)
+    drop_name(mut s.state.consumed, name)
+    drop_name(mut s.state.order, name)
+}
+
+/// A slash-separated path without empty steps.
+fn clean_path(path: str) -> str {
+    let steps = Vec.new<str>()
+    for step in path.split("/") {
+        if !step.trim().is_empty() { steps.push(step.trim().clone()) }
+    }
+    std.text.join(steps, "/")
+}
+
+pub fn Scene.set_group(mut s: Scene, name: str, path: str) fails { Fault } {
+    if s.find(name) is .None { fail unknown_part(s, name) }
+    drop_name(mut s.state.consumed, name)
+    let clean = clean_path(path)
+    if clean.is_empty() {
+        let _ = s.state.groups.shift_remove(name)
+    } else {
+        s.state.groups.insert(name.clone(), clean)
+    }
+}
+
+pub fn Scene.set_group_pivot(mut s: Scene, path: str, pivot: Pivot) fails { Fault } {
+    let clean = clean_path(path)
+    if clean.is_empty() { fail fault("operation failed: group pivot requires a non-empty path") }
+    if pivot == Pivot.Origin {
+        let _ = s.state.group_pivots.shift_remove(clean)
+    } else {
+        s.state.group_pivots.insert(clean, pivot)
+    }
+}
+
+pub fn Scene.checkpoint(mut s: Scene, tag: str) {
+    let _ = s.checkpoints.shift_remove(tag)
+    if s.checkpoints.len() >= 64 {
+        let oldest = s.checkpoints.keys_view()[0].clone()
+        let _ = s.checkpoints.shift_remove(oldest)
+    }
+    s.checkpoints.insert(tag.clone(), s.state.clone())
+}
+
+pub fn Scene.rollback(mut s: Scene, tag: str) fails { Fault } {
+    let .Some(saved) = s.checkpoints.lookup(tag) else {
+        let tags = s.checkpoints.keys()
+        tags.sort()
+        fail fault("unknown checkpoint '$tag'${if tags.is_empty() { "" } else { " (existing checkpoints: ${std.text.join(tags, ", ")})" }}")
+    }
+    s.undo.push(std.mem.replace(mut s.state, move saved))
+    s.warnings.clear()
+    s.notes.clear()
+}
+
+/// Return to the state before the last evaluation. Answers whether there was one.
+pub fn Scene.undo_last(mut s: Scene) -> bool {
+    let saved = s.undo.pop() catch { NotFound => return false }
+    s.state = move saved
+    s.warnings.clear()
+    s.notes.clear()
+    true
+}
+
+/// A number in scientific notation the way Rust's `{:.ne}` prints it: `1.500e-7`.
+pub fn sci(x: f64, decimals: u64) -> str {
+    let s = std.text.fmt_f64_sci(x, decimals)
+    s.replace("e+", "e").replace("e-0", "e-").replace("e0", "e")
+}
+
+/// A volume with as many digits as it needs.
+pub fn volume_text(v: f64) -> str {
+    let a = v.abs()
+    if v != 0.0 && a < 0.001 { return sci(v, 2) }
+    fixed(v, if v != 0.0 && a < 0.01 { 5 } else { 3 })
+}
+
+/// A part as `observe` compares it with the state before the script.
+pub struct Mark {
+    pub name: str
+    pub volume: f64
+    pub faces: u64
+    pub verts: u64
+    pub components: u64
+    pub bounds: Bounds
+}
+
+pub fn Scene.marks(s: Scene) -> Vec<Mark> {
+    let out = Vec.new<Mark>()
+    for p in s.state.parts {
+        let st = p.stats
+        out.push(Mark {
+            name: p.name.clone()
+            volume: st.signed_volume.abs()
+            faces: st.faces
+            verts: st.verts
+            components: st.components
+            bounds: st.bounds
+        })
+    }
+    out
+}
+
+/// The answer to one evaluation.
+pub struct Report {
+    pub ok: bool
+    pub elapsed_ms: f64
+    pub diff: str
+    pub warnings: Vec<str>
+    pub text: str
+}
+
+fn point_text(p: V3) -> str { "[${fixed(p.x, 2)},${fixed(p.y, 2)},${fixed(p.z, 2)}]" }
+
+fn bounds_text(b: Bounds) -> str { "bbox=${point_text(b.min)}..${point_text(b.max)}" }
+
+fn Stats.line(s: Stats, name: str) -> str {
+    let sound = s.watertight && s.consistent_winding
+    let out = "- $name: V=${s.verts} F=${s.faces} WT=${if sound { "ok" } else { "BAD" }} NM=${s.non_manifold_edges} B=${s.boundary_edges}"
+    if !sound {
+        if s.non_manifold_verts > 0 { out.push(" NMV=${s.non_manifold_verts}") }
+        if !s.consistent_winding { out.push(" CW=BAD") }
+        if s.nan_verts > 0 { out.push(" NaN=${s.nan_verts}") }
+    }
+    out.push(" g=${s.genus} vol=${volume_text(s.signed_volume.abs())} ${bounds_text(s.bounds)} size=${point_text(s.bounds.size())}")
+    if !s.tags.is_empty() {
+        out.push("\n  tags:")
+        for i in 0..std.num.min(s.tags.len(), 8) { out.push(" ${s.tags[i].0}(${s.tags[i].1})") }
+    }
+    out
+}
+
+fn join_diff(mut diff: str, more: str) {
+    if !diff.is_empty() { diff.push("; ") }
+    diff.push(more)
+}
+
+/// What changed in a part, or `None` for a part that looks the same.
+fn change(old: Mark, s: Stats, mut diff: str) -> bool {
+    let volume = s.signed_volume.abs()
+    let dv = volume - old.volume
+    if dv.abs() <= old.volume.abs().max(volume.abs()) * 1e-9 { dv = 0.0 }
+    let df = s.faces.to_i64() - old.faces.to_i64()
+    let moved = s.bounds.min.sub(old.bounds.min).reach() > 1e-5 || s.bounds.max.sub(old.bounds.max).reach() > 1e-5
+    if dv != 0.0 || df != 0 {
+        let plus = if dv >= 0.0 { "+" } else { "" }
+        join_diff(mut diff, "${old.name}: vol $plus${volume_text(dv)} -> ${volume_text(volume)} | F ${if df >= 0 { "+" } else { "" }}$df")
+    } else if moved {
+        join_diff(mut diff, "${old.name}: ${bounds_text(s.bounds)}")
+    }
+    dv != 0.0 || df != 0 || moved || s.verts != old.verts || s.components != old.components
+}
+
+/// Describe the scene, against the parts it had before.
+pub fn Scene.observe(s: Scene, elapsed_ms: f64, before: [Mark]) -> Report {
+    let parts = s.state.parts.len()
+    let brief = before.is_empty() && parts > 6
+    let warnings = s.warnings.clone()
+    let body = ""
+    let diff = ""
+    let same = Vec.new<str>()
+    let sound = true
+    let next: u64 = 0
+    for p in s.state.parts {
+        let st = p.stats
+        let issue = false
+        if st.faces == 0 {
+            sound = false
+            issue = true
+            warnings.push("part '${p.name}' is empty: no geometry is left (for cut/intersect the tool contains the part, the operands do not overlap, or what remains is thinner than the boolean tolerance)")
+        } else if !st.watertight || !st.consistent_winding || st.has_no_volume() {
+            sound = false
+            issue = true
+            warnings.push("part '${p.name}' invalid solid (WT=${st.watertight} CW=${st.consistent_winding} NM=${st.non_manifold_edges} B=${st.boundary_edges} vol=${sci(st.signed_volume.abs(), 3)})")
+        }
+        if st.degenerate_faces > 0 {
+            issue = true
+            warnings.push("part '${p.name}' has ${st.degenerate_faces} micro-sliver faces")
+        }
+        while next < before.len() && before[next].name < p.name { next += 1 }
+        let changed = true
+        if next < before.len() && before[next].name == p.name {
+            changed = change(before[next], st, mut diff)
+        } else if !brief {
+            join_diff(mut diff, "+${p.name} (vol=${volume_text(st.signed_volume.abs())})")
+        }
+        if parts > 2 && !changed && !issue {
+            same.push(p.name.clone())
+        } else {
+            body.push("\n${st.line(p.name)}")
+        }
+    }
+    for old in before {
+        if s.find(old.name) is .None { join_diff(mut diff, "-${old.name}") }
+    }
+    if brief && diff.is_empty() { diff = "+$parts parts" }
+    if !same.is_empty() {
+        let count = same.len()
+        same.truncate(12)
+        body.push("\nunchanged($count): ${std.text.join(same, ", ")}")
+        if count > 12 { body.push(", +${count - 12} more") }
+        body.push(" (all WT=ok)")
+    }
+    let text = "${if sound { "OK" } else { "ERR" }} [${fixed(elapsed_ms, 2)}ms] parts=$parts"
+    if s.state.unit != Unit.Meter { text.push(" unit=${s.state.unit.symbol()}") }
+    text.push(body)
+    if !diff.is_empty() { text.push("\ndiff: $diff") }
+    if !warnings.is_empty() { text.push("\nWARN: ${std.text.join(warnings, " | ")}") }
+    for note in s.notes { text.push("\nquery: $note") }
+    Report { ok: sound && !(s.strict && s.state.chord_capped), elapsed_ms, diff, warnings: move warnings, text }
+}
+
+fn put_point(mut w: std.json.Writer, name: str, p: V3) {
+    w.key(name)
+    w.begin_array()
+    w.f64(p.x)
+    w.f64(p.y)
+    w.f64(p.z)
+    w.end_array()
+}
+
+fn Stats.put(s: Stats, mut w: std.json.Writer) {
+    w.begin_object()
+    w.field_u64("verts", s.verts)
+    w.field_u64("edges", s.edges)
+    w.field_u64("faces", s.faces)
+    w.field_u64("tris", s.tris)
+    w.field_i64("euler", s.euler)
+    w.field_i64("genus", s.genus)
+    w.field_bool("watertight", s.watertight)
+    w.field_bool("consistent_winding", s.consistent_winding)
+    w.field_u64("non_manifold_edges", s.non_manifold_edges)
+    w.field_u64("non_manifold_verts", s.non_manifold_verts)
+    w.field_u64("boundary_edges", s.boundary_edges)
+    w.field_u64("degenerate_faces", s.degenerate_faces)
+    w.field_u64("nan_verts", s.nan_verts)
+    w.field_u64("components", s.components)
+    w.field_f64("signed_volume", s.signed_volume)
+    w.field_f64("volume", s.signed_volume.abs())
+    w.field_f64("surface_area", s.surface_area)
+    put_point(mut w, "bbox_min", s.bounds.min)
+    put_point(mut w, "bbox_max", s.bounds.max)
+    put_point(mut w, "size", s.bounds.size())
+    w.key("tags")
+    w.begin_object()
+    for t in s.tags { w.field_u64(t.0, t.1) }
+    w.end_object()
+    w.end_object()
+}
+
+/// The report as one line of JSON.
+pub fn Scene.json(s: Scene, r: Report) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_bool("ok", r.ok)
+    w.field_bool("boolean_approximate", false)
+    w.field_f64("elapsed_ms", r.elapsed_ms)
+    w.key("parts")
+    w.begin_object()
+    for p in s.state.parts {
+        w.key(p.name)
+        p.stats.put(mut w)
+    }
+    w.end_object()
+    w.field_str("diff", r.diff)
+    w.key("warnings")
+    w.begin_array()
+    for text in r.warnings { w.str(text) }
+    w.end_array()
+    w.field_str("text", r.text)
+    w.end_object()
+    w.finish()
+}

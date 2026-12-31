@@ -1,0 +1,208 @@
+namespace sculta
+
+/// How a function or pipe operation may be called.
+pub struct Rule {
+    /// The most positional arguments.
+    pub most: u64
+    /// Accepted keywords, separated by spaces, or `*` when they are not checked.
+    pub keywords: str
+}
+
+const ANY: u64 = std.u64.MAX
+
+/// The rule for `name(...)`.
+pub fn call_rule(name: str) -> Option<Rule> {
+    let (most, keywords): (u64, str) = match name {
+        "sqrt" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "abs" | "deg" | "rad" | "floor" | "ceil" | "round" | "sign" | "exp" | "log" => (1, "x")
+        "atan2" => (2, "y x")
+        "min" | "max" => (ANY, "")
+        "clamp" => (3, "x lo hi")
+        "lerp" => (3, "a b t")
+        "smoothstep" => (3, "edge0 edge1 e0 e1 x")
+        "hypot" => (2, "a b x y")
+        "linspace" => (3, "start a stop b n count")
+        "rev" | "len" | "sum" => (1, "xs list")
+        "pow" => (2, "base exp")
+        "rand" => (2, "i seed")
+        "noise" => (4, "x y z seed")
+        "scatter" => (4, "part mesh p count n seed faces tag")
+        "bezier" => (2, "points pts segs segments")
+        "nurbs" | "bspline" => (3, "points pts degree deg segs segments weights")
+        "spline" | "curve" => (3, "points pts segs segments n closed")
+        "clearance" => (2, "a b analytic")
+        "swing_clear" => (7, "moving part a obstacle other b origin pivot at axis deg angle max_deg steps tol")
+        "slide_clear" => (6, "moving part a obstacle other b dir axis dist distance steps tol")
+        "grounded" => (3, "part p z tol")
+        "connected" => (2, "part p tol")
+        "section" | "section_loops" | "section_area" => (2, "part p z")
+        "volume" | "size_x" | "size_y" | "size_z" | "features" | "facts" => (1, "part p")
+        "rect2d" | "rrect" => (4, "w width h height at center r radius segs segments")
+        "circle2d" => (2, "r radius at center segs segments")
+        "ellipse2d" | "ellipse" => (3, "rx ry at center segs segments")
+        "superellipse" => (4, "a rx b ry n exp segs segments at center")
+        "lens" => (3, "a length l b width w segs segments at center")
+        "slot2d" => (3, "length len l width w at center segs segments")
+        "regpoly2d" => (3, "n sides r radius at center rot rotate")
+        "fillet2d" => (3, "points pts profile r radius segs segments closed")
+        "chamfer2d" => (2, "points pts profile d dist distance")
+        "offset2d" => (4, "points pts profile d delta dist join segs segments")
+        "union2d" | "cut2d" | "intersect2d" => (2, "a b other")
+        "smooth_add" | "sadd" | "smooth_cut" | "scut" | "smooth_intersect" | "sintersect" => (4, "a b other r radius k voxel_size size")
+        "repair" => (4, "mesh part weld_tol tol fill_holes fix_winding")
+        "checkpoint" | "rollback" | "del" | "remove" => (1, "name tag")
+        "group" => (2, "path name parts children pivot")
+        "inst" | "instance" => (ANY, "part mesh proto at pos rot rotate scale group parent name")
+        "units" | "unit" => (1, "name unit")
+        "chord_tol" => (1, "tol tolerance error")
+        "undo" => (0, "")
+        "range" => (3, "")
+        "box" => (3, "sx x w width sy y d depth sz z h height rot rotate at center z0")
+        "cyl" | "cylinder" | "prism" => (4, "r radius h height len length segs segments sides axis rot rotate at center z0")
+        "cone" | "frustum" => (4, "r0 r_bot r_bottom r1 r_top h height segs segments axis rot rotate at center z0")
+        "sphere" => (2, "r radius segs segments rings rot rotate at center z0")
+        "ellipsoid" => (5, "rx ry rz segs segments rings rot rotate at center z0")
+        "capsule" => (4, "r radius h height len length segs segments axis rot rotate at center z0")
+        "icosphere" => (2, "r radius subdiv subdivisions level levels rot rotate at center z0")
+        "torus" => (3, "R major r minor segs segments rings rot rotate at center z0")
+        "revolve" => (2, "profile points pts segs segments rot rotate at center z0")
+        "arc_tube" => (7, "center at rx r_x rz r_z start start_deg a0 end end_deg a1 r tube_r radius segs segments arc_segs rot rotate z0")
+        "tube" => (3, "points pts r radius segs segments closed scale_end taper scales cap rot rotate at center z0")
+        "extrude2d" => (3, "points pts z0 z1 d0 d1 y0 y1 x0 x1 plane holes rot rotate at center")
+        "pipe" | "hollow_cyl" => (5, "r_out ro outer r r_in ri inner h height len length segs segments axis rot rotate at center z0")
+        "loft" => (3, "sections profiles segs segments thickness t wall align exact interp interpolation steps subdivs rot rotate at center z0")
+        "sheet" => (3, "rows grid points pts thickness t wall wrap_u closed open rot rotate at center z0")
+        "nurbs_surface" => (7, "grid points pts ctrl weights degree_u deg_u degree_v deg_v tol tolerance thickness t wall wrap_u closed rot rotate at center z0")
+        "facets" => (3, "points pts verts faces thickness t wall offset tags rot rotate at center z0")
+        "thread" | "helix" => (5, "r_minor r_min r_in r0 r r_major r_maj r_out r1 major minor pitch p turns n length h height segs segments rot rotate at center z0")
+        "sweep" => (2, "profile path closed scale_end taper scales cap twist twist_deg up rot rotate at center z0")
+        "text3d" | "text" => (4, "text size h height depth d t font fontfile rot rotate at center z0")
+        "gear" => (7, "teeth z n module m h height pressure_angle pa bore bore_r helix helix_angle helix_steps steps internal rim rim_thickness rot rotate at center z0")
+        "bevel_gear" => (6, "teeth z n module m cone cone_angle face_width fw w pressure_angle pa bore bore_r rot rotate at center z0")
+        "worm" => (4, "module m starts length len l h pitch_radius rp r rot rotate at center z0")
+        "heightfield" => (4, "source path file grid heights cell cell_x cell_y base base_z z_scale scale_z rot rotate at center z0")
+        "conform" => (5, "profile points pts onto target mesh t thickness dir direction offset rot rotate at center z0")
+        "load_csv" => (3, "path file header sep delimiter")
+        "load_json" => (2, "path file key")
+        "hull" => (ANY, "parts points pts rot rotate at center z0")
+        "merge" => (ANY, "parts meshes rot rotate at center z0")
+        "camera" => (4, "eye at pos target look_at up fov fov_deg znear zfar name")
+        "light" => (5, "kind type at pos target look_at color intensity inner_cone outer_cone name")
+        "sun" => (4, "at pos dir target color intensity name")
+        "box_uv" => (3, "mesh part scale s axis rect atlas")
+        "offset" => (2, "mesh part d dist distance offset")
+        "load_scene" => (2, "path yup frames")
+        "load_solid" => (2, "path yup")
+        "load" | "import" => (3, "path file yup union rot rotate at center z0")
+        "pivot" => (2, "mode at")
+        "smooth" => (3, "angle weighted")
+        "flat" => (1, "")
+        "between" => (2, "a b")
+        "slope" => (2, "min min_deg max max_deg")
+        "include" => (1, "path file")
+        "tangents" => (4, "mode origin at axis")
+        "decal_anchor" | "anchor" => (6, "part name size at origin normal up mode")
+        _ => return .None
+    }
+    .Some(Rule { most, keywords })
+}
+
+/// The rule for `| name(...)`, not counting the piped mesh.
+pub fn pipe_rule(name: str) -> Option<Rule> {
+    let (most, keywords): (u64, str) = match name {
+        "add" | "union" | "cut" | "sub" | "diff" | "intersect" => (1, "other at rot rotate")
+        "smooth_add" | "sadd" | "smooth_cut" | "scut" | "smooth_intersect" | "sintersect" => (3, "other b r radius k voxel_size size at")
+        "repair" => (3, "weld_tol tol fill_holes fix_winding")
+        "hull" | "merge" | "flat" => (0, "")
+        "box_uv" => (2, "scale s axis rect atlas")
+        "offset" => (1, "d dist distance offset")
+        "fillet2d" => (3, "r radius segs segments closed")
+        "chamfer2d" => (1, "d dist distance")
+        "offset2d" => (3, "d delta dist join segs segments")
+        "union2d" | "cut2d" | "intersect2d" => (1, "other b")
+        "extrude2d" => (2, "z0 z1 d0 d1 y0 y1 x0 x1 plane holes rot rotate at center")
+        "bevel" => (4, "edges select w width r radius segs segments shape")
+        "shell" => (2, "t thickness wall open_top")
+        "extrude" => (2, "faces dist d")
+        "inset" => (3, "faces amt amount depth")
+        "subsurf" | "subdiv" => (2, "levels level n crease")
+        "move" | "translate" | "rot" | "rotate" | "scale" => (3, "")
+        "align_z0" => (1, "")
+        "color" => (4, "alpha opacity a faces tag")
+        "align" => (3, "axis mode val to")
+        "on" | "place_on" => (2, "base gap")
+        "mat" | "material" => (5, "name color metallic m roughness r alpha opacity a emissive emissive_strength transmission ior double_sided texture map base_color_texture emissive_texture emissive_map faces tag")
+        "mirror" => (2, "axis union")
+        "pattern_linear" | "array" => (3, "count n step union")
+        "pattern_radial" | "radial" => (3, "count n r radius axis union")
+        "decimate" | "lod" => (1, "ratio faces target_faces")
+        "smooth" => (2, "angle weighted")
+        "pivot" => (1, "mode at")
+        "solidify" => (5, "t thickness offset open_top")
+        "deform" => (5, "mode axis dir path corners angle factor subdivs amount amp scale octaves seed")
+        "map_surface" => (2, "target onto surface mode dir normal side axis offset depth anchor angle span subdivs")
+        "unwrap" | "uv" => (2, "angle margin fn faces tag")
+        "tangents" => (3, "mode origin at axis")
+        "decal_anchor" | "anchor" => (6, "name size at origin normal up mode")
+        "vcolor" | "bake_color" => (1, "color low high ramp axis sun shadow ambient steps ao faces tag multiply fn")
+        "remesh" => (1, "voxel_size size")
+        "bisect" => (5, "normal offset clear_inner")
+        "imprint" => (2, "curves curve profile text faces tag closed")
+        "grid_on" => (5, "faces face sel tag du u dv v w width d depth t thickness origin at offset")
+        "group" => (1, "path name pivot")
+        "intent" => (4, "kind tag intent")
+        _ => return .None
+    }
+    .Some(Rule { most, keywords })
+}
+
+/// Every function, in the order error messages list them.
+pub const CALL_NAMES: str = "box cyl cylinder prism cone frustum sphere icosphere torus revolve arc_tube tube extrude2d pipe hollow_cyl loft sheet facets thread helix sweep text3d text gear bevel_gear worm heightfield conform load_csv load_json load import load_scene load_solid include slope bezier nurbs bspline rect2d circle2d ellipse2d slot2d regpoly2d fillet2d chamfer2d offset2d union2d cut2d intersect2d clearance swing_clear slide_clear grounded connected section section_loops section_area volume size_x size_y size_z features facts checkpoint rollback undo units unit chord_tol del remove group inst instance between tangents decal_anchor anchor sqrt sin cos tan asin acos atan atan2 abs deg rad floor ceil round min max clamp pow rand noise scatter len sum"
+
+/// Every operation that can follow `|`.
+pub const PIPE_NAMES: str = "add union cut sub diff intersect smooth_add sadd smooth_cut scut smooth_intersect sintersect repair fillet2d chamfer2d offset2d union2d cut2d intersect2d extrude2d bevel shell offset extrude inset subsurf subdiv move translate rot rotate scale align_z0 align on place_on mat material color mirror pattern_linear array pattern_radial radial decimate lod smooth flat solidify deform map_surface unwrap uv tangents decal_anchor anchor vcolor bake_color remesh bisect imprint grid_on pivot group intent"
+
+/// One line on how to call an operation from a progressive topic.
+pub fn usage_hint(name: str) -> Option<str> {
+    let text = match name {
+        "solidify" => "solidify(t, offset=-1.0, open_top=false)"
+        "deform" => "deform(\"bend\"|\"twist\"|\"taper\"|\"shear\", axis=x|y|z, angle=45, factor=0.5, dir=x|y|z, subdivs=0) | deform(\"curve\", path=[(x,y,z),...], axis=x|y|z) | deform(\"lattice\", corners=[8 pts]) | deform(\"noise\", amount=0.2, scale=1.0, octaves=4, seed=0)"
+        "map_surface" => "map_surface(target, mode=\"project\"|\"wrap\"|\"radial\", dir=\"top\"|(x,y,z), axis=z, offset=0.0, anchor=\"base\"|\"center\"|\"top\", angle=0, span=0, subdivs=0)"
+        "bezier" => "bezier([(x,y,z),...], segs=24)"
+        "nurbs" | "bspline" => "nurbs([(x,y,z),...], degree=3, segs=32, weights=)"
+        "sweep" => "sweep(profile2d, path3d, scale_end=1.0, scales=, cap=\"flat\"|\"round\"|\"round_tip\", twist=0.0, closed=false, up=)"
+        "unwrap" | "uv" => "unwrap(angle=45, margin=0.01)"
+        "tangents" => "tangents(mode=\"mikk\"|\"radial\", origin=(x,y,z), axis=z)"
+        "decal_anchor" | "anchor" => "decal_anchor(name, size=(w,h[,d]), at=(x,y,z), normal=(0,0,1), up=(0,1,0), mode=)"
+        "vcolor" | "bake_color" => "vcolor(color=(r,g,b), low=, high=, ramp=[(pos,(r,g,b)),...], axis=z, sun=(x,y,z), shadow=, ambient=0.35, steps=0, ao=0, faces=, multiply=false)"
+        "decimate" | "lod" => "decimate(ratio=0.5, faces=)"
+        "remesh" => "remesh(voxel_size=0.0)"
+        "repair" => "repair(weld_tol=0.0, fill_holes=true, fix_winding=true)"
+        "smooth_add" | "sadd" => "smooth_add(other, r, voxel_size=0.0, at=)"
+        "smooth_cut" | "scut" => "smooth_cut(other, r, voxel_size=0.0, at=)"
+        "smooth_intersect" | "sintersect" => "smooth_intersect(other, r, voxel_size=0.0, at=)"
+        "rect2d" => "rect2d(w, h, at=(0,0), r=0, segs=8)"
+        "circle2d" => "circle2d(r, at=(0,0), segs=32)"
+        "ellipse2d" => "ellipse2d(rx, ry, at=(0,0), segs=32)"
+        "slot2d" => "slot2d(length, width, at=(0,0), segs=16)"
+        "regpoly2d" => "regpoly2d(n, r, at=(0,0), rot=0)"
+        "fillet2d" => "fillet2d(r, segs=6) or fillet2d([(x,y[,r]),...], r=0, segs=4, closed=true)"
+        "chamfer2d" => "chamfer2d(d)"
+        "offset2d" => "offset2d(d, join=\"miter\"|\"round\", segs=6)"
+        "union2d" | "cut2d" | "intersect2d" => "cut2d(other_2d_profile)"
+        "swing_clear" => "swing_clear(moving, obstacle, origin=(0,0,0), axis=z, deg=90, steps=24, tol=0)"
+        "slide_clear" => "slide_clear(moving, obstacle, dir=x, dist=1.0, steps=24, tol=0)"
+        "grounded" => "grounded(part, z=0, tol=1e-4)"
+        "connected" => "connected([part], tol=1e-4)"
+        "bisect" => "bisect(normal=(0,0,1), offset=0.0, clear_inner=false)"
+        "load_scene" => "load_scene(\"path.glb\", yup=, frames=)"
+        "load_solid" => "load_solid(\"path.glb\", yup=)"
+        "load" | "import" => "load(\"path.glb|obj|stl\", yup=, union=false)"
+        "intent" => "intent(\"seated\"|\"reveal\"|\"display\"|\"sheet\")"
+        "noise" => "noise(x, y=0, z=0, seed=0)"
+        "scatter" => "scatter(part, count, seed=0, faces=)"
+        "group" => "group(\"parent/child\") or group(\"parent/child\", [\"a\", \"b\"])"
+        "inst" | "instance" => "inst(proto, at=[(x,y,z),...], rot=[(rx,ry,rz),...], scale=, group=, name=)"
+        _ => return .None
+    }
+    .Some(text)
+}
