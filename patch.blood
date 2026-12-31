@@ -1,0 +1,456 @@
+namespace sculta
+
+/// How much space a tool gets around it. Far more than any repair can move a vertex.
+const WINDOW_PAD: f64 = 2e-3
+
+/// The part of A that a small tool can reach. A boolean rebuilds only that part and leaves the
+/// other faces exactly as they are, so its cost depends on the tool and not on the whole mesh.
+struct Patch {
+    /// Faces to rebuild and faces to keep, in rising order.
+    faces: Vec<u32>
+    keep: Vec<u32>
+    /// Kept faces with a corner on the seam.
+    beside: Vec<u32>
+    /// Kept faces that a ray from the tool can hit.
+    behind: Vec<u32>
+    /// The box of A in working space.
+    box: Bounds
+    seam: Seam
+    seam_verts: Vec<u32>
+    /// The vertex of A at every position of the patch in working space.
+    known: Map<Spot, u32>
+}
+
+/// Whether a triangle meets a box; touching counts.
+fn meets_box(t: [V3; 3], b: Bounds) -> bool {
+    let c = b.min.add(b.max).mul(0.5)
+    let h = b.max.sub(b.min).mul(0.5)
+    let p = t[0].sub(c)
+    let q = t[1].sub(c)
+    let r = t[2].sub(c)
+    let slack = 1e-12 * (h.x + h.y + h.z + 1.0)
+    let e: [V3; 3] = [q.sub(p), r.sub(q), p.sub(r)]
+    for u in [X_AXIS, Y_AXIS, Z_AXIS, e[0].cross(e[1])] {
+        if is_split_along(u, p, q, r, h, slack) { return false }
+    }
+    for side in e {
+        for u in [X_AXIS, Y_AXIS, Z_AXIS] {
+            let axis = u.cross(side)
+            if axis.len_sq() > 1e-300 && is_split_along(axis, p, q, r, h, slack) { return false }
+        }
+    }
+    true
+}
+
+/// A plane across `u` lies between a triangle and a box around the origin with half size `h`.
+fn is_split_along(u: V3, p: V3, q: V3, r: V3, h: V3, slack: f64) -> bool {
+    let a = p.dot(u)
+    let b = q.dot(u)
+    let c = r.dot(u)
+    let reach = h.x * u.x.abs() + h.y * u.y.abs() + h.z * u.z.abs()
+    a.min(b).min(c) > reach + slack || a.max(b).max(c) < -reach - slack
+}
+
+/// The boxes of the parts of a mesh that are connected through edges, or one box around all of
+/// them when there are more than 64.
+fn Mesh.part_boxes(m: Mesh) -> Vec<Bounds> {
+    let sets = m.connected()
+    if sets.count() > 64 { return [m.bounds()] }
+    let slot = Vec.filled(m.faces.len(), NONE)
+    let out: Vec<Bounds> = []
+    for f in 0..m.faces.len() {
+        let root = sets.find(f.to_u32()).to_u64()
+        if slot[root] == NONE {
+            slot[root] = out.len().to_u32()
+            out.push(Bounds.empty())
+        }
+        for v in m.corners(f) { out[slot[root].to_u64()].include(m.at(v)) }
+    }
+    out.retain { b => b.is_valid() }
+    out
+}
+
+@inline
+fn edge_of(u: u32, v: u32) -> (u32, u32) { if u < v { (u, v) } else { (v, u) } }
+
+fn Mesh.face_box(m: Mesh, f: u64) -> Bounds {
+    let b = Bounds.empty()
+    for v in m.corners(f) { b.include(m.at(v)) }
+    b
+}
+
+/// Mark the faces of `a` that meet a window, and the box of every face.
+fn faces_near(a: Mesh, windows: [Bounds], frame: Frame, mut boxes: Vec<Bounds>) -> Vec<bool> {
+    let near = Vec.filled(a.faces.len(), false)
+    let all = Bounds.empty()
+    for w in windows { all.join(w) }
+    let ulp = 1e-11 * frame.scale.max(1.0)
+    let slack = v3(ulp, ulp, ulp)
+    let world = Bounds { min: frame.to_model(all.min).sub(slack), max: frame.to_model(all.max).add(slack) }
+    let tris: Vec<Tri> = []
+    for f in 0..a.faces.len() {
+        let box = a.face_box(f)
+        boxes.push(box)
+        if !box.overlaps(world, 0.0) { continue }
+        let work = Bounds.empty()
+        for v in a.corners(f) { work.include(frame.to_work(a.at(v))) }
+        tris.clear()
+        a.triangulate(f, mut tris)
+        near[f] = for t in tris {
+            let p: [V3; 3] = [frame.to_work(a.at(t.a)), frame.to_work(a.at(t.b)), frame.to_work(a.at(t.c))]
+            if windows.any({ w => w.overlaps(work, 0.0) && meets_box(p, w) }) { break true }
+        } else {
+            false
+        }
+    }
+    near
+}
+
+/// Add the faces next to those in `near`: across their edges, or around their corners when `wide`.
+/// A split face leaves points on its edges, and the face behind has to be split there as well.
+fn grow(a: Mesh, boxes: [Bounds], wide: bool, mut near: Vec<bool>) {
+    let is_touched = Vec.filled(a.verts.len(), false)
+    let edges: Set<(u32, u32)> = Set.new()
+    let reach = Bounds.empty()
+    for f in 0..near.len() {
+        if !near[f] { continue }
+        let c = a.corners(f)
+        for i in 0..c.len() {
+            is_touched[c[i].to_u64()] = true
+            reach.include(a.at(c[i]))
+            let _ = edges.insert(edge_of(c[i], c[if i + 1 < c.len() { i + 1 } else { 0 }]))
+        }
+    }
+    let more: Vec<u64> = []
+    for f in 0..near.len() {
+        if near[f] || !boxes[f].overlaps(reach, 0.0) { continue }
+        let c = a.corners(f)
+        let count: u64 = 0
+        for v in c { count += if is_touched[v.to_u64()] { 1 } else { 0 } }
+        if count == 0 || (!wide && count < 2) { continue }
+        if wide {
+            more.push(f)
+            continue
+        }
+        for i in 0..c.len() {
+            if edges.contains(edge_of(c[i], c[if i + 1 < c.len() { i + 1 } else { 0 }])) {
+                more.push(f)
+                break
+            }
+        }
+    }
+    for f in more { near[f] = true }
+}
+
+/// The patch of `a` for a tool in working space. `None` when it would not pay off, or when two
+/// vertices share a position.
+fn Patch.select(a: Mesh, tool: Mesh, frame: Frame, wide: bool) -> Option<Patch> {
+    let count = a.faces.len()
+    if count < 64 || tool.faces.is_empty() { return .None }
+    let windows = tool.part_boxes()
+    if windows.is_empty() { return .None }
+    let padded = Vec.with_capacity<Bounds>(windows.len())
+    let pad = v3(WINDOW_PAD, WINDOW_PAD, WINDOW_PAD)
+    for w in windows { padded.push(Bounds { min: w.min.sub(pad), max: w.max.add(pad) }) }
+    let boxes = Vec.with_capacity<Bounds>(count)
+    let near = faces_near(a, padded, frame, mut boxes)
+    grow(a, boxes, wide, mut near)
+    let p = Patch { faces: [], keep: [], beside: [], behind: [], box: Bounds.empty(), seam: Seam.none(), seam_verts: [], known: Map.new() }
+    for f in 0..count {
+        if near[f] { p.faces.push(f.to_u32()) } else { p.keep.push(f.to_u32()) }
+    }
+    if p.faces.len() * 2 > count { return .None }
+    if !p.find_seam(a, boxes, frame) { return .None }
+    p.find_behind(a, boxes, windows, frame)
+    .Some(move p)
+}
+
+/// Find what the rebuilt and the kept faces share. False when positions are not unique.
+fn Patch.find_seam(mut p: Patch, a: Mesh, boxes: [Bounds], frame: Frame) -> bool {
+    let in_patch = Vec.filled(a.verts.len(), false)
+    let in_rest = Vec.filled(a.verts.len(), false)
+    for f in p.faces {
+        for v in a.corners(f.to_u64()) { in_patch[v.to_u64()] = true }
+    }
+    for f in p.keep {
+        for v in a.corners(f.to_u64()) { in_rest[v.to_u64()] = true }
+    }
+    let reach = Bounds.empty()
+    for v in 0..a.verts.len() {
+        if !in_patch[v] { continue }
+        let spot = spot_of(frame.to_work(a.verts[v]))
+        if p.known.contains(spot) { return false }
+        p.known.insert(spot, v.to_u32())
+        if in_rest[v] {
+            p.seam_verts.push(v.to_u32())
+            let _ = p.seam.spots.insert(spot)
+            reach.include(a.verts[v])
+        }
+    }
+    if p.seam_verts.is_empty() { return true }
+    for v in 0..a.verts.len() {
+        if !in_rest[v] || in_patch[v] || !reach.overlaps(Bounds { min: a.verts[v], max: a.verts[v] }, 0.0) { continue }
+        if p.known.lookup(spot_of(frame.to_work(a.verts[v]))) is .Some(u) && in_rest[u.to_u64()] { return false }
+    }
+    let edges: Set<(u32, u32)> = Set.new()
+    for f in p.keep {
+        if !boxes[f.to_u64()].overlaps(reach, 0.0) { continue }
+        let c = a.corners(f.to_u64())
+        let touches = false
+        for i in 0..c.len() {
+            if !in_patch[c[i].to_u64()] { continue }
+            touches = true
+            let v = c[if i + 1 < c.len() { i + 1 } else { 0 }]
+            if in_patch[v.to_u64()] && v != c[i] { let _ = edges.insert(edge_of(c[i], v)) }
+        }
+        if touches { p.beside.push(f) }
+    }
+    for f in p.faces {
+        let c = a.corners(f.to_u64())
+        for i in 0..c.len() {
+            let v = c[if i + 1 < c.len() { i + 1 } else { 0 }]
+            if edges.contains(edge_of(c[i], v)) {
+                let _ = p.seam.edges.insert(edge_spots(frame.to_work(a.at(c[i])), frame.to_work(a.at(v))))
+            }
+        }
+    }
+    true
+}
+
+/// Find the kept faces that the rays of `Operand.contains` can hit from a point in a window.
+fn Patch.find_behind(mut p: Patch, a: Mesh, boxes: [Bounds], windows: [Bounds], frame: Frame) {
+    let all = Bounds.empty()
+    for w in windows { all.join(w) }
+    let whole = a.bounds()
+    if whole.is_valid() { p.box = Bounds { min: frame.to_work(whole.min), max: frame.to_work(whole.max) } }
+    // All rays run towards larger coordinates.
+    let slack = 2e-3 * frame.scale + 1e-3 * whole.size().length()
+    let least = frame.to_model(all.min).sub(v3(slack, slack, slack))
+    for f in p.keep {
+        let b = boxes[f.to_u64()]
+        if b.max.x < least.x || b.max.y < least.y || b.max.z < least.z { continue }
+        let work = if frame.is_active { Bounds { min: frame.to_work(b.min), max: frame.to_work(b.max) } } else { b }
+        let grow = 1e-3 + 1e-4 * work.size().length()
+        if is_reached(work, all, grow) && (windows.len() == 1 || windows.any({ w => is_reached(work, w, grow) })) { p.behind.push(f) }
+    }
+}
+
+/// A ray from some point of `from` can meet `box`.
+fn is_reached(box: Bounds, from: Bounds, pad: f64) -> bool {
+    for dir in RAYS {
+        let ix = 1.0 / dir.x
+        let iy = 1.0 / dir.y
+        let iz = 1.0 / dir.z
+        let near = ((box.min.x - pad - from.max.x) * ix).max(0.0).max((box.min.y - pad - from.max.y) * iy).max((box.min.z - pad - from.max.z) * iz)
+        let far = ((box.max.x + pad - from.min.x) * ix).min((box.max.y + pad - from.min.y) * iy).min((box.max.z + pad - from.min.z) * iz)
+        if near <= far { return true }
+    }
+    false
+}
+
+fn Body.of_patch(a: Mesh, b: Mesh, frame: Frame, p: Patch) -> Body {
+    let soup = Soup.new()
+    let labels = Labels { sets: [], items: [] }
+    let sets = Vec.filled(a.tag_sets.len(), NONE)
+    for f in p.faces { soup.add_face(a, f.to_u64(), frame, a.faces[f.to_u64()].origin(labels.of_face(a, f.to_u64(), mut sets))) }
+    let count = soup.tris.len()
+    for f in p.behind { soup.add_face(a, f.to_u64(), frame, a.faces[f.to_u64()].origin(0)) }
+    let solid = Operand.of(move soup.tris, move soup.from)
+    solid.cut_down(p.box)
+    Body { solid: move solid, count, seam: p.seam.clone(), labels: move labels, palette: Palette.of(a, b), surf_count: a.surfaces.len().to_u32() }
+}
+
+/// Why a patch could not be used.
+@derive(Copy, Eq)
+enum Refusal {
+    /// The mesh does not lend itself to it.
+    Unfit
+    /// Something went wrong at the seam, so a wider patch or the whole mesh may do better.
+    Seam
+    /// Something went wrong inside, where the whole mesh would fare the same.
+    Inside
+}
+
+/// The boolean of a patch of `a` and a tool in working space. `b` has the surfaces of the tool in
+/// model space.
+fn Mesh.try_patch(a: Mesh, b: Mesh, tool: Mesh, job: Job, tag: str, frame: Frame, wide: bool, exact: bool) -> Result<Made, Refusal> needs { Libm } {
+    let .Some(p) = Patch.select(a, tool, frame, wide) else { return .Err(.Unfit) }
+    let body = Body.of_patch(a, b, frame, p)
+    let part = Mesh.new()
+    if body.solid.tris.is_empty() {
+        // Nothing of A is near the tool or behind it.
+        if job.op == .Union {
+            part = body.adopt(tool, job, tag)
+            if !part.is_closed() { return .Err(.Seam) }
+        }
+    } else {
+        let t = body.run(tool, job, tag, exact)
+        if t.is_unsure { return .Err(.Seam) }
+        if t.flaws != 0 { return .Err(if t.shell.is_flawed_near(body.seam) { .Seam } else { .Inside }) }
+        for v in t.shell.verts { part.verts.push(v) }
+        part.add_shell_faces(t.shell, body.labels, [])
+        part.tag_sets = body.labels.sets.clone()
+    }
+    let .Some(m) = p.splice(a, part, frame, job.id) else { return .Err(.Seam) }
+    m.materials = body.palette.materials.clone()
+    m.surfaces = a.surfaces.clone()
+    m.surfaces.append_copy(b.surfaces)
+    let kept = p.keep.len()
+    .Ok(Made { mesh: move m, kept, rebuilt: p.faces.clone(), proof: .ClosedLikeA })
+}
+
+/// The tool as a part of the result.
+fn Body.adopt(body: Body, tool: Mesh, job: Job, tag: str) -> Mesh {
+    let m = tool.clone()
+    for s in mut m.tag_sets {
+        if !tag.is_empty() && !s.contains(tag) { s.push(tag.clone()) }
+    }
+    for f in mut m.faces {
+        if !body.palette.of_b.is_empty() { f.mat = body.palette.of_b.get_cloned(f.mat.to_u64()) ?? 0 }
+        if f.surf != NO_SURFACE { f.surf += body.surf_count }
+        f.op = job.id
+    }
+    m
+}
+
+/// Whether an edge that is not closed ends on the seam or right beside it.
+fn Shell.is_flawed_near(mut m: Shell, seam: Seam) -> bool {
+    if seam.is_none() || m.tris.is_empty() { return true }
+    m.sort_sides()
+    let points = Vec.with_capacity<V3>(seam.spots.len())
+    for s in seam.spots.items_view() { points.push(v3(std.f64.from_bits(s.x), std.f64.from_bits(s.y), std.f64.from_bits(s.z))) }
+    let i: u64 = 0
+    while i < m.sides.len() {
+        let j = m.run_end(i)
+        if !m.is_closed(i, j, seam) {
+            for v in [m.sides[i].lo, m.sides[i].hi] {
+                let p = m.at(v)
+                if points.any({ q => p.sub(q).len_sq() <= 5e-4 * 5e-4 }) { return true }
+            }
+        }
+        i = j
+    }
+    false
+}
+
+/// Every edge is used twice.
+fn Mesh.is_closed(m: Mesh) -> bool {
+    let table = m.edge_table()
+    let start: u64 = 0
+    for v in 0..table.ends.len() {
+        let end = table.ends[v].to_u64()
+        let i = start
+        start = end
+        while i < end {
+            let j = i + 1
+            while j < end && table.items[j] >> 32 == table.items[i] >> 32 { j += 1 }
+            if j - i != 2 { return false }
+            i = j
+        }
+    }
+    !m.faces.is_empty()
+}
+
+/// Put a rebuilt part in working space together with the kept faces of `a`. `None` unless every
+/// vertex of the seam survived and the parts fit together there.
+fn Patch.splice(p: Patch, a: Mesh, part: Mesh, frame: Frame, id: u32) -> Option<Mesh> {
+    let m = Mesh.new()
+    m.take_settings(a)
+    m.tag_sets = a.tag_sets.clone()
+    m.verts = a.verts.clone()
+    let on_seam = Vec.filled(a.verts.len(), false)
+    let left = p.seam_verts.len()
+    for v in p.seam_verts { on_seam[v.to_u64()] = true }
+    let met = Vec.filled(a.verts.len(), false)
+    let to = Vec.with_capacity<u32>(part.verts.len())
+    for q in part.verts {
+        if p.known.lookup(spot_of(q)) is .Some(v) {
+            to.push(v)
+            if on_seam[v.to_u64()] && !met[v.to_u64()] {
+                met[v.to_u64()] = true
+                left -= 1
+            }
+        } else {
+            to.push(m.verts.len().to_u32())
+            m.verts.push(frame.to_model(q))
+        }
+    }
+    if left != 0 { return .None }
+    let sets = Vec.with_capacity<u32>(part.tag_sets.len())
+    for s in part.tag_sets { sets.push(m.tag_set(s)) }
+    for f in p.keep {
+        for v in a.corners(f.to_u64()) { m.loops.push(v) }
+        let face = a.faces[f.to_u64()]
+        m.faces.push(Face { end: m.loops.len().to_u32(), op: id, ..face })
+    }
+    for f in 0..part.faces.len() {
+        for v in part.corners(f) { m.loops.push(to[v.to_u64()]) }
+        let face = part.faces[f]
+        m.faces.push(Face { end: m.loops.len().to_u32(), tags: sets[face.tags.to_u64()], ..face })
+    }
+    if !p.fits(a, m, on_seam) { return .None }
+    m.compact()
+    .Some(move m)
+}
+
+/// A corner of a face with the ones before and after it.
+@derive(Copy)
+struct Wedge {
+    v: u32
+    before: u32
+    after: u32
+}
+
+/// Whether the edges between vertices of the seam join two faces each, and the faces around every
+/// vertex of the rebuilt part form one ring.
+fn Patch.fits(p: Patch, a: Mesh, m: Mesh, on_seam: [bool]) -> bool {
+    let is_new = Vec.filled(m.verts.len(), false)
+    for i in m.start(p.keep.len())..m.loops.len() { is_new[m.loops[i].to_u64()] = true }
+    let wedges: Vec<Wedge> = []
+    let sides: Vec<Side> = []
+    let old = a.verts.len()
+    for i in 0..p.beside.len() + m.faces.len() - p.keep.len() {
+        let c = if i < p.beside.len() { a.corners(p.beside[i].to_u64()) } else { m.corners(p.keep.len() + i - p.beside.len()) }
+        for k in 0..c.len() {
+            let u = c[k]
+            let v = c[if k + 1 < c.len() { k + 1 } else { 0 }]
+            if is_new[u.to_u64()] { wedges.push(Wedge { v: u, before: c[if k == 0 { c.len() - 1 } else { k - 1 }], after: v }) }
+            if u != v && u.to_u64() < old && v.to_u64() < old && on_seam[u.to_u64()] && on_seam[v.to_u64()] {
+                sides.push(Side { lo: std.num.min(u, v), hi: std.num.max(u, v), at: 0, up: u < v })
+            }
+        }
+    }
+    let first: Vec<u32> = []
+    sides = sorted_by_number(sides, mut first, old) { s => s.hi }
+    sides = sorted_by_number(sides, mut first, old) { s => s.lo }
+    let i: u64 = 0
+    while i < sides.len() {
+        if i + 1 == sides.len() || sides[i].lo != sides[i + 1].lo || sides[i].hi != sides[i + 1].hi || sides[i].up == sides[i + 1].up { return false }
+        if i + 2 < sides.len() && sides[i + 2].lo == sides[i].lo && sides[i + 2].hi == sides[i].hi { return false }
+        i += 2
+    }
+    wedges = sorted_by_number(wedges, mut first, m.verts.len()) { w => w.v }
+    i = 0
+    while i < wedges.len() {
+        let j = i + 1
+        while j < wedges.len() && wedges[j].v == wedges[i].v { j += 1 }
+        if !is_ring(wedges[i..j]) { return false }
+        i = j
+    }
+    true
+}
+
+fn is_ring(w: [Wedge]) -> bool {
+    let at = w[0].after
+    let steps: u64 = 1
+    while at != w[0].before && steps < w.len() {
+        let next = for x in w {
+            if x.before == at { break x.after }
+        } else {
+            return false
+        }
+        at = next
+        steps += 1
+    }
+    at == w[0].before && steps == w.len()
+}
