@@ -1,0 +1,420 @@
+namespace sculta
+
+/// The triangles that a boolean keeps, joined into a surface, while its seams are repaired. Many
+/// repairs are greedy, so the order of the vertices and triangles decides the result.
+struct Shell {
+    verts: Vec<V3>
+    tris: Vec<[u32; 3]>
+    from: Vec<Origin>
+    /// Every side of every triangle, by its vertices and then by place. Valid while `is_sorted`.
+    sides: Vec<Side>
+    /// Where the sides of each lower vertex start in `sides`.
+    first: Vec<u32>
+    is_sorted: bool
+}
+
+/// One side of a triangle.
+@derive(Copy)
+struct Side {
+    lo: u32
+    hi: u32
+    /// Three times the triangle plus the number of the corner that it starts from.
+    at: u32
+    /// It runs from `lo` to `hi`.
+    up: bool
+}
+
+/// The corners of a triangle in rising order. `source` is twice its number, plus 1 when the
+/// triangle turns the same way as its sorted corners.
+@derive(Copy)
+struct Sorted {
+    a: u32
+    b: u32
+    c: u32
+    source: u32
+}
+
+/// `items` sorted by a number below `n`; equal ones keep their order. Afterwards `first[i]` is the
+/// place of the first item whose number is `i` or more.
+fn sorted_by_number<T: std.Copy + std.Clone>(items: [T], mut first: Vec<u32>, n: u64, number: T -> u32) -> Vec<T> {
+    first = Vec.filled(n + 1, 0)
+    for x in items { first[number(x).to_u64() + 1] += 1 }
+    for i in 0..n { first[i + 1] += first[i] }
+    let out = items.to_vec()
+    for x in items {
+        let k = number(x).to_u64()
+        out[first[k].to_u64()] = x.clone()
+        first[k] += 1
+    }
+    let i = n
+    while i > 0 {
+        first[i] = first[i - 1]
+        i -= 1
+    }
+    first[0] = 0
+    out
+}
+
+fn Shell.new() -> Shell { Shell { verts: [], tris: [], from: [], sides: [], first: [], is_sorted: false } }
+
+fn Shell.at(m: Shell, v: u32) -> V3 { m.verts[v.to_u64()] }
+
+/// The corner after `at` in the same triangle.
+@inline
+fn next_corner(at: u32) -> u32 { if at % 3 == 2 { at - 2 } else { at + 1 } }
+
+@inline
+fn Shell.vertex(m: Shell, at: u32) -> u32 { m.tris[(at / 3).to_u64()][(at % 3).to_u64()] }
+
+fn Shell.normal(m: Shell, f: u64) -> V3 {
+    let t = m.tris[f]
+    let a = m.at(t[0])
+    m.at(t[1]).sub(a).cross(m.at(t[2]).sub(a)).normalized()
+}
+
+/// Join triangles into a surface: equal corners become one, then those closer than `MERGE`.
+fn Shell.of(kept: [Kept]) -> Shell {
+    let m = Shell.new()
+    let known = Map.with_capacity<Spot, u32>(kept.len())
+    for k in kept {
+        let t: [u32; 3] = [0, 0, 0]
+        for i in 0..3 {
+            let spot = spot_of(k.v[i])
+            if known.lookup(spot) is .Some(id) {
+                t[i] = id
+            } else {
+                t[i] = m.verts.len().to_u32()
+                known.insert(spot, t[i])
+                m.verts.push(k.v[i])
+            }
+        }
+        m.tris.push(t)
+    }
+    let (verts, to) = weld_points(m.verts, MERGE)
+    m.verts = move verts
+    let n: u64 = 0
+    for i in 0..m.tris.len() {
+        let t = m.tris[i]
+        let a = to[t[0].to_u64()]
+        let b = to[t[1].to_u64()]
+        let c = to[t[2].to_u64()]
+        if a == b || b == c || c == a { continue }
+        let p = m.at(a)
+        if !(m.at(b).sub(p).cross(m.at(c).sub(p)).len_sq() > 1e-24) { continue }
+        m.tris[n] = [a, b, c]
+        m.from.push(kept[i].from)
+        n += 1
+    }
+    m.tris.truncate(n)
+    if n != kept.len() { m.compact() }
+    m.cancel()
+    m
+}
+
+/// Drop vertices that no triangle uses.
+fn Shell.compact(mut m: Shell) {
+    let to = Vec.filled(m.verts.len(), NONE)
+    for t in m.tris {
+        for v in t { to[v.to_u64()] = 0 }
+    }
+    let n: u64 = 0
+    for i in 0..to.len() {
+        if to[i] == NONE { continue }
+        to[i] = n.to_u32()
+        m.verts[n] = m.verts[i]
+        n += 1
+    }
+    if n == to.len() { return }
+    m.verts.truncate(n)
+    for t in mut m.tris { t = [to[t[0].to_u64()], to[t[1].to_u64()], to[t[2].to_u64()]] }
+    m.is_sorted = false
+}
+
+/// Of triangles with the same corners keep one, or none when as many turn one way as the other.
+/// The rest come out ordered by their corners.
+fn Shell.cancel(mut m: Shell) {
+    let all = Vec.with_capacity<Sorted>(m.tris.len())
+    for i in 0..m.tris.len() {
+        let t = m.tris[i]
+        if t[0] == t[1] || t[1] == t[2] || t[2] == t[0] { continue }
+        let a = std.num.min(std.num.min(t[0], t[1]), t[2])
+        let c = std.num.max(std.num.max(t[0], t[1]), t[2])
+        let odd = (t[0] > t[1]) != ((t[0] > t[2]) != (t[1] > t[2]))
+        all.push(Sorted { a, b: t[0] ^ t[1] ^ t[2] ^ a ^ c, c, source: (i * 2 + (if odd { 0 } else { 1 })).to_u32() })
+    }
+    let n = m.verts.len()
+    all = sorted_by_number(all, mut m.first, n) { s => s.c }
+    all = sorted_by_number(all, mut m.first, n) { s => s.b }
+    all = sorted_by_number(all, mut m.first, n) { s => s.a }
+    m.is_sorted = false
+    m.tris.clear()
+    let from = Vec.with_capacity<Origin>(all.len())
+    let i: u64 = 0
+    while i < all.len() {
+        let s = all[i]
+        let sum: i64 = 0
+        while i < all.len() && all[i].a == s.a && all[i].b == s.b && all[i].c == s.c {
+            sum += if all[i].source % 2 == 1 { 1 } else { -1 }
+            i += 1
+        }
+        if sum == 0 { continue }
+        m.tris.push(if sum > 0 { [s.a, s.b, s.c] } else { [s.a, s.c, s.b] })
+        from.push(m.from[(s.source / 2).to_u64()])
+    }
+    m.from = move from
+}
+
+fn Shell.sort_sides(mut m: Shell) {
+    if m.is_sorted { return }
+    let all = Vec.with_capacity<Side>(3 * m.tris.len())
+    for i in 0..m.tris.len() {
+        let t = m.tris[i]
+        for k in 0..3 {
+            let u = t[k]
+            let v = t[NEXT[k]]
+            if u == v { continue }
+            all.push(Side { lo: std.num.min(u, v), hi: std.num.max(u, v), at: (3 * i + k).to_u32(), up: u < v })
+        }
+    }
+    all = sorted_by_number(all, mut m.first, m.verts.len()) { s => s.hi }
+    all = sorted_by_number(all, mut m.first, m.verts.len()) { s => s.lo }
+    m.sides = move all
+    m.is_sorted = true
+}
+
+/// The end of the run of sides from `i` that lie on one edge.
+@inline
+fn Shell.run_end(m: Shell, i: u64) -> u64 {
+    let s = m.sides[i]
+    let j = i + 1
+    while j < m.sides.len() && m.sides[j].hi == s.hi && m.sides[j].lo == s.lo { j += 1 }
+    j
+}
+
+/// The sides on the edge between `u` and `v`, as a range of the sorted sides.
+fn Shell.sides_on(m: Shell, u: u32, v: u32) -> (u64, u64) {
+    let lo = std.num.min(u, v)
+    let hi = std.num.max(u, v)
+    let end = m.first[lo.to_u64() + 1].to_u64()
+    let i = m.first[lo.to_u64()].to_u64()
+    while i < end && m.sides[i].hi < hi { i += 1 }
+    if i == end || m.sides[i].hi != hi { return (0, 0) }
+    (i, m.run_end(i))
+}
+
+/// The only side in a run lies on the seam, where the rest of the mesh continues.
+fn Shell.is_seam(m: Shell, i: u64, seam: Seam) -> bool { seam.has_edge(m.at(m.sides[i].lo), m.at(m.sides[i].hi)) }
+
+/// Two sides close an edge when they run opposite ways.
+fn Shell.is_closed(m: Shell, i: u64, j: u64, seam: Seam) -> bool {
+    if j - i == 1 { m.is_seam(i, seam) } else { j - i == 2 && m.sides[i].up != m.sides[i + 1].up }
+}
+
+/// The number of edges that do not join exactly two triangles turning the same way. An empty
+/// surface counts as one flaw.
+fn Shell.flaws(mut m: Shell, seam: Seam) -> u64 {
+    if m.tris.is_empty() { return 1 }
+    m.sort_sides()
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < m.sides.len() {
+        let j = m.run_end(i)
+        if !m.is_closed(i, j, seam) { n += 1 }
+        i = j
+    }
+    n
+}
+
+/// Like `flaws`, but whichever way the triangles turn.
+fn Shell.open_edges(mut m: Shell, seam: Seam) -> u64 {
+    if m.tris.is_empty() { return 1 }
+    m.sort_sides()
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < m.sides.len() {
+        let j = m.run_end(i)
+        if j - i != 2 && !(j - i == 1 && m.is_seam(i, seam)) { n += 1 }
+        i = j
+    }
+    n
+}
+
+/// For every vertex whether another one in use has the same position.
+fn Shell.twins(m: Shell) -> Vec<bool> {
+    let used = Vec.filled(m.verts.len(), false)
+    for t in m.tris {
+        for v in t { used[v.to_u64()] = true }
+    }
+    let known = Map.with_capacity<Spot, u32>(m.verts.len())
+    let out = Vec.filled(m.verts.len(), false)
+    for i in 0..m.verts.len() {
+        if !used[i] { continue }
+        // Adding 0 turns -0 into 0.
+        let spot = spot_of(m.verts[i].add(ZERO))
+        if known.lookup(spot) is .Some(j) {
+            out[i] = true
+            out[j.to_u64()] = true
+        } else {
+            known.insert(spot, i.to_u32())
+        }
+    }
+    out
+}
+
+/// Whether both ends of an edge are marked; no marks means no vertex is.
+@inline
+fn both_marked(marks: [bool], a: u32, b: u32) -> bool { marks.len() > 0 && marks[a.to_u64()] && marks[b.to_u64()] }
+
+/// Separate solids that touch only along an edge or at a point: each gets its own copy of the
+/// vertices there. No vertex moves. Returns whether there was anything to separate.
+fn Shell.part(mut m: Shell, seam: Seam) -> bool needs { Libm } {
+    m.sort_sides()
+    let loops = Vec.with_capacity<u32>(3 * m.tris.len())
+    for t in m.tris {
+        for v in t { loops.push(v) }
+    }
+    let links = Sheets { next: Vec.filled(loops.len(), NONE), fans: [] }
+    links.pair(m.sides, m.verts, loops, { at => m.normal((at / 3).to_u64()) }, { at => next_corner(at) })
+    if !links.split(mut m.verts, mut loops) { return false }
+    for i in 0..m.tris.len() { m.tris[i] = [loops[3 * i], loops[3 * i + 1], loops[3 * i + 2]] }
+    m.is_sorted = false
+    true
+}
+
+/// Which corner follows each one around its vertex, across the side that starts there.
+struct Sheets {
+    next: Vec<u32>
+    /// The sides at edges where more than two faces meet, in order around the edge.
+    fans: Vec<Vec<u32>>
+}
+
+/// Find the neighbour of every corner. `sides` are sorted by edge; `after` is the next corner of
+/// the same face.
+fn Sheets.pair(mut s: Sheets, sides: [Side], verts: [V3], loops: [u32], normal: u32 -> V3, after: u32 -> u32) needs { Libm } {
+    let i: u64 = 0
+    while i < sides.len() {
+        let j = i + 1
+        while j < sides.len() && sides[j].lo == sides[i].lo && sides[j].hi == sides[i].hi { j += 1 }
+        if j - i == 2 && sides[i].up != sides[i + 1].up {
+            s.next[sides[i].at.to_u64()] = after(sides[i + 1].at)
+            s.next[sides[i + 1].at.to_u64()] = after(sides[i].at)
+        } else if j - i >= 4 {
+            let fan = fan_around(sides[i..j], verts, normal)
+            if !fan.is_empty() { s.fans.push(move fan) }
+        }
+        i = j
+    }
+    if s.fans.is_empty() { return }
+    for f in 0..s.fans.len() { s.link_fan(f, 0, after) }
+    // Where the solid wedges at an edge stay joined at both ends, the copies of the edge would
+    // share both of them. Separate the empty wedges there instead.
+    let sets = Sets.new(loops.len())
+    for h in 0..loops.len() {
+        if s.next[h] != NONE { sets.join(h.to_u32(), s.next[h]) }
+    }
+    for f in 0..s.fans.len() {
+        let ends: Vec<(u32, u32)> = []
+        let again = false
+        for t in 0..s.fans[f].len() / 2 {
+            let h = s.fans[f][2 * t]
+            let a = sets.find(h)
+            let b = sets.find(after(h))
+            let end = if loops[h.to_u64()] < loops[after(h).to_u64()] { (a, b) } else { (b, a) }
+            if ends.contains(end) { again = true }
+            ends.push(end)
+        }
+        if again { s.link_fan(f, 1, after) }
+    }
+}
+
+/// Pair the sides of a fan with their neighbours, starting from side `from`.
+fn Sheets.link_fan(mut s: Sheets, f: u64, from: u64, after: u32 -> u32) {
+    let n = s.fans[f].len()
+    for t in 0..n / 2 {
+        let a = s.fans[f][2 * t + from]
+        let b = s.fans[f][(2 * t + from + 1) % n]
+        s.next[a.to_u64()] = after(b)
+        s.next[b.to_u64()] = after(a)
+    }
+}
+
+/// Give every fan of corners around a vertex except the first one its own copy of it. A vertex
+/// next to an edge that could not be paired is left alone.
+fn Sheets.split(mut s: Sheets, mut verts: Vec<V3>, mut loops: Vec<u32>) -> bool {
+    let blocked = Vec.filled(verts.len(), false)
+    // Corners around the end of an unpaired side form a chain, whose last corner starts another one.
+    for h in 0..loops.len() {
+        if s.next[h] == NONE { blocked[loops[h].to_u64()] = true }
+    }
+    let seen = Vec.filled(verts.len(), false)
+    let old = verts.len()
+    for start in 0..loops.len() {
+        if s.next[start] == NONE { continue }
+        let v = loops[start]
+        if v.to_u64() >= old || blocked[v.to_u64()] { continue }
+        let copy = v
+        if seen[v.to_u64()] {
+            copy = verts.len().to_u32()
+            verts.push(verts[v.to_u64()])
+        }
+        seen[v.to_u64()] = true
+        let h = start
+        loop {
+            loops[h] = copy
+            let to = s.next[h]
+            s.next[h] = NONE
+            h = to.to_u64()
+            if h == start { break }
+        }
+    }
+    verts.len() != old
+}
+
+@inline
+fn link(mut next: Vec<u32>, a: u32, b: u32) {
+    next[a.to_u64()] = next_corner(b)
+    next[b.to_u64()] = next_corner(a)
+}
+
+/// The sides on one edge in order around it, starting with one that has the solid after it. Empty
+/// when solid and empty wedges do not alternate.
+fn fan_around(sides: [Side], verts: [V3], normal: u32 -> V3) -> Vec<u32> needs { Libm } {
+    let up: u64 = 0
+    for s in sides { up += if s.up { 1 } else { 0 } }
+    if 2 * up != sides.len() { return [] }
+    let d = verts[sides[0].hi.to_u64()].sub(verts[sides[0].lo.to_u64()]).normalized()
+    if d.len_sq() < 0.5 { return [] }
+    let fan: Vec<Spoke> = []
+    let zero = ZERO
+    for s in sides {
+        let n = normal(s.at)
+        // From the edge into the face.
+        let into = n.cross(if s.up { d } else { d.neg() })
+        if n.len_sq() < 0.5 || into.len_sq() < 0.5 { return [] }
+        if fan.is_empty() { zero = into }
+        fan.push(Spoke { angle: Libm.atan2(into.dot(d.cross(zero)), into.dot(zero)), is_solid: d.cross(into).dot(n) < 0.0, at: s.at, up: s.up })
+    }
+    fan.sort_by { a, b => if order_key(a.angle) == order_key(b.angle) { a.at.cmp(b.at) } else { order_key(a.angle).cmp(order_key(b.angle)) } }
+    let count = fan.len()
+    let start: u64 = if fan[0].is_solid { 0 } else { 1 }
+    let out = Vec.with_capacity<u32>(count)
+    for t in 0..count {
+        let a = fan[(start + t) % count]
+        let b = fan[(start + t + 1) % count]
+        let gap = b.angle - a.angle
+        if gap < 0.0 { gap += 2.0 * PI }
+        if a.is_solid != (t % 2 == 0) || b.is_solid == a.is_solid || a.up == b.up || !(gap > 1e-9) { return [] }
+        out.push(a.at)
+    }
+    out
+}
+
+/// A side in a fan around an edge.
+@derive(Copy)
+struct Spoke {
+    angle: f64
+    /// The solid is on the side of larger angles.
+    is_solid: bool
+    at: u32
+    up: bool
+}

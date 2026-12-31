@@ -1,0 +1,313 @@
+namespace sculta
+
+/// Join the ends of open edges that are closer than one tolerance after another, repairing what
+/// that leaves.
+fn Shell.snap_seams(mut m: Shell, seam: Seam) {
+    for tol in [5e-6f64, 2e-5, 8e-5, 2e-4] {
+        let ends = m.joints(seam).ends.ids
+        if ends.is_empty() { return }
+        let marks = seam.marks(m.verts)
+        ends.sort_by { a, b =>
+            let u = order_key(m.at(a).x)
+            let v = order_key(m.at(b).x)
+            if u == v { a.cmp(b) } else { u.cmp(v) }
+        }
+        let to = Vec.with_capacity<u32>(m.verts.len())
+        for v in 0..m.verts.len() { to.push(v.to_u32()) }
+        let joined = false
+        for i in 0..ends.len() {
+            let u = ends[i]
+            if to[u.to_u64()] != u { continue }
+            let p = m.at(u)
+            for k in i + 1..ends.len() {
+                let v = ends[k]
+                let q = m.at(v)
+                if q.x > p.x + tol { break }
+                if to[v.to_u64()] != v || (marks.len() > 0 && marks[v.to_u64()]) { continue }
+                if q.sub(p).len_sq() <= tol * tol {
+                    to[v.to_u64()] = u
+                    joined = true
+                }
+            }
+        }
+        if joined {
+            for t in mut m.tris { t = [to[t[0].to_u64()], to[t[1].to_u64()], to[t[2].to_u64()]] }
+            m.cancel()
+            let _ = m.unfold([])
+            m.split_at_joints(tol.max(1e-5).min(2e-5), seam)
+            m.cancel()
+        } else if tol > 1e-5 && tol <= 2e-5 {
+            m.split_at_joints(tol, seam)
+            m.cancel()
+        }
+    }
+}
+
+/// How many triangles meet at the edge `u v`. An edge on the seam counts as closed.
+fn Shell.edge_use(m: Shell, u: u32, v: u32, seam: Seam) -> u64 {
+    let (i, j) = m.sides_on(u, v)
+    if j - i == 1 && m.is_seam(i, seam) { 2 } else { j - i }
+}
+
+fn Shell.is_thin(m: Shell, f: u64) -> bool {
+    let t = m.tris[f]
+    let a = m.at(t[0])
+    let b = m.at(t[1])
+    let c = m.at(t[2])
+    let longest = b.sub(a).length().max(c.sub(b).length()).max(a.sub(c).length()).max(1e-12)
+    b.sub(a).cross(c.sub(a)).length() / longest < 2e-3
+}
+
+/// Remove thin flaps: small groups of thin triangles that hang on an edge used three times or more
+/// and end in the open.
+fn Shell.drop_flaps(mut m: Shell, seam: Seam) {
+    for _ in 0..8 {
+        if m.open_edges(seam) == 0 { return }
+        let count = m.tris.len()
+        let keep = Vec.filled(count, true)
+        let seen = Vec.filled(count, false)
+        let drops = false
+        for f in 0..count {
+            if seen[f] || !m.is_thin(f) { continue }
+            let t = m.tris[f]
+            let uses: [u64; 3] = [m.edge_use(t[0], t[1], seam), m.edge_use(t[1], t[2], seam), m.edge_use(t[2], t[0], seam)]
+            if uses[0] != 1 && uses[1] != 1 && uses[2] != 1 { continue }
+            seen[f] = true
+            let crowded: u64 = 0
+            for n in uses { crowded += if n >= 3 { 1 } else { 0 } }
+            if crowded == 2 {
+                keep[f] = false
+                drops = true
+                continue
+            }
+            for g in m.flap_from(f, seam, mut seen) {
+                keep[g] = false
+                drops = true
+            }
+        }
+        if !drops { return }
+        m.keep(keep)
+    }
+}
+
+fn Shell.keep(mut m: Shell, keep: [bool]) {
+    let n: u64 = 0
+    for f in 0..m.tris.len() {
+        if !keep[f] { continue }
+        m.tris[n] = m.tris[f]
+        m.from[n] = m.from[f]
+        n += 1
+    }
+    m.tris.truncate(n)
+    m.from.truncate(n)
+    m.is_sorted = false
+}
+
+/// The thin triangles connected to `f` if removing all of them opens no new edge, or none.
+fn Shell.flap_from(m: Shell, f: u64, seam: Seam, mut seen: Vec<bool>) -> Vec<u64> {
+    let group: Vec<u64> = []
+    let queue: Vec<u64> = [f]
+    while !queue.is_empty() {
+        let g = queue[queue.len() - 1]
+        queue.truncate(queue.len() - 1)
+        group.push(g)
+        if group.len() > 16 { return [] }
+        let t = m.tris[g]
+        for k in 0..3 {
+            if m.edge_use(t[k], t[NEXT[k]], seam) != 2 { continue }
+            let has_thin = false
+            let (i, j) = m.sides_on(t[k], t[NEXT[k]])
+            for s in i..j {
+                let h = (m.sides[s].at / 3).to_u64()
+                if h == g || !m.is_thin(h) { continue }
+                has_thin = true
+                if !seen[h] {
+                    seen[h] = true
+                    queue.push(h)
+                }
+            }
+            if !has_thin { return [] }
+        }
+    }
+    let edges: Vec<(u32, u32)> = []
+    for g in group {
+        let t = m.tris[g]
+        for k in 0..3 { edges.push((std.num.min(t[k], t[NEXT[k]]), std.num.max(t[k], t[NEXT[k]]))) }
+    }
+    edges.sort()
+    let is_open = false
+    let is_crowded = false
+    let i: u64 = 0
+    while i < edges.len() {
+        let j = i + 1
+        while j < edges.len() && edges[j] == edges[i] { j += 1 }
+        if j - i == 1 {
+            let n = m.edge_use(edges[i].0, edges[i].1, seam)
+            if n == 1 {
+                is_open = true
+            } else if n >= 3 {
+                is_crowded = true
+            } else {
+                return []
+            }
+        }
+        i = j
+    }
+    if is_open && is_crowded { group } else { [] }
+}
+
+/// An open side of a triangle.
+@derive(Copy)
+struct Gap {
+    u: u32
+    v: u32
+    tri: u64
+}
+
+/// The first gap not yet closed that starts at `u` and satisfies `fits`.
+fn find_gap(gaps: [Gap], closed: [bool], u: u32, fits: Gap -> bool) -> Option<u64> {
+    for i in 0..gaps.len() {
+        if !closed[i] && gaps[i].u == u && fits(gaps[i]) { return .Some(i) }
+    }
+    .None
+}
+
+/// Close thin holes with three or four sides. Returns whether there were any.
+fn Shell.seal_thin_holes(mut m: Shell, seam: Seam) -> bool {
+    if m.tris.len() < 4 { return false }
+    m.sort_sides()
+    let gaps: Vec<Gap> = []
+    let i: u64 = 0
+    while i < m.sides.len() {
+        let j = m.run_end(i)
+        let s = m.sides[i]
+        if j - i == 1 && !m.is_seam(i, seam) { gaps.push(Gap { u: if s.up { s.lo } else { s.hi }, v: if s.up { s.hi } else { s.lo }, tri: (s.at / 3).to_u64() }) }
+        i = j
+    }
+    if gaps.len() < 3 || gaps.len() > 48 { return false }
+    let closed = Vec.filled(gaps.len(), false)
+    let changed = false
+    for i in 0..gaps.len() {
+        if closed[i] { continue }
+        let a = gaps[i].u
+        let b = gaps[i].v
+        let .Some(j) = find_gap(gaps, closed, b) { _ => true } else { continue }
+        let c = gaps[j].v
+        if c == a || c == b { continue }
+        let .Some(k) = find_gap(gaps, closed, c) { g => g.v == a } else { continue }
+        let pa = m.at(a)
+        let pb = m.at(b)
+        let pc = m.at(c)
+        let ab = pb.sub(pa).length()
+        let bc = pc.sub(pb).length()
+        let ca = pa.sub(pc).length()
+        if !(pb.sub(pa).cross(pc.sub(pa)).length() / ab.max(bc).max(ca).max(1e-12) < 1e-4) { continue }
+        let like = gaps[if ab >= bc && ab >= ca { i } else if bc >= ca { j } else { k }].tri
+        let from = m.from[like]
+        m.tris.push([a, c, b])
+        m.from.push(from)
+        for g in [i, j, k] { closed[g] = true }
+        changed = true
+    }
+    // Four open sides around a triangle `b a c` and a vertex `d` close to its corner `a`: move
+    // the corner there.
+    for i in 0..gaps.len() {
+        if closed[i] { continue }
+        let b = gaps[i].u
+        let a = gaps[i].v
+        let f = gaps[i].tri
+        let .Some(j) = find_gap(gaps, closed, a) { g => g.tri == f && g.v != b } else { continue }
+        let c = gaps[j].v
+        let .Some(k) = find_gap(gaps, closed, c) { g => g.v != a && g.v != b } else { continue }
+        let d = gaps[k].v
+        let .Some(l) = find_gap(gaps, closed, d) { g => g.v == b } else { continue }
+        if !moves_well(m.at(a), m.at(b), m.at(c), m.at(d)) { continue }
+        for v in mut m.tris[f] {
+            if v == a {
+                v = d
+                break
+            }
+        }
+        for g in [i, j, k, l] { closed[g] = true }
+        changed = true
+    }
+    if changed { m.is_sorted = false }
+    changed
+}
+
+/// Whether corner `a` of the triangle `b a c` can move to `d` nearly along its own sides.
+fn moves_well(a: V3, b: V3, c: V3, d: V3) -> bool {
+    let ad = d.sub(a)
+    let l1 = b.sub(a).length().max(ad.length()).max(d.sub(b).length()).max(1e-12)
+    let l2 = c.sub(a).length().max(ad.length()).max(d.sub(c).length()).max(1e-12)
+    if b.sub(a).cross(ad).length() / l1 >= 2e-4 || c.sub(a).cross(ad).length() / l2 >= 2e-4 { return false }
+    let old = a.sub(b).cross(c.sub(b))
+    let new = d.sub(b).cross(c.sub(b))
+    let least = old.len_sq().min(new.len_sq())
+    !(old.len_sq() < 1e-24 || new.len_sq() < 1e-24 || new.dot(old) <= 1e-6 * least)
+}
+
+/// Turn over single triangles that face the other way than all three neighbours.
+fn Shell.turn_strays(mut m: Shell) {
+    if m.tris.len() < 4 { return }
+    m.sort_sides()
+    let wrong = Vec.filled<u32>(m.tris.len(), 0)
+    let i: u64 = 0
+    while i < m.sides.len() {
+        let j = m.run_end(i)
+        if j - i == 2 && m.sides[i].up == m.sides[i + 1].up {
+            wrong[(m.sides[i].at / 3).to_u64()] += 1
+            wrong[(m.sides[i + 1].at / 3).to_u64()] += 1
+        }
+        i = j
+    }
+    for f in 0..wrong.len() {
+        if wrong[f] != 3 { continue }
+        let t = m.tris[f]
+        m.tris[f] = [t[0], t[2], t[1]]
+        let from = m.from[f]
+        m.from[f] = from.turned()
+        m.is_sorted = false
+    }
+}
+
+/// Join the kept triangles of a boolean and repair their seams. Returns the surface and the number
+/// of flaws that are left.
+fn clean_shell(kept: [Kept], seam: Seam) -> (Shell, u64) needs { Libm } {
+    let m = Shell.of(kept)
+    let has_twins = m.part(seam)
+    let flaws = m.flaws(seam)
+    if flaws > 0 {
+        m.split_at_joints(1e-5, seam)
+        m.cancel()
+        if m.conform(seam) { m.cancel() }
+        if m.part(seam) { has_twins = true }
+        flaws = m.flaws(seam)
+    }
+    if flaws > 0 {
+        m.snap_seams(seam)
+        m.drop_flaps(seam)
+        m.compact()
+        flaws = m.flaws(seam)
+        if flaws > 0 && flaws <= 24 && m.seal_thin_holes(seam) { flaws = m.flaws(seam) }
+        if flaws > 0 && m.open_edges(seam) == 0 {
+            m.turn_strays()
+            flaws = m.flaws(seam)
+        }
+    }
+    if flaws > 0 { return (move m, flaws) }
+    let pinned = if has_twins { m.twins() } else { [] }
+    let is_folded = false
+    if m.tris.len() > 12 {
+        let old = m.tris.clone()
+        let result = m.unfold(pinned)
+        is_folded = result == .Partly
+        if result != .Nothing && m.flaws(seam) > 0 {
+            m.tris = move old
+            m.is_sorted = false
+            is_folded = true
+        }
+    }
+    if m.tris.len() > 24 { m.simplify(seam, pinned, is_folded) }
+    (move m, 0)
+}

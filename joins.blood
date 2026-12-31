@@ -1,0 +1,149 @@
+namespace sculta
+
+/// The boolean of two meshes.
+pub fn Mesh.join(a: Mesh, b: Mesh, op: BoolOp, id: u32) -> Mesh needs { Libm } fails { Fault } {
+    a.boolean(b, op, "", id, true).mesh
+}
+
+/// Join `a` with every tool. Tools that do not touch each other are taken together when that keeps
+/// the working space small.
+pub fn Mesh.join_all(move a: Mesh, tools: [Mesh], op: BoolOp, id: u32) -> Mesh needs { Libm } fails { Fault } {
+    if tools.len() == 1 { return a.join(tools[0], op, id)? }
+    let out = move a
+    if op == .Intersect {
+        for t in tools { out = out.join(t, op, id)? }
+        return out
+    }
+    let all = out.bounds()
+    let gap = (1e-4 * all.size().length().max(1e-6)).min(1e-4)
+    let boxes = Vec.with_capacity<Bounds>(tools.len())
+    let used = Vec.with_capacity<bool>(tools.len())
+    for t in tools {
+        let b = t.bounds()
+        boxes.push(b)
+        // A cutter that only touches the part removes nothing.
+        used.push(op == .Difference && !have_common_volume(all, b))
+    }
+    for i in 0..tools.len() {
+        if used[i] { continue }
+        let group = pick_group(tools, boxes, mut used, i, gap)
+        out = out.join_group(tools, group, op, id)?
+    }
+    out
+}
+
+/// Tools to take together with tool `i`: always the one that keeps the box of the group smallest.
+fn pick_group(tools: [Mesh], boxes: [Bounds], mut used: Vec<bool>, i: u64, gap: f64) -> Vec<u64> {
+    let group: Vec<u64> = [i]
+    used[i] = true
+    let faces = tools[i].faces.len()
+    let all = boxes[i]
+    let least = boxes[i].size().length()
+    while group.len() < 32 {
+        let best: Option<u64> = .None
+        let best_sq = INF
+        for j in i + 1..tools.len() {
+            if used[j] || faces + tools[j].faces.len() > 2048 || group.any({ g => boxes[g].overlaps(boxes[j], gap) }) { continue }
+            let next = all
+            next.include(boxes[j].min)
+            next.include(boxes[j].max)
+            let sq = next.size().len_sq()
+            let thin = least.min(boxes[j].size().length())
+            // Tiny tools far apart would lose their own scale.
+            if thin * thin < 0.04 * 0.04 * sq { continue }
+            if best is .None || sq < best_sq {
+                best = .Some(j)
+                best_sq = sq
+            }
+        }
+        let .Some(j) = best else { break }
+        group.push(j)
+        used[j] = true
+        faces += tools[j].faces.len()
+        all.include(boxes[j].min)
+        all.include(boxes[j].max)
+        least = least.min(boxes[j].size().length())
+    }
+    group
+}
+
+/// Join a group of tools at once, or in two halves when the result is not clean.
+fn Mesh.join_group(move a: Mesh, tools: [Mesh], group: [u64], op: BoolOp, id: u32) -> Mesh needs { Libm } fails { Fault } {
+    if group.len() == 0 { return a }
+    if group.len() == 1 { return a.join(tools[group[0]], op, id)? }
+    let merged = tools[group[0]].clone()
+    for g in group[1..] { merged.append(tools[g]) }
+    // A failure here only means that the group has to be divided.
+    let whole: Option<Mesh> = try { .Some(a.join(merged, op, id)?) } catch { Fault { .. } => .None }
+    if whole is .Some(m) && m.is_clean() { return whole ?? move a }
+    let half = group.len() / 2
+    a.join_group(tools, group[..half], op, id)?.join_group(tools, group[half..], op, id)?
+}
+
+/// Every edge joins two faces that turn the same way.
+fn Mesh.is_clean(m: Mesh) -> bool {
+    if m.faces.is_empty() { return false }
+    let table = m.edge_table()
+    let start: u64 = 0
+    for v in 0..table.ends.len() {
+        let end = table.ends[v].to_u64()
+        let i = start
+        start = end
+        while i < end {
+            if i + 1 >= end || table.items[i] >> 32 != table.items[i + 1] >> 32 || table.items[i] & 1 == table.items[i + 1] & 1 { return false }
+            if i + 2 < end && table.items[i + 2] >> 32 == table.items[i] >> 32 { return false }
+            i += 2
+        }
+    }
+    true
+}
+
+/// `target | add(...)`, `cut(...)` and `intersect(...)`.
+fn Eval.apply_boolean(mut e: Eval, name: str, id: u32, a: Args, op_id: u32) -> Mesh needs { Libm } fails { Fault } {
+    let ctx = a.ctx
+    let op = if name is "add" | "union" { BoolOp.Union } else if name == "intersect" { BoolOp.Intersect } else { BoolOp.Difference }
+    let .Some(other) = a.arg(0, ["other"]) else { fail fault("$ctx: missing operand mesh") }
+    let shapes = e.meshes_of(other, ctx)?
+    if op == .Intersect && shapes.len() > 1 { shapes = [shapes[0].clone().join_all(shapes.view_of()[1..], .Union, op_id)?] }
+    if a.key(["rot", "rotate"]) is .Some(v) {
+        let r = v.as_point(ctx)?
+        if r.len_sq() > 1e-12 {
+            for m in mut shapes { m.rotate_deg(r.x, r.y, r.z) }
+        }
+    }
+    let places: Vec<V3> = [ZERO]
+    if a.key(["at"]) is .Some(v) {
+        places = v.as_points(ctx)?
+        let most = MAX_BATCH / shapes.len()
+        if places.len() > most {
+            let count = if shapes.len() == 1 { "at=[...] count ${places.len()}" } else { "${shapes.len()} tools x ${places.len()} placements" }
+            fail fault("$ctx: $count exceeds limit ($MAX_BATCH). Split into batches of $most or fewer placements, one call each")
+        }
+    }
+    let tools = Vec.with_capacity<Mesh>(places.len() * shapes.len())
+    for p in places {
+        for m in shapes {
+            let copy = m.clone()
+            if p.len_sq() > 1e-12 { copy.translate(p) }
+            tools.push(move copy)
+        }
+    }
+    let target = e.scene.meshes.take(id)
+    if tools.is_empty() { return target }
+    target.join_all(tools, op, op_id) catch { Fault { msg, strict } => fail Fault { msg: "$ctx: $msg", strict } }
+}
+
+/// The meshes of a value: one mesh, or a list of them.
+fn Eval.meshes_of(e: Eval, v: Val, ctx: str) -> Vec<Mesh> fails { Fault } {
+    let .List(xs) = v else { return [e.scene.meshes.at(v.as_mesh(ctx)?).to_owned()] }
+    if xs.is_empty() { fail fault("$ctx: expected mesh, got an empty list") }
+    if xs.len() > MAX_BATCH {
+        fail fault("$ctx: list of ${xs.len()} meshes exceeds limit ($MAX_BATCH). Split into batches of $MAX_BATCH or fewer, or use inst(shape, at=[...]) for repeated copies")
+    }
+    let out = Vec.with_capacity<Mesh>(xs.len())
+    for i in 0..xs.len() {
+        let .Mesh(id) = xs[i] else { fail fault("$ctx: expected mesh or list of meshes (item $i is not a mesh)") }
+        out.push(e.scene.meshes.at(id).to_owned())
+    }
+    out
+}

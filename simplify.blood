@@ -1,0 +1,295 @@
+namespace sculta
+
+/// Merge the triangles of flat areas and straight edges into larger ones. `is_folded` tells that
+/// `unfold` had to stop before it was done.
+fn Shell.simplify(mut m: Shell, seam: Seam, pinned: [bool], is_folded: bool) {
+    let next = m.collapsed(seam, pinned)
+    let is_less = next.is_some()
+    if is_less || is_folded {
+        let n = next ?? m.duplicate()
+        let is_turned = n.unfold(pinned) != .Nothing
+        if (is_less || is_turned) && n.flaws(seam) > 0 { return }
+        m = move n
+    }
+    // Only a rebuilt part of a mesh gets an even triangulation. Elsewhere later operations count on
+    // the one that is there.
+    if !seam.is_none() { m.even_out(pinned) }
+}
+
+fn Shell.duplicate(m: Shell) -> Shell { Shell { verts: m.verts.clone(), tris: m.tris.clone(), from: m.from.clone(), sides: [], first: [], is_sorted: false } }
+
+/// The corners of the triangles at each vertex, as linked lists over all corners.
+struct Rings {
+    head: Vec<u32>
+    tail: Vec<u32>
+    next: Vec<u32>
+    count: Vec<u32>
+}
+
+fn Rings.push(mut r: Rings, v: u64, at: u32) {
+    r.next[at.to_u64()] = NONE
+    if r.head[v] == NONE { r.head[v] = at } else { r.next[r.tail[v].to_u64()] = at }
+    r.tail[v] = at
+    r.count[v] += 1
+}
+
+/// Forget the corners of triangles that are gone.
+fn Rings.prune(mut r: Rings, v: u64, alive: [bool]) {
+    let at = r.head[v]
+    r.head[v] = NONE
+    r.count[v] = 0
+    while at != NONE {
+        let next = r.next[at.to_u64()]
+        if alive[(at / 3).to_u64()] { r.push(v, at) }
+        at = next
+    }
+}
+
+/// What a vertex may do when the surface is simplified.
+struct Collapse {
+    rings: Rings
+    normals: Vec<V3>
+    alive: Vec<bool>
+    is_fixed: Vec<bool>
+    /// The vertex has to be looked at.
+    is_due: Vec<bool>
+    has_dead: Vec<bool>
+    /// A vertex belongs to the latest set when it bears the latest stamp.
+    stamps: Vec<u32>
+    stamp: u32
+    planes: Vec<V3>
+    around: Vec<u32>
+}
+
+/// The surface after moving vertices of flat areas and straight edges into a neighbour, or `None`
+/// if there are none. The shape and the volume stay the same.
+fn Shell.collapsed(m: Shell, seam: Seam, pinned: [bool]) -> Option<Shell> {
+    let nv = m.verts.len()
+    let nf = m.tris.len()
+    if nf < 12 || nv < 8 { return .None }
+    let is_fixed = seam.marks(m.verts)
+    if is_fixed.is_empty() { is_fixed = Vec.filled(nv, false) }
+    for i in 0..pinned.len() {
+        if pinned[i] { is_fixed[i] = true }
+    }
+    let normals = Vec.with_capacity<V3>(nf)
+    for f in 0..nf { normals.push(m.normal(f)) }
+    let is_due = m.flat_vertices(normals, is_fixed)
+    if !is_due.any({ x => x }) { return .None }
+    let rings = Rings { head: Vec.filled(nv, NONE), tail: Vec.filled(nv, NONE), next: Vec.filled(3 * nf, NONE), count: Vec.filled(nv, 0) }
+    for f in 0..nf {
+        for k in 0..3 { rings.push(m.tris[f][k].to_u64(), (3 * f + k).to_u32()) }
+    }
+    let c = Collapse {
+        rings: move rings
+        normals: move normals
+        alive: Vec.filled(nf, true)
+        is_fixed: move is_fixed
+        is_due: move is_due
+        has_dead: Vec.filled(nv, false)
+        stamps: Vec.filled(nv, 0)
+        stamp: 0
+        planes: []
+        around: []
+    }
+    let out = m.duplicate()
+    let changed = false
+    for _ in 0..3 {
+        let again = false
+        for u in 0..nv {
+            if !c.is_due[u] { continue }
+            c.is_due[u] = false
+            if c.is_fixed[u] { continue }
+            if c.has_dead[u] {
+                c.rings.prune(u, c.alive)
+                c.has_dead[u] = false
+            }
+            if c.rings.count[u] < 3 || !c.find_planes(out, u) { continue }
+            c.find_around(out, u.to_u32())
+            let to = c.find_target(out, u.to_u32())
+            if to == NONE { continue }
+            c.merge(mut out, u.to_u32(), to)
+            again = true
+        }
+        if !again { break }
+        changed = true
+    }
+    if !changed { return .None }
+    out.keep(c.alive)
+    out.compact()
+    .Some(move out)
+}
+
+/// Vertices whose triangles lie in at most two planes, as a quick first choice.
+fn Shell.flat_vertices(m: Shell, normals: [V3], is_fixed: [bool]) -> Vec<bool> {
+    let flat = Vec.with_capacity<bool>(is_fixed.len())
+    for x in is_fixed { flat.push(!x) }
+    let one = Vec.filled(is_fixed.len(), NONE)
+    let two = Vec.filled(is_fixed.len(), NONE)
+    for f in 0..m.tris.len() {
+        let n = normals[f]
+        for v32 in m.tris[f] {
+            let v = v32.to_u64()
+            if !flat[v] { continue }
+            if n.len_sq() < 0.5 {
+                flat[v] = false
+            } else if one[v] == NONE {
+                one[v] = f.to_u32()
+            } else if normals[one[v].to_u64()].dot(n) > 1.0 - 1e-6 {
+                continue
+            } else if two[v] == NONE {
+                two[v] = f.to_u32()
+            } else if !(normals[two[v].to_u64()].dot(n) > 1.0 - 1e-6) {
+                flat[v] = false
+            }
+        }
+    }
+    for v in 0..flat.len() {
+        if one[v] == NONE { flat[v] = false }
+    }
+    flat
+}
+
+/// Collect the planes around `u`. False unless there are one or two, each made of one original
+/// face, with one material and no more surfaces than planes.
+fn Collapse.find_planes(mut c: Collapse, m: Shell, u: u64) -> bool {
+    c.planes.clear()
+    let kin: [u64; 2] = [0, 0]
+    let first = m.from[(c.rings.head[u] / 3).to_u64()]
+    let other: Option<Origin> = .None
+    let at = c.rings.head[u]
+    while at != NONE {
+        let f = (at / 3).to_u64()
+        at = c.rings.next[at.to_u64()]
+        let from = m.from[f]
+        if from.mat != first.mat { return false }
+        if !from.has_same_surface(first) {
+            if other is .Some(o) {
+                if !from.has_same_surface(o) { return false }
+            } else {
+                other = .Some(from)
+            }
+        }
+        let n = c.normals[f]
+        if n.len_sq() < 0.5 { return false }
+        let k: u64 = 0
+        while k < c.planes.len() && !(c.planes[k].dot(n) > 1.0 - 1e-6) { k += 1 }
+        if k == 2 { return false }
+        if k == c.planes.len() {
+            c.planes.push(n)
+            kin[k] = from.lineage
+        } else if kin[k] != from.lineage {
+            return false
+        }
+    }
+    other is .None || c.planes.len() == 2
+}
+
+/// Collect the neighbours of `u` in rising order.
+fn Collapse.find_around(mut c: Collapse, m: Shell, u: u32) {
+    c.stamp += 1
+    c.around.clear()
+    let at = c.rings.head[u.to_u64()]
+    while at != NONE {
+        for v in m.tris[(at / 3).to_u64()] {
+            if v == u || c.stamps[v.to_u64()] == c.stamp { continue }
+            c.stamps[v.to_u64()] = c.stamp
+            let i = c.around.len()
+            c.around.push(v)
+            while i > 0 && c.around[i - 1] > v {
+                c.around[i] = c.around[i - 1]
+                i -= 1
+            }
+            c.around[i] = v
+        }
+        at = c.rings.next[at.to_u64()]
+    }
+}
+
+/// The first neighbour that `u` can move into, or `NONE`.
+fn Collapse.find_target(mut c: Collapse, m: Shell, u: u32) -> u32 {
+    let p = m.at(u)
+    for i in 0..c.around.len() {
+        let v = c.around[i]
+        if c.is_fixed[v.to_u64()] { continue }
+        let q = m.at(v)
+        let dir = q.sub(p)
+        let len_sq = dir.len_sq()
+        if len_sq < 1e-20 { continue }
+        let leaves = c.planes.any({ n => n.dot(dir) * n.dot(dir) > 1e-10 * len_sq })
+        if leaves || !c.keeps_shape(m, u, v, q) { continue }
+        if c.has_dead[v.to_u64()] {
+            c.rings.prune(v.to_u64(), c.alive)
+            c.has_dead[v.to_u64()] = false
+        }
+        // Exactly two neighbours may be shared, or the surface would touch itself.
+        c.stamp += 1
+        let at = c.rings.head[v.to_u64()]
+        while at != NONE {
+            for w in m.tris[(at / 3).to_u64()] {
+                if w != v { c.stamps[w.to_u64()] = c.stamp }
+            }
+            at = c.rings.next[at.to_u64()]
+        }
+        let shared: u64 = 0
+        for w in c.around { shared += if c.stamps[w.to_u64()] == c.stamp { 1 } else { 0 } }
+        if shared == 2 { return v }
+    }
+    NONE
+}
+
+/// Whether `u` and `v` share two triangles, and the others at `u` neither turn nor vanish when `u`
+/// moves to `q`, the place of `v`.
+fn Collapse.keeps_shape(c: Collapse, m: Shell, u: u32, v: u32, q: V3) -> bool {
+    let shared: u64 = 0
+    let at = c.rings.head[u.to_u64()]
+    while at != NONE {
+        let t = m.tris[(at / 3).to_u64()]
+        if t[0] == v || t[1] == v || t[2] == v { shared += 1 }
+        at = c.rings.next[at.to_u64()]
+    }
+    if shared != 2 { return false }
+    at = c.rings.head[u.to_u64()]
+    while at != NONE {
+        let f = (at / 3).to_u64()
+        at = c.rings.next[at.to_u64()]
+        let t = m.tris[f]
+        if t[0] == v || t[1] == v || t[2] == v { continue }
+        let a = if t[0] == u { q } else { m.at(t[0]) }
+        let b = if t[1] == u { q } else { m.at(t[1]) }
+        let d = if t[2] == u { q } else { m.at(t[2]) }
+        let n = b.sub(a).cross(d.sub(a))
+        let sq = n.len_sq()
+        let dot = n.dot(c.normals[f])
+        if sq < 1e-20 || dot <= 0.0 || dot * dot < sq * ((1.0 - 1e-4) * (1.0 - 1e-4)) { return false }
+    }
+    true
+}
+
+/// Move `u` into `v`.
+fn Collapse.merge(mut c: Collapse, mut m: Shell, u: u32, v: u32) {
+    let at = c.rings.head[u.to_u64()]
+    c.rings.head[u.to_u64()] = NONE
+    c.rings.count[u.to_u64()] = 0
+    while at != NONE {
+        let f = (at / 3).to_u64()
+        let next = c.rings.next[at.to_u64()]
+        let t = m.tris[f]
+        let dies = t[0] == v || t[1] == v || t[2] == v
+        for w in t {
+            if dies { c.has_dead[w.to_u64()] = true }
+            c.is_due[w.to_u64()] = true
+        }
+        if dies {
+            c.alive[f] = false
+        } else {
+            m.tris[f][(at % 3).to_u64()] = v
+            c.rings.push(v.to_u64(), at)
+        }
+        at = next
+    }
+    // Nothing is left at `u`.
+    c.is_due[u.to_u64()] = false
+    c.has_dead[u.to_u64()] = false
+    c.is_due[v.to_u64()] = true
+}

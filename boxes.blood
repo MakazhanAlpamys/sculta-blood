@@ -1,0 +1,210 @@
+namespace sculta
+
+/// The face of a box on each axis, first the lower one, then the upper one. `None` unless the mesh
+/// is a box along the axes with six rectangles that look outward.
+fn Mesh.box_sides(m: Mesh, box: Bounds) -> Option<[[u64; 2]; 3]> {
+    if m.verts.len() != 8 || m.faces.len() != 6 { return .None }
+    // Bit k of a corner tells whether it is at the upper end of axis k.
+    let bits: [u32; 8] = [0; 8]
+    let seen: u32 = 0
+    for i in 0..8 {
+        for axis in 0..3 {
+            let x = m.verts[i].on(axis.to_u8())
+            if x == box.max.on(axis.to_u8()) {
+                bits[i] |= BIT[axis]
+            } else if x != box.min.on(axis.to_u8()) {
+                return .None
+            }
+        }
+        seen |= 1 << bits[i]
+    }
+    if seen != 255 { return .None }
+    let sides: [[u64; 2]; 3] = [[NO_SIDE; 2]; 3]
+    for f in 0..6 {
+        let c = m.corners(f)
+        if c.len() != 4 { return .None }
+        let a = bits[c[0].to_u64()]
+        let u = a ^ bits[c[1].to_u64()]
+        let v = a ^ bits[c[3].to_u64()]
+        // The two sides at a corner change one bit each.
+        if !(u is 1 | 2 | 4) || !(v is 1 | 2 | 4) || u == v || bits[c[2].to_u64()] != a ^ u ^ v { return .None }
+        let rest = 7 ^ u ^ v
+        let axis: u64 = if rest == 1 { 0 } else if rest == 2 { 1 } else { 2 }
+        let side: u64 = if a & BIT[axis] != 0 { 1 } else { 0 }
+        let looks_up = ((u == BIT[(axis + 1) % 3]) != (a & u != 0)) != (a & v != 0)
+        if looks_up != (side == 1) || sides[axis][side] != NO_SIDE { return .None }
+        sides[axis][side] = f
+    }
+    .Some(sides)
+}
+
+const NO_SIDE: u64 = std.u64.MAX
+const BIT: [u32; 3] = [1, 2, 4]
+
+/// A box whose rectangles start one corner later, so that they divide along their other diagonal.
+fn Mesh.with_other_diagonals(m: Mesh) -> Option<Mesh> {
+    if m.box_sides(m.bounds()) is .None { return .None }
+    let out = m.clone()
+    for f in 0..6 {
+        for i in 0..4 { out.loops[4 * f + i] = m.loops[4 * f + (i + 1) % 4] }
+    }
+    .Some(move out)
+}
+
+/// The number of a vertex at `p`, which is added if there is none.
+fn Mesh.vert_at(mut m: Mesh, p: V3) -> u32 {
+    for i in 0..m.verts.len() {
+        if m.verts[i] == p { return i.to_u32() }
+    }
+    m.add_vert(p)
+}
+
+/// The boolean of two boxes along the axes. Their planes divide space into at most 27 cells, and
+/// the result has a face wherever a filled cell meets an empty one. `None` for other meshes, and
+/// for planes that differ only by rounding.
+fn combine_boxes(a: Mesh, b: Mesh, ba: Bounds, bb: Bounds, op: BoolOp, tag: str, id: u32) -> Option<Mesh> needs { Libm } {
+    let .Some(sides_a) = a.box_sides(ba) else { return .None }
+    let .Some(sides_b) = b.box_sides(bb) else { return .None }
+    let planes: [[f64; 4]; 3] = [[0.0; 4]; 3]
+    for k in 0..3 {
+        let axis = k.to_u8()
+        let p: Vec<f64> = [ba.min.on(axis), ba.max.on(axis), bb.min.on(axis), bb.max.on(axis)]
+        p.sort_by { x, y => order_key(x).cmp(order_key(y)) }
+        let eps = 16.0 * std.f64.EPSILON * (p[3] - p[0])
+        for i in 0..3 {
+            if p[i] != p[i + 1] && p[i + 1] - p[i] <= eps { return .None }
+        }
+        planes[k] = [p[0], p[1], p[2], p[3]]
+    }
+    let both = a.clone()
+    both.append(b)
+    for f in 0..6 {
+        let to = a.faces.len() + f
+        let old = both.faces[to]
+        let set = old.tags
+        if !tag.is_empty() {
+            let tags = both.tag_sets[set.to_u64()].clone()
+            if !tags.contains(tag) { tags.push(tag.clone()) }
+            set = both.tag_set(tags)
+        }
+        let turned = op == .Difference && old.surf != NO_SURFACE
+        both.faces[to] = Face { op: id, lineage: b.faces[f].lineage, tags: set, same_sense: old.same_sense != turned, ..old }
+    }
+    if op == .Union && !ba.overlaps(bb, 0.0) { return .Some(move both) }
+    let out = both.clone()
+    out.verts.clear()
+    out.loops.clear()
+    out.faces.clear()
+    let uncut: Vec<u64> = []
+    for k in 0..3 {
+        let axis = k.to_u8()
+        let u = (k + 1) % 3
+        let v = (k + 2) % 3
+        for i in 0..4 {
+            let p = planes[k][i]
+            if i > 0 && p == planes[k][i - 1] { continue }
+            // A plane that does not reach the other box is not cut.
+            if p < bb.min.on(axis) || p > bb.max.on(axis) {
+                if op != .Intersect { uncut.push(sides_a[k][if p == ba.max.on(axis) { 1 } else { 0 }]) }
+                continue
+            }
+            if p < ba.min.on(axis) || p > ba.max.on(axis) {
+                if op == .Union { uncut.push(6 + sides_b[k][if p == bb.max.on(axis) { 1 } else { 0 }]) }
+                continue
+            }
+            for s in 0..3 {
+                for t in 0..3 {
+                    let x0 = planes[u][s]
+                    let x1 = planes[u][s + 1]
+                    let y0 = planes[v][t]
+                    let y1 = planes[v][t + 1]
+                    if !(x0 < x1 && y0 < y1) { continue }
+                    let lo = corner_at(k, p, x0, y0)
+                    let hi = corner_at(k, p, x1, y1)
+                    let (a0, a1) = cells_beside(ba, lo, hi, axis)
+                    let (b0, b1) = cells_beside(bb, lo, hi, axis)
+                    let below = op.fills(a0, b0)
+                    if below == op.fills(a1, b1) { continue }
+                    let source = if a0 != a1 { sides_a[k][if a0 { 1 } else { 0 }] } else { 6 + sides_b[k][if b0 { 1 } else { 0 }] }
+                    let c: [u32; 4] = [out.vert_at(lo), out.vert_at(corner_at(k, p, x1, y0)), out.vert_at(hi), out.vert_at(corner_at(k, p, x0, y1))]
+                    for n in 0..4 { out.loops.push(c[if below { n } else { 3 - n }]) }
+                    let face = both.faces[source]
+                    out.faces.push(Face { end: out.loops.len().to_u32(), ..face })
+                }
+            }
+        }
+    }
+    for f in uncut { out.add_whole_side(both, f) }
+    out.part()
+    .Some(move out)
+}
+
+fn BoolOp.fills(op: BoolOp, in_a: bool, in_b: bool) -> bool {
+    match op {
+        .Union => in_a || in_b
+        .Difference => in_a && !in_b
+        .Intersect => in_a && in_b
+    }
+}
+
+/// The point with coordinate `p` on axis `k`, `x` on the next one and `y` on the one after that.
+fn corner_at(k: u64, p: f64, x: f64, y: f64) -> V3 {
+    match k {
+        0 => v3(p, x, y)
+        1 => v3(y, p, x)
+        _ => v3(x, y, p)
+    }
+}
+
+/// Whether `box` fills the cells below and above a rectangle that lies across `axis`.
+fn cells_beside(box: Bounds, lo: V3, hi: V3, axis: u8) -> (bool, bool) {
+    for k in 0..3 {
+        let i = k.to_u8()
+        if i != axis && !(box.min.on(i) <= lo.on(i) && hi.on(i) <= box.max.on(i)) { return (false, false) }
+    }
+    let p = lo.on(axis)
+    (box.min.on(axis) < p && p <= box.max.on(axis), box.min.on(axis) <= p && p < box.max.on(axis))
+}
+
+/// Add a rectangle of `from` with those vertices of `m` that lie on its sides.
+fn Mesh.add_whole_side(mut m: Mesh, from: Mesh, f: u64) {
+    for i in 0..4 {
+        let p = from.at(from.corners(f)[i])
+        let q = from.at(from.corners(f)[(i + 1) % 4])
+        m.loops.push(m.vert_at(p))
+        let cuts: Vec<(f64, u32)> = []
+        for v in 0..m.verts.len() {
+            let r = m.verts[v]
+            if r != p && r != q && is_within(r.x, p.x, q.x) && is_within(r.y, p.y, q.y) && is_within(r.z, p.z, q.z) {
+                cuts.push((r.sub(p).len_sq(), v.to_u32()))
+            }
+        }
+        cuts.sort_by { x, y => if x.0 == y.0 { x.1.cmp(y.1) } else if x.0 < y.0 { Ordering.Less } else { Ordering.Greater } }
+        for c in cuts { m.loops.push(c.1) }
+    }
+    let face = from.faces[f]
+    m.faces.push(Face { end: m.loops.len().to_u32(), ..face })
+}
+
+fn is_within(x: f64, a: f64, b: f64) -> bool { x >= a.min(b) && x <= a.max(b) }
+
+/// Separate solids that touch only along an edge or at a point.
+fn Mesh.part(mut m: Mesh) -> bool needs { Libm } {
+    let face_of = m.corner_faces()
+    let table = m.edge_table()
+    let sides = Vec.with_capacity<Side>(table.items.len())
+    let i: u64 = 0
+    for v in 0..table.ends.len() {
+        while i < table.ends[v].to_u64() {
+            let x = table.items[i]
+            sides.push(Side { lo: v.to_u32(), hi: (x >> 32).to_u32(), at: ((x & 0xFFFF_FFFF) >> 1).to_u32(), up: x & 1 != 0 })
+            i += 1
+        }
+    }
+    let links = Sheets { next: Vec.filled(m.loops.len(), NONE), fans: [] }
+    links.pair(sides, m.verts, m.loops, { at => m.normal(face_of[at.to_u64()].to_u64()) }, { at =>
+        let f = face_of[at.to_u64()].to_u64()
+        if at + 1 < m.faces[f].end { at + 1 } else { m.start(f).to_u32() }
+    })
+    links.split(mut m.verts, mut m.loops)
+}

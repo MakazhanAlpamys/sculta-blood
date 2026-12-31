@@ -29,6 +29,11 @@ pub struct Origin {
     pub lineage: u64
 }
 
+fn Origin.has_same_surface(a: Origin, b: Origin) -> bool { a.surf == b.surf && a.same_sense == b.same_sense }
+
+/// The origin of a triangle that was turned over. Without a surface there is no sense to change.
+fn Origin.turned(o: Origin) -> Origin { Origin { same_sense: o.surf == NO_SURFACE || !o.same_sense, ..o } }
+
 /// A triangle that a boolean keeps.
 struct Kept {
     v: [V3; 3]
@@ -279,7 +284,7 @@ fn Splitter.new(op: BoolOp, exact: bool, longest: f64) -> Splitter {
 
 fn Splitter.keep(mut s: Splitter, v: [V3; 3], from: Origin, turned: bool) {
     if turned {
-        s.out.push(Kept { v: [v[0], v[2], v[1]], from: Origin { same_sense: !from.same_sense, ..from } })
+        s.out.push(Kept { v: [v[0], v[2], v[1]], from: from.turned() })
     } else {
         s.out.push(Kept { v, from })
     }

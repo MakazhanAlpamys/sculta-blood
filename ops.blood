@@ -121,23 +121,21 @@ fn Eval.pipe_step(mut e: Eval, op: str, target: Val, a: Args, line: u64) -> Val 
     let id = e.one_mesh(target, "line $line: pipe into '$op'")?
     if target is .List(_) && bare && op is "add" | "union" { return .Mesh(id) }
     a.check(pipe_rule(op))?
-    if !(op is "move" | "translate" | "align_z0" | "mat" | "material") { let _ = e.scene.next_op() }
-    let made = e.change(op, id, a)?
+    let op_id = if op is "move" | "translate" | "align_z0" | "mat" | "material" { 0 } else { e.scene.next_op() }
+    let made = if op is "add" | "union" | "cut" | "sub" | "diff" | "intersect" { e.apply_boolean(op, id, a, op_id)? } else { e.change(op, id, a)? }
     .Mesh(e.scene.meshes.put(move made))
 }
 
 /// The mesh of a value; a list of meshes becomes their union.
-fn Eval.one_mesh(e: Eval, v: Val, ctx: str) -> u32 fails { Fault } {
-    let .List(xs) = v else { return v.as_mesh(ctx)? }
-    if xs.is_empty() { fail fault("$ctx: expected mesh, got an empty list") }
-    if xs.len() > MAX_BATCH {
-        fail fault("$ctx: list of ${xs.len()} meshes exceeds limit ($MAX_BATCH). Split into batches of $MAX_BATCH or fewer, or use inst(shape, at=[...]) for repeated copies")
+fn Eval.one_mesh(mut e: Eval, v: Val, ctx: str) -> u32 needs { Libm } fails { Fault } {
+    let .List(_) = v else { return v.as_mesh(ctx)? }
+    let shapes = e.meshes_of(v, ctx)?
+    let id = if shapes.len() > 1 { e.scene.next_op() } else { 0 }
+    let first = shapes[0].clone()
+    if shapes.len() > 1 {
+        first = first.join_all(shapes.view_of()[1..], .Union, id) catch { Fault { msg, strict } => fail Fault { msg: "$ctx: $msg", strict } }
     }
-    for i in 0..xs.len() {
-        if !(xs[i] is .Mesh(_)) { fail fault("$ctx: expected mesh or list of meshes (item $i is not a mesh)") }
-    }
-    if xs.len() > 1 { fail not_ported("$ctx: union") }
-    xs[0].as_mesh(ctx)?
+    e.scene.meshes.put(move first)
 }
 
 /// Apply an operation to a mesh that nobody else sees.

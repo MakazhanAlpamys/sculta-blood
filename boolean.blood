@@ -1,0 +1,476 @@
+namespace sculta
+
+/// Moves a boolean to where its fixed tolerances suit the size of the operands.
+@derive(Copy)
+struct Frame {
+    center: V3
+    scale: f64
+    inv: f64
+    is_active: bool
+}
+
+@inline
+fn Frame.to_work(f: Frame, p: V3) -> V3 { if f.is_active { p.sub(f.center).mul(f.inv) } else { p } }
+
+@inline
+fn Frame.to_model(f: Frame, p: V3) -> V3 { if f.is_active { p.mul(f.scale).add(f.center) } else { p } }
+
+/// The pairs of a tag set and an operation that the triangles of a boolean can have.
+struct Labels {
+    sets: Vec<Vec<str>>
+    items: Vec<(u32, u32)>
+}
+
+fn Labels.set(mut l: Labels, tags: [str], extra: str) -> u32 {
+    let all = tags.to_vec()
+    if !extra.is_empty() && !all.contains(extra) { all.push(extra.clone()) }
+    for i in 0..l.sets.len() {
+        if l.sets[i] == all { return i.to_u32() }
+    }
+    l.sets.push(move all)
+    (l.sets.len() - 1).to_u32()
+}
+
+fn Labels.label(mut l: Labels, set: u32, op: u32) -> u32 {
+    let i = l.items.len()
+    while i > 0 {
+        i -= 1
+        if l.items[i].0 == set && l.items[i].1 == op { return i.to_u32() }
+    }
+    l.items.push((set, op))
+    (l.items.len() - 1).to_u32()
+}
+
+/// The palettes that the result of a boolean of `a` and `b` uses.
+struct Palette {
+    materials: Vec<Material>
+    /// The new number of every material of `b`; empty when the old numbers stay.
+    of_b: Vec<u16>
+}
+
+fn Palette.of(a: Mesh, b: Mesh) -> Palette {
+    let materials = a.materials.clone()
+    let of_b: Vec<u16> = []
+    if !b.materials.is_empty() {
+        if materials.is_empty() && !a.faces.is_empty() { materials.push(Material {}) }
+        for m in b.materials {
+            let i: u64 = 0
+            while i < materials.len() && materials[i] != m { i += 1 }
+            if i == materials.len() { materials.push(m.clone()) }
+            of_b.push(i.to_u16())
+        }
+    } else if !materials.is_empty() {
+        of_b.push(0)
+    }
+    Palette { materials: move materials, of_b: move of_b }
+}
+
+/// Triangles of an operand, before a tree is built over them.
+struct Soup {
+    tris: Vec<Facet>
+    from: Vec<Origin>
+    corners: Vec<Tri>
+}
+
+fn Soup.new() -> Soup { Soup { tris: [], from: [], corners: [] } }
+
+fn Soup.add_face(mut s: Soup, m: Mesh, f: u64, frame: Frame, from: Origin) {
+    s.corners.clear()
+    m.triangulate(f, mut s.corners)
+    for t in s.corners {
+        if Facet.of(frame.to_work(m.at(t.a)), frame.to_work(m.at(t.b)), frame.to_work(m.at(t.c))) is .Some(x) {
+            s.tris.push(x)
+            s.from.push(from)
+        }
+    }
+}
+
+fn Face.origin(f: Face, label: u32) -> Origin {
+    Origin { tag: label, mat: f.mat, same_sense: f.surf == NO_SURFACE || f.same_sense, surf: f.surf, lineage: f.lineage }
+}
+
+/// Everything about operand A that stays the same when a boolean is tried again.
+struct Body {
+    solid: Operand
+    /// The first `count` triangles are rebuilt. The others only tell what is inside.
+    count: u64
+    seam: Seam
+    labels: Labels
+    palette: Palette
+    surf_count: u32
+}
+
+fn Body.of(a: Mesh, b: Mesh, frame: Frame) -> Body {
+    let soup = Soup.new()
+    let labels = Labels { sets: [], items: [] }
+    let sets = Vec.filled(a.tag_sets.len(), NONE)
+    for f in 0..a.faces.len() { soup.add_face(a, f, frame, a.faces[f].origin(labels.of_face(a, f, mut sets))) }
+    let count = soup.tris.len()
+    Body { solid: Operand.of(move soup.tris, move soup.from), count, seam: Seam.none(), labels: move labels, palette: Palette.of(a, b), surf_count: a.surfaces.len().to_u32() }
+}
+
+/// The label of a face of A. `sets` remembers the number of each tag set.
+fn Labels.of_face(mut l: Labels, a: Mesh, f: u64, mut sets: Vec<u32>) -> u32 {
+    let t = a.faces[f].tags.to_u64()
+    if sets[t] == NONE { sets[t] = l.set(a.tag_sets[t], "") }
+    l.label(sets[t], a.faces[f].op)
+}
+
+/// What a boolean is asked to do besides its operands.
+@derive(Copy, Eq)
+struct Job {
+    op: BoolOp
+    /// The operation that the new faces belong to.
+    id: u32
+}
+
+/// Operand B in working space.
+fn Body.tool(mut body: Body, b: Mesh, job: Job, tag: str) -> Operand {
+    let soup = Soup.new()
+    let labels = Vec.filled(b.tag_sets.len(), NONE)
+    for f in 0..b.faces.len() {
+        let t = b.faces[f].tags.to_u64()
+        if labels[t] == NONE {
+            let set = body.labels.set(b.tag_sets[t], tag)
+            labels[t] = body.labels.label(set, job.id)
+        }
+        let from = b.faces[f].origin(labels[t])
+        if !body.palette.of_b.is_empty() { from.mat = body.palette.of_b.get_cloned(from.mat.to_u64()) ?? 0 }
+        if from.surf != NO_SURFACE { from.surf += body.surf_count }
+        soup.add_face(b, f, Frame { center: ZERO, scale: 1.0, inv: 1.0, is_active: false }, from)
+    }
+    Operand.of(move soup.tris, move soup.from)
+}
+
+/// The outcome of one attempt at a boolean, in working space.
+struct Attempt {
+    shell: Shell
+    flaws: u64
+    /// Points of B could not be placed, because only a part of A was looked at.
+    is_unsure: bool
+}
+
+fn Body.run(mut body: Body, b: Mesh, job: Job, tag: str, exact: bool) -> Attempt needs { Libm } {
+    let tool = body.tool(b, job, tag)
+    if tool.tris.is_empty() { return Attempt { shell: Shell.new(), flaws: std.u64.MAX, is_unsure: false } }
+    // Edges of A near the tool are divided to a few times its middle dimension.
+    let size = tool.tree.root.size()
+    let middle = size.x.max(size.y).min(size.x.min(size.y).max(size.z))
+    let s = Splitter.new(job.op, exact, if exact { 4.0 * middle } else { INF })
+    s.run_side(body.solid, body.count, tool, true, body.seam)
+    s.unsure = false
+    s.run_side(tool, tool.tris.len(), body.solid, false, Seam.none())
+    let (shell, flaws) = clean_shell(s.out, body.seam)
+    Attempt { shell: move shell, flaws, is_unsure: s.unsure }
+}
+
+/// Like `run` for the whole of A, counting vertices where the surface touches itself as well.
+fn Body.run_whole(mut body: Body, b: Mesh, job: Job, tag: str, exact: bool) -> Attempt needs { Libm } {
+    let t = body.run(b, job, tag, exact)
+    if t.flaws == 0 && !t.shell.tris.is_empty() { t.flaws = t.shell.pinched() }
+    t
+}
+
+/// The number of vertices where more than one fan of triangles meets. Every edge has to be closed.
+fn Shell.pinched(mut m: Shell) -> u64 {
+    m.sort_sides()
+    let next = Vec.filled(3 * m.tris.len(), NONE)
+    let i: u64 = 0
+    while i < m.sides.len() {
+        let j = m.run_end(i)
+        if j - i == 2 { link(mut next, m.sides[i].at, m.sides[i + 1].at) }
+        i = j
+    }
+    let fans = Vec.filled<u8>(m.verts.len(), 0)
+    let count: u64 = 0
+    for start in 0..next.len() {
+        if next[start] == NONE { continue }
+        let v = m.vertex(start.to_u32()).to_u64()
+        if fans[v] == 1 { count += 1 }
+        if fans[v] < 2 { fans[v] += 1 }
+        let at = start
+        while next[at] != NONE {
+            let to = next[at].to_u64()
+            next[at] = NONE
+            at = to
+        }
+    }
+    count
+}
+
+/// The mesh of a result, with the display settings of `a`.
+fn Body.to_mesh(body: Body, s: Shell, a: Mesh, b: Mesh, frame: Frame) -> Mesh {
+    let m = Mesh.new()
+    for p in s.verts { m.verts.push(frame.to_model(p)) }
+    m.add_shell_faces(s, body.labels, [])
+    m.take_settings(a)
+    m.tag_sets = body.labels.sets.clone()
+    m.materials = body.palette.materials.clone()
+    m.surfaces = a.surfaces.clone()
+    m.surfaces.append_copy(b.surfaces)
+    m
+}
+
+/// Add the triangles of `s`; `to` gives the new numbers of its vertices unless they stay.
+fn Mesh.add_shell_faces(mut m: Mesh, s: Shell, labels: Labels, to: [u32]) {
+    for i in 0..s.tris.len() {
+        for v in s.tris[i] { m.loops.push(if to.len() > 0 { to[v.to_u64()] } else { v }) }
+        let o = s.from[i]
+        let label = labels.items[o.tag.to_u64()]
+        m.faces.push(Face { end: m.loops.len().to_u32(), tags: label.0, surf: o.surf, op: label.1, lineage: o.lineage, mat: o.mat, same_sense: o.same_sense })
+    }
+}
+
+fn Mesh.take_settings(mut m: Mesh, a: Mesh) {
+    m.smooth_angle = a.smooth_angle
+    m.weighted_normals = a.weighted_normals
+    m.smooth_spans = a.smooth_spans.clone()
+    m.pivot = a.pivot
+}
+
+/// Twice the volume over the area, times 2/3: the thickness of a plate, whichever way it is turned.
+fn Mesh.thickness(m: Mesh) -> Option<f64> {
+    if m.faces.is_empty() || m.verts.is_empty() { return .None }
+    let t = Thickness { origin: m.verts[0] }
+    for f in 0..m.faces.len() {
+        let c = m.corners(f)
+        if c.len() < 3 { continue }
+        for i in 1..c.len() - 1 { t.add(m.at(c[0]), m.at(c[i]), m.at(c[i + 1])) }
+    }
+    t.get()
+}
+
+@derive(Copy)
+struct Thickness {
+    origin: V3
+    vol6: f64 = 0.0
+    area2: f64 = 0.0
+}
+
+fn Thickness.add(mut t: Thickness, p: V3, q: V3, r: V3) {
+    let a = p.sub(t.origin)
+    let b = q.sub(t.origin)
+    let c = r.sub(t.origin)
+    t.area2 += b.sub(a).cross(c.sub(a)).length()
+    t.vol6 += a.dot(b.cross(c))
+}
+
+fn Thickness.get(t: Thickness) -> Option<f64> {
+    if !t.area2.is_finite() || t.area2 <= 1e-30 || !t.vol6.is_finite() { return .None }
+    let x = 2.0 / 3.0 * t.vol6.abs() / t.area2
+    if x > 0.0 && x.is_finite() { .Some(x) } else { .None }
+}
+
+fn Shell.thickness(m: Shell) -> f64 {
+    if m.tris.is_empty() { return 0.0 }
+    let t = Thickness { origin: m.verts[0] }
+    for f in m.tris { t.add(m.at(f[0]), m.at(f[1]), m.at(f[2])) }
+    t.get() ?? 0.0
+}
+
+/// The number of parts that are connected through edges.
+fn Mesh.part_count(m: Mesh) -> u64 {
+    let table = m.edge_table()
+    let face_of = m.corner_faces()
+    let sets = Sets.new(m.faces.len())
+    let start: u64 = 0
+    for v in 0..m.verts.len() {
+        let end = table.ends[v].to_u64()
+        for i in start + 1..std.num.max(end, start + 1) {
+            if table.items[i] >> 32 == table.items[i - 1] >> 32 {
+                sets.join(face_of[(table.items[i - 1] & 0xFFFF_FFFF) >> 1], face_of[(table.items[i] & 0xFFFF_FFFF) >> 1])
+            }
+        }
+        start = end
+    }
+    sets.count()
+}
+
+/// A slight move, growth and turn of the tool.
+@derive(Copy)
+struct Nudge {
+    shift: V3
+    scale: f64
+    turn: V3
+}
+
+/// Tried one after another when the operands touch in a way that cannot be resolved.
+const NUDGES: [Nudge; 4] = [
+    Nudge { shift: V3 { x: 1.37e-5, y: -2.11e-5, z: 1.73e-5 }, scale: 1.0 + 1.9e-5, turn: ZERO }
+    Nudge { shift: V3 { x: -2.91e-5, y: 1.63e-5, z: -1.49e-5 }, scale: 1.0 - 2.3e-5, turn: ZERO }
+    Nudge { shift: V3 { x: 3.13e-5, y: 2.71e-5, z: -2.29e-5 }, scale: 1.0 + 3.7e-5, turn: V3 { x: 0.013, y: -0.017, z: 0.011 } }
+    Nudge { shift: V3 { x: -4.19e-5, y: -3.53e-5, z: 2.81e-5 }, scale: 1.0 - 4.1e-5, turn: V3 { x: -0.019, y: 0.014, z: -0.016 } }
+]
+
+/// A nudged copy of a tool in working space. Its surfaces are in model space.
+fn Mesh.nudged(b: Mesh, n: Nudge, frame: Frame) -> Mesh needs { Libm } {
+    let out = b.clone()
+    let c = b.bounds().center()
+    let m = Mat3.euler_deg(n.turn.x, n.turn.y, n.turn.z)
+    let turns = n.turn != ZERO
+    for p in mut out.verts {
+        let r = p.sub(c).mul(n.scale)
+        p = c.add(if turns { m.apply(r) } else { r }).add(n.shift)
+    }
+    let pivot = if frame.is_active { c.mul(frame.scale).add(frame.center) } else { c }
+    let shift = if frame.is_active { n.shift.mul(frame.scale) } else { n.shift }
+    for s in mut out.surfaces {
+        let moved = Surface { origin: s.origin.add(pivot.neg()), ..s }
+        if moved.scaled(v3(n.scale, n.scale, n.scale)) is .Some(x) {
+            let t = if turns { x.rotated(m) } else { x }
+            s = Surface { origin: t.origin.add(pivot.add(shift)), ..t }
+        }
+    }
+    out
+}
+
+/// What is known about a result without looking at it.
+@derive(Copy, Eq)
+enum Proof {
+    Nothing
+    /// Every edge joins two faces, and no vertex is shared by separate sheets.
+    Closed
+    /// The same, if it was so for A.
+    ClosedLikeA
+}
+
+/// A result before the checks that compare it with its operands.
+struct Made {
+    mesh: Mesh
+    /// The first `kept` faces are those of A that the tool could not reach.
+    kept: u64 = 0
+    /// The faces of A that the others replace.
+    rebuilt: Vec<u32> = []
+    proof: Proof = .Nothing
+    /// The nudge that was needed.
+    nudge: Option<u64> = .None
+}
+
+fn have_common_volume(a: Bounds, b: Bounds) -> bool {
+    a.min.x.max(b.min.x) < a.max.x.min(b.max.x) && a.min.y.max(b.min.y) < a.max.y.min(b.max.y) && a.min.z.max(b.min.z) < a.max.z.min(b.max.z)
+}
+
+/// The working space for two operands. Tolerances are fixed there, so they have to stay small next
+/// to the thinnest dimension of either operand.
+fn Frame.of(a: Mesh, b: Mesh, ba: Bounds, bb: Bounds) -> Frame {
+    let all = ba
+    all.join(bb)
+    let center = all.min.add(all.max).mul(0.5)
+    let size = all.max.sub(all.min)
+    let scale = size.x.max(size.y).max(size.z).max(1e-9)
+    let least = 1e-12 * scale
+    let thin = scale
+    for box in [ba, bb] {
+        let s = box.size()
+        for d in [s.x, s.y, s.z] {
+            if d > least && d < thin { thin = d }
+        }
+    }
+    if a.faces.len() <= 4096 && a.thickness() is .Some(t) && t > least && t < thin { thin = t }
+    if b.faces.len() <= 4096 && b.thickness() is .Some(t) && t > least && t < thin { thin = t }
+    let is_extreme = scale > 32.0 * thin
+    if is_extreme { scale = (32.0 * thin).max(scale / 1.0e6) }
+    let is_active = !(scale >= 0.25 && scale <= 8.0) || center.length() > 1e3 || is_extreme
+    if is_active { Frame { center, scale, inv: 1.0 / scale, is_active } } else { Frame { center: ZERO, scale: 1.0, inv: 1.0, is_active } }
+}
+
+/// The boolean of two meshes, without a check of the result. `exact` is off to split everything
+/// along planes.
+fn Mesh.boolean(a: Mesh, b: Mesh, op: BoolOp, tag: str, id: u32, exact: bool) -> Made needs { Libm } {
+    let job = Job { op, id }
+    for f in a.faces { job.id = std.num.max(job.id, f.op + 1) }
+    let ba = a.bounds()
+    let bb = b.bounds()
+    if !ba.is_valid() || !bb.is_valid() {
+        if op == .Intersect { return Made { mesh: Mesh.new() } }
+        return Made { mesh: if op == .Union && !ba.is_valid() { b.clone() } else { a.clone() } }
+    }
+    let size = ba.max
+    let all = ba
+    all.join(bb)
+    size = all.max.sub(all.min)
+    let reach = 1e-5 * size.x.max(size.y).max(size.z).max(1e-9)
+    if !ba.overlaps(bb, reach) || (op != .Union && !have_common_volume(ba, bb)) {
+        if op == .Intersect { return Made { mesh: Mesh.new() } }
+        let out = a.clone()
+        if op == .Union {
+            out.append(b)
+            for f in a.faces.len()..out.faces.len() { out.faces[f].op = job.id }
+        }
+        return Made { mesh: move out }
+    }
+    if combine_boxes(a, b, ba, bb, op, tag, job.id) is .Some(m) { return Made { mesh: m } }
+    let frame = Frame.of(a, b, ba, bb)
+    let tool = b.clone()
+    if frame.is_active {
+        for p in mut tool.verts { p = p.sub(frame.center).mul(frame.inv) }
+    }
+    let body = Body.of(a, b, frame)
+    if body.solid.tris.is_empty() || !b.has_area(frame) {
+        if op == .Intersect { return Made { mesh: Mesh.new() } }
+        return Made { mesh: if op == .Union && body.solid.tris.is_empty() { b.clone() } else { a.clone() } }
+    }
+    let first = body.run_whole(tool, job, tag, exact)
+    // The exact split hands what it cannot prove to the other one, triangle by triangle. Where the
+    // two meet badly, use the other one for everything.
+    if first.flaws != 0 && exact { first = body.run_whole(tool, job, tag, false) }
+    // An edge of A can graze the diagonal of a box face.
+    if first.flaws != 0 && op != .Union && tool.with_other_diagonals() is .Some(other) {
+        for way in [exact, false] {
+            let t = body.run_whole(other, job, tag, way)
+            if t.flaws == 0 && !t.shell.tris.is_empty() {
+                first = move t
+                break
+            }
+            if !exact { break }
+        }
+    }
+    if first.flaws == 0 {
+        if !first.shell.tris.is_empty() { return Made { mesh: body.to_mesh(first.shell, a, b, frame), proof: .Closed } }
+        // Nothing is left. A nudged tool would only leave a skin of its own making.
+        if op != .Union { return Made { mesh: Mesh.new() } }
+    }
+    body.with_nudges(a, b, tool, job, tag, frame, move first)
+}
+
+fn Mesh.has_area(m: Mesh, frame: Frame) -> bool {
+    let tris: Vec<Tri> = []
+    for f in 0..m.faces.len() { m.triangulate(f, mut tris) }
+    tris.any({ t => Facet.of(frame.to_work(m.at(t.a)), frame.to_work(m.at(t.b)), frame.to_work(m.at(t.c))).is_some() })
+}
+
+/// Try nudged tools and take the first clean result, or else the one with the fewest flaws.
+fn Body.with_nudges(mut body: Body, a: Mesh, b: Mesh, tool: Mesh, job: Job, tag: str, frame: Frame, move first: Attempt) -> Made needs { Libm } {
+    // A nudge can part a tool from a face it only touches. Prefer one that joins something.
+    let most = if job.op == .Union { a.part_count() + b.part_count() } else { std.u64.MAX }
+    let loose: Option<Made> = .None
+    let best = first.shell
+    let least = first.flaws
+    let best_nudge: Option<u64> = .None
+    for k in 0..NUDGES.len() {
+        let moved = tool.nudged(NUDGES[k], frame)
+        let t = body.run_whole(moved, job, tag, false)
+        if t.flaws == 0 && !t.shell.tris.is_empty() {
+            if job.op != .Union {
+                let size = moved.bounds().size()
+                if t.shell.thickness() < 5e-4 * size.x.max(size.y).max(size.z) + 1e-4 { return Made { mesh: Mesh.new() } }
+            }
+            let mesh = body.to_mesh(t.shell, a, moved, frame)
+            let is_loose = job.op == .Union && mesh.part_count() >= most
+            let made = Made { mesh: move mesh, proof: .Closed, nudge: .Some(k) }
+            if !is_loose { return made }
+            if loose is .None { loose = .Some(move made) }
+            continue
+        }
+        if t.flaws < least {
+            least = t.flaws
+            best = move t.shell
+            best_nudge = .Some(k)
+        }
+    }
+    if loose is .None {
+        let used = if best_nudge is .Some(k) { tool.nudged(NUDGES[k], frame) } else { b.clone() }
+        loose = .Some(Made { mesh: body.to_mesh(best, a, used, frame), nudge: best_nudge })
+    }
+    loose ?? Made { mesh: Mesh.new() }
+}

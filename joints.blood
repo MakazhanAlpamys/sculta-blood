@@ -1,0 +1,418 @@
+namespace sculta
+
+/// Edges listed under their lower vertex.
+struct Links {
+    first: Vec<u32>
+    hi: Vec<u32>
+}
+
+fn Links.new(n: u64) -> Links { Links { first: Vec.filled(n + 1, 0), hi: [] } }
+
+/// Edges have to be added in order of their lower vertex.
+fn Links.add(mut l: Links, lo: u32, hi: u32) {
+    l.first[lo.to_u64() + 1] += 1
+    l.hi.push(hi)
+}
+
+fn Links.finish(mut l: Links) {
+    for i in 1..l.first.len() { l.first[i] += l.first[i - 1] }
+}
+
+fn Links.has(l: Links, u: u32, v: u32) -> bool {
+    let lo = std.num.min(u, v).to_u64()
+    let hi = std.num.max(u, v)
+    for i in l.first[lo]..l.first[lo + 1] {
+        if l.hi[i.to_u64()] == hi { return true }
+    }
+    false
+}
+
+/// Points with a tree over them when there are many.
+struct Cloud {
+    ids: Vec<u32>
+    tree: Option<Bvh>
+}
+
+fn Cloud.of(move ids: Vec<u32>, verts: [V3], has_tree: bool) -> Cloud {
+    if !has_tree { return Cloud { ids: move ids, tree: .None } }
+    let boxes = Vec.with_capacity<Bounds>(ids.len())
+    let centers = Vec.with_capacity<V3>(ids.len())
+    for i in ids {
+        let p = verts[i.to_u64()]
+        boxes.push(Bounds { min: p, max: p })
+        centers.push(p)
+    }
+    let tree = Bvh.build(boxes, centers)
+    Cloud { ids: move ids, tree: .Some(move tree) }
+}
+
+/// Which edges of a surface are open and which are full, before a round of splitting.
+struct Joints {
+    /// Edges that do not have two sides.
+    open: Links
+    /// Edges that already have two sides or more.
+    full: Links
+    is_open: Vec<bool>
+    /// The ends of open edges.
+    ends: Cloud
+}
+
+fn Shell.joints(mut m: Shell, seam: Seam) -> Joints {
+    m.sort_sides()
+    let n = m.verts.len()
+    let open = Links.new(n)
+    let full = Links.new(n)
+    let is_open = Vec.filled(n, false)
+    let i: u64 = 0
+    while i < m.sides.len() {
+        let s = m.sides[i]
+        let j = m.run_end(i)
+        if j - i >= 2 { full.add(s.lo, s.hi) }
+        if j - i != 2 && !(j - i == 1 && m.is_seam(i, seam)) {
+            open.add(s.lo, s.hi)
+            is_open[s.lo.to_u64()] = true
+            is_open[s.hi.to_u64()] = true
+        }
+        i = j
+    }
+    open.finish()
+    full.finish()
+    let ends: Vec<u32> = []
+    for v in 0..n {
+        if is_open[v] { ends.push(v.to_u32()) }
+    }
+    let many = ends.len() > 16
+    Joints { open: move open, full: move full, is_open: move is_open, ends: Cloud.of(move ends, m.verts, many) }
+}
+
+/// How far a vertex may be from an edge to split it.
+@derive(Copy)
+struct Reach {
+    /// Squared distance from the edge.
+    side_sq: f64
+    /// Squared distance from the ends that is too close.
+    end_sq: f64
+    pad: f64
+}
+
+/// A triangle's side that gets split, and the vertices to split it at, from its start on.
+struct EdgeSplit {
+    side: u64
+    at: Vec<u32>
+}
+
+/// Buffers of a search for splits.
+struct Probe {
+    stack: Vec<u32>
+    near: Vec<u32>
+    hits: Vec<(f64, u32)>
+}
+
+/// The first side of a triangle, of those in `sides`, that passes through vertices of `cloud` and
+/// can be split there without using an edge a third time. `made` holds the directed edges that
+/// this round has already made.
+fn Shell.find_split(m: Shell, tri: [u32; 3], sides: [bool; 3], j: Joints, cloud: Cloud, r: Reach, made: Set<(u32, u32)>, mut probe: Probe) -> Option<EdgeSplit> {
+    let p0 = m.at(tri[0])
+    let normal = m.at(tri[1]).sub(p0).cross(m.at(tri[2]).sub(p0))
+    let area_sq = normal.len_sq()
+    for i in 0..3 {
+        if !sides[i] { continue }
+        let c = tri[PREV[i]]
+        let a = tri[i]
+        let b = tri[NEXT[i]]
+        m.points_on(tri, i, cloud, r, mut probe)
+        probe.hits.retain { h => !j.full.has(h.1, c) }
+        if probe.hits.is_empty() { continue }
+        if area_sq < 1e-24 { return .None }
+        probe.hits.sort_by { x, y => if x.0 == y.0 { x.1.cmp(y.1) } else if x.0 < y.0 { Ordering.Less } else { Ordering.Greater } }
+        let at: Vec<u32> = []
+        for h in probe.hits {
+            if at.is_empty() || m.at(h.1).sub(m.at(at[at.len() - 1])).len_sq() > r.end_sq { at.push(h.1) }
+        }
+        let start: u64 = 0
+        while start < at.len() && (j.full.has(a, at[start]) || made.contains((a, at[start]))) { start += 1 }
+        let end = at.len()
+        while end > start && (j.full.has(at[end - 1], b) || made.contains((at[end - 1], b))) { end -= 1 }
+        if start == end { continue }
+        let cut = at.slice(start, end)
+        // Every new triangle has to turn the same way as the old one.
+        let least = 1e-10 * area_sq
+        let prev = a
+        let fits = for k in 0..=cut.len() {
+            let to = if k < cut.len() { cut[k] } else { b }
+            let p = m.at(prev)
+            if j.full.has(prev, to) || made.contains((prev, to)) || m.at(to).sub(p).cross(m.at(c).sub(p)).dot(normal) <= least { break false }
+            prev = to
+        } else {
+            true
+        }
+        if fits { return .Some(EdgeSplit { side: i, at: move cut }) }
+    }
+    .None
+}
+
+/// Find the points of `cloud` on side `i` of a triangle, leaving them in `probe.hits`.
+fn Shell.points_on(m: Shell, tri: [u32; 3], i: u64, cloud: Cloud, r: Reach, mut probe: Probe) {
+    probe.hits.clear()
+    let a = m.at(tri[i])
+    let b = m.at(tri[NEXT[i]])
+    let ab = b.sub(a)
+    let len_sq = ab.len_sq()
+    if len_sq < r.end_sq * 4.0 { return }
+    let box = Bounds { min: a, max: a }
+    box.include(b)
+    let pad = v3(r.pad, r.pad, r.pad)
+    let lo = box.min.sub(pad)
+    let hi = box.max.add(pad)
+    let has_tree = cloud.tree.is_some()
+    if cloud.tree is .Some(tree) { tree.near(box, r.pad, mut probe.stack, mut probe.near) }
+    let inv = 1.0 / len_sq
+    let margin = (1e-5 * inv.sqrt()).min(1e-5)
+    for k in 0..(if has_tree { probe.near.len() } else { cloud.ids.len() }) {
+        let v = cloud.ids[if has_tree { probe.near[k].to_u64() } else { k }]
+        if v == tri[0] || v == tri[1] || v == tri[2] { continue }
+        let q = m.at(v)
+        if q.x < lo.x || q.x > hi.x || q.y < lo.y || q.y > hi.y || q.z < lo.z || q.z > hi.z { continue }
+        let qa = q.sub(a)
+        if qa.len_sq() <= r.end_sq || q.sub(b).len_sq() <= r.end_sq { continue }
+        let dot = qa.dot(ab)
+        if dot <= 0.0 || dot >= len_sq { continue }
+        let t = dot * inv
+        if t > margin && t < 1.0 - margin && q.sub(a.add(ab.mul(t))).len_sq() < r.side_sq { probe.hits.push((t, v)) }
+    }
+}
+
+/// Replace triangle `f` by a fan around the corner opposite to the split side.
+fn Shell.push_split(m: Shell, f: u64, cut: EdgeSplit, mut tris: Vec<[u32; 3]>, mut from: Vec<Origin>) {
+    let t = m.tris[f]
+    let prev = t[cut.side]
+    let c = t[PREV[cut.side]]
+    for v in cut.at {
+        tris.push([prev, v, c])
+        from.push(m.from[f])
+        prev = v
+    }
+    tris.push([prev, t[NEXT[cut.side]], c])
+    from.push(m.from[f])
+}
+
+/// Split the sides of triangles that pass within `tol` of a vertex on an open edge. Where no open
+/// side can be split any more, closed ones are tried as well.
+fn Shell.split_at_joints(mut m: Shell, tol: f64, seam: Seam) {
+    let end = (tol * 0.25).max(1e-6)
+    let r = Reach { side_sq: tol * tol, end_sq: end * end, pad: tol.max(1e-4) }
+    let most = std.num.min(m.tris.len() * 4 + 2048, 250000)
+    let probe = Probe { stack: [], near: [], hits: [] }
+    let old_ends: Vec<u32> = []
+    let is_new = Vec.filled(m.tris.len(), true)
+    let only_open = true
+    let j = m.joints(seam)
+    for _ in 0..8 {
+        if m.tris.len() >= most || j.ends.ids.is_empty() { return }
+        let tris = Vec.with_capacity<[u32; 3]>(m.tris.len() + 64)
+        let from = Vec.with_capacity<Origin>(m.tris.len() + 64)
+        let fresh = Vec.with_capacity<bool>(m.tris.len() + 64)
+        let did_split = false
+        if only_open {
+            let made: Set<(u32, u32)> = Set.new()
+            // Upstream searches large surfaces in parallel, so without knowing what was made
+            // before, and searches again only where a split repeats an edge.
+            let is_parallel = m.tris.len() >= 256 && j.open.hi.len() >= 128 && j.ends.ids.len() > 16
+            for f in 0..m.tris.len() {
+                let t = m.tris[f]
+                let cut: Option<EdgeSplit> = .None
+                if tris.len() < most && (j.is_open[t[0].to_u64()] || j.is_open[t[1].to_u64()] || j.is_open[t[2].to_u64()]) {
+                    let sides: [bool; 3] = [j.is_open_edge(t[0], t[1]), j.is_open_edge(t[1], t[2]), j.is_open_edge(t[2], t[0])]
+                    if sides[0] || sides[1] || sides[2] {
+                        let searches = true
+                        if is_parallel {
+                            cut = m.find_split(t, sides, j, j.ends, r, Set.new(), mut probe)
+                            searches = if cut is .Some(c) { repeats(t, c, made) } else { false }
+                        }
+                        if searches { cut = m.find_split(t, sides, j, j.ends, r, made, mut probe) }
+                    }
+                }
+                let count = tris.len()
+                if cut is .Some(c) {
+                    did_split = true
+                    m.push_split(f, c, mut tris, mut from)
+                    for k in count..tris.len() { let _ = made.insert((tris[k][0], tris[k][1])) }
+                    for _ in count..tris.len() { fresh.push(true) }
+                } else {
+                    tris.push(t)
+                    from.push(m.from[f])
+                    fresh.push(false)
+                }
+            }
+        } else {
+            let cuts = m.agreed_splits(j, r, old_ends, is_new, mut probe)
+            for f in 0..m.tris.len() {
+                if tris.len() < most && cuts[f] is .Some(c) {
+                    did_split = true
+                    let count = tris.len()
+                    m.push_split(f, c, mut tris, mut from)
+                    for _ in count..tris.len() { fresh.push(true) }
+                } else {
+                    tris.push(m.tris[f])
+                    from.push(m.from[f])
+                    fresh.push(false)
+                }
+            }
+        }
+        old_ends = j.ends.ids.clone()
+        if did_split {
+            m.tris = move tris
+            m.from = move from
+            m.is_sorted = false
+            is_new = move fresh
+            j = m.joints(seam)
+        } else {
+            if !only_open { return }
+            only_open = false
+            is_new = Vec.filled(m.tris.len(), true)
+        }
+    }
+}
+
+fn Joints.is_open_edge(j: Joints, u: u32, v: u32) -> bool { j.is_open[u.to_u64()] && j.is_open[v.to_u64()] && j.open.has(u, v) }
+
+/// Whether a split makes a directed edge that is in `made`.
+fn repeats(t: [u32; 3], cut: EdgeSplit, made: Set<(u32, u32)>) -> bool {
+    let prev = t[cut.side]
+    for v in cut.at {
+        if made.contains((prev, v)) { return true }
+        prev = v
+    }
+    made.contains((prev, t[NEXT[cut.side]]))
+}
+
+/// Splits for sides of any kind. A closed side is split only when both of its triangles ask for the
+/// same split. Triangles that are not new have to be tried only with vertices not in `old_ends`.
+fn Shell.agreed_splits(m: Shell, j: Joints, r: Reach, old_ends: [u32], is_new: [bool], mut probe: Probe) -> Vec<Option<EdgeSplit>> {
+    let late: Vec<u32> = []
+    let k: u64 = 0
+    for v in j.ends.ids {
+        while k < old_ends.len() && old_ends[k] < v { k += 1 }
+        if k == old_ends.len() || old_ends[k] != v { late.push(v) }
+    }
+    let late_cloud = Cloud.of(move late, m.verts, true)
+    let cuts = Vec.with_capacity<Option<EdgeSplit>>(m.tris.len())
+    // Wanted splits of closed edges: the edge and the triangle.
+    let wanted: Vec<(u32, u32, u64)> = []
+    for f in 0..m.tris.len() {
+        if !is_new[f] && late_cloud.ids.is_empty() {
+            cuts.push(.None)
+            continue
+        }
+        let t = m.tris[f]
+        let cut = m.find_split(t, [true, true, true], j, if is_new[f] { j.ends } else { late_cloud }, r, Set.new(), mut probe)
+        if cut is .Some(c) {
+            let u = t[c.side]
+            let v = t[NEXT[c.side]]
+            if !j.is_open_edge(u, v) { wanted.push((std.num.min(u, v), std.num.max(u, v), f)) }
+        }
+        cuts.push(move cut)
+    }
+    wanted.sort()
+    let i: u64 = 0
+    while i < wanted.len() {
+        let e = i + 1
+        while e < wanted.len() && wanted[e].0 == wanted[i].0 && wanted[e].1 == wanted[i].1 { e += 1 }
+        if !(e - i == 2 && is_same_split(m, wanted[i].2, wanted[i + 1].2, cuts)) {
+            for k in i..e { cuts[wanted[k].2] = .None }
+        }
+        i = e
+    }
+    cuts
+}
+
+/// Two triangles split their common edge at the same vertices.
+fn is_same_split(m: Shell, f: u64, g: u64, cuts: [Option<EdgeSplit>]) -> bool {
+    let .Some(a) = cuts[f] else { return false }
+    let .Some(b) = cuts[g] else { return false }
+    let n = a.at.len()
+    if b.at.len() != n { return false }
+    let turned = m.tris[f][a.side] != m.tris[g][b.side]
+    for i in 0..n {
+        if a.at[i] != b.at[if turned { n - 1 - i } else { i }] { return false }
+    }
+    true
+}
+
+/// Split unbalanced edges at vertices that lie on them exactly. `split_at_joints` leaves such an
+/// edge alone where two solids touch along a line, because its parts are already used twice.
+fn Shell.conform(mut m: Shell, seam: Seam) -> bool {
+    let changed = false
+    for _ in 0..4 {
+        m.sort_sides()
+        let loose = Links.new(m.verts.len())
+        let is_end = Vec.filled(m.verts.len(), false)
+        let i: u64 = 0
+        while i < m.sides.len() {
+            let s = m.sides[i]
+            let j = m.run_end(i)
+            let sum: i64 = 0
+            for k in i..j { sum += if m.sides[k].up { 1 } else { -1 } }
+            if sum != 0 && !m.is_seam(i, seam) {
+                loose.add(s.lo, s.hi)
+                is_end[s.lo.to_u64()] = true
+                is_end[s.hi.to_u64()] = true
+            }
+            i = j
+        }
+        if loose.hi.is_empty() || loose.hi.len() > 4096 { return changed }
+        loose.finish()
+        let ends: Vec<u32> = []
+        for v in 0..is_end.len() {
+            if is_end[v] { ends.push(v.to_u32()) }
+        }
+        let did_split = false
+        for f in 0..m.tris.len() {
+            let t = m.tris[f]
+            for i in 0..3 {
+                if loose.has(t[i], t[NEXT[i]]) && m.split_exact(f, i, ends) {
+                    did_split = true
+                    break
+                }
+            }
+        }
+        if !did_split { return changed }
+        m.is_sorted = false
+        changed = true
+    }
+    changed
+}
+
+/// Split side `i` of triangle `f` at the vertices in `ends` that lie on it up to rounding.
+fn Shell.split_exact(mut m: Shell, f: u64, i: u64, ends: [u32]) -> bool {
+    let t = m.tris[f]
+    let c = t[PREV[i]]
+    let a = m.at(t[i])
+    let ab = m.at(t[NEXT[i]]).sub(a)
+    let len_sq = ab.len_sq()
+    if len_sq <= 0.0 { return false }
+    let hits: Vec<(f64, u32)> = []
+    for v in ends {
+        if v == t[0] || v == t[1] || v == t[2] { continue }
+        let q = m.at(v)
+        let s = q.sub(a).dot(ab) / len_sq
+        if s <= 1e-9 || s >= 1.0 - 1e-9 { continue }
+        if q.sub(a.add(ab.mul(s))).len_sq() <= 1e-18 * len_sq { hits.push((s, v)) }
+    }
+    if hits.is_empty() { return false }
+    hits.sort_by { x, y => if x.0 == y.0 { x.1.cmp(y.1) } else if x.0 < y.0 { Ordering.Less } else { Ordering.Greater } }
+    let prev = t[i]
+    let last: Option<V3> = .None
+    for h in hits {
+        let p = m.at(h.1)
+        // Vertices at one position would leave a triangle without area.
+        if last == .Some(p) { continue }
+        last = .Some(p)
+        m.tris.push([prev, h.1, c])
+        let from = m.from[f]
+        m.from.push(from)
+        prev = h.1
+    }
+    m.tris[f] = [prev, t[NEXT[i]], c]
+    true
+}

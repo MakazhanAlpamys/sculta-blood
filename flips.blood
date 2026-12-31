@@ -1,0 +1,191 @@
+namespace sculta
+
+/// Triangles of different origin may not trade area.
+@inline
+fn Shell.is_kin(m: Shell, f: u64, g: u64) -> bool { m.from[f] == m.from[g] }
+
+@derive(Copy, Eq)
+enum Unfolded {
+    Nothing
+    Everything
+    /// The last pass still found something, so there may be more.
+    Partly
+}
+
+/// Turn the shared edge of two triangles in one plane where they are folded over each other, or
+/// where one of them is a line. The surface keeps its shape. An edge between two `pinned` vertices
+/// stays.
+fn Shell.unfold(mut m: Shell, pinned: [bool]) -> Unfolded {
+    if m.tris.len() < 4 { return .Nothing }
+    let changed = false
+    for _ in 0..4 {
+        m.sort_sides()
+        let touched: Vec<bool> = []
+        let added: Vec<(u32, u32)> = []
+        let i: u64 = 0
+        while i < m.sides.len() {
+            let j = m.run_end(i)
+            let s = m.sides[i].at
+            let r = m.sides[j - 1].at
+            let is_pair = j - i == 2
+            i = j
+            if !is_pair { continue }
+            let f = (s / 3).to_u64()
+            let g = (r / 3).to_u64()
+            if !added.is_empty() && (touched[f] || touched[g]) { continue }
+            if !m.is_kin(f, g) { continue }
+            let a = m.vertex(s)
+            let b = m.vertex(next_corner(s))
+            let c = m.vertex(next_corner(next_corner(s)))
+            let d = m.vertex(next_corner(next_corner(r)))
+            if m.vertex(r) != b || m.vertex(next_corner(r)) != a || c == d || both_marked(pinned, a, b) { continue }
+            if !wants_unfold(m.at(a), m.at(b), m.at(c), m.at(d)) || m.sides_on(c, d).1 > 0 { continue }
+            let edge = (std.num.min(c, d), std.num.max(c, d))
+            if added.contains(edge) { continue }
+            if added.is_empty() { touched = Vec.filled(m.tris.len(), false) }
+            m.tris[f] = [a, d, c]
+            m.tris[g] = [d, b, c]
+            touched[f] = true
+            touched[g] = true
+            added.push(edge)
+            changed = true
+        }
+        if added.is_empty() { return if changed { .Everything } else { .Nothing } }
+        m.is_sorted = false
+    }
+    .Partly
+}
+
+/// Whether the triangles `a b c` and `b a d` get better by turning their shared edge into `c d`.
+fn wants_unfold(a: V3, b: V3, c: V3, d: V3) -> bool {
+    let ab = b.sub(a)
+    let n1 = ab.cross(c.sub(a))
+    let n2 = ab.neg().cross(d.sub(b))
+    let sq1 = n1.len_sq()
+    let sq2 = n2.len_sq()
+    let dot = n1.dot(n2)
+    let may_fold = dot < 0.0 && sq1 > 0.0 && sq2 > 0.0 && dot * dot >= 0.99 * sq1 * sq2
+    if !may_fold && !(sq2 <= 1e-19 * sq1 || sq1 <= 1e-19 * sq2) { return false }
+    let l1 = sq1.sqrt()
+    let l2 = sq2.sqrt()
+    let is_folded = l1 > 1e-18 && l2 > 1e-18 && dot < -(1.0 - 1e-4) * l1 * l2
+    let is_flat = (l1 > 1e-14 && l2 <= 1e-10 * l1) || (l2 > 1e-14 && l1 <= 1e-10 * l2)
+    if !is_folded && !is_flat { return false }
+    let n = if l2 >= l1 { n2.div(l2) } else { n1.div(l1) }
+    if !(c.sub(a).dot(n).abs() < 1e-6 && d.sub(a).dot(n).abs() < 1e-6) { return false }
+    let t1 = d.sub(a).cross(c.sub(a))
+    let t2 = b.sub(d).cross(c.sub(d))
+    let k1 = t1.length()
+    let k2 = t2.length()
+    let least = if is_folded { 1e-12 * l1.max(l2) } else { (1e-10 * l1.max(l2)).max(l1.min(l2) * 10.0) }
+    k1 > least && k2 > least && t1.dot(n) > k1 * (1.0 - 1e-4) && t2.dot(n) > k2 * (1.0 - 1e-4)
+}
+
+/// Turn edges between triangles of one plane and origin until each has the better shape of the
+/// two. Every edge of the surface has to be closed or on the seam.
+fn Shell.even_out(mut m: Shell, pinned: [bool]) {
+    let count = m.tris.len()
+    if count < 4 { return }
+    m.sort_sides()
+    let twin = Vec.filled(3 * count, NONE)
+    let queue: Vec<u32> = []
+    let is_queued = Vec.filled(3 * count, false)
+    let edges: Set<(u32, u32)> = Set.new()
+    let i: u64 = 0
+    while i < m.sides.len() {
+        let j = m.run_end(i)
+        let s = m.sides[i]
+        let r = m.sides[j - 1]
+        let _ = edges.insert((s.lo, s.hi))
+        if j - i == 2 && s.at / 3 != r.at / 3 && s.up != r.up {
+            twin[s.at.to_u64()] = r.at
+            twin[r.at.to_u64()] = s.at
+            if m.is_kin((s.at / 3).to_u64(), (r.at / 3).to_u64()) { enqueue(mut queue, mut is_queued, std.num.min(s.at, r.at)) }
+        }
+        i = j
+    }
+    m.is_sorted = false
+    let next: u64 = 0
+    while next < queue.len() && next < 48 * count + 64 {
+        let s = queue[next]
+        next += 1
+        is_queued[s.to_u64()] = false
+        let r = twin[s.to_u64()]
+        if r == NONE { continue }
+        let f = s / 3
+        let g = r / 3
+        if f == g || !m.is_kin(f.to_u64(), g.to_u64()) { continue }
+        let s1 = next_corner(s)
+        let s2 = next_corner(s1)
+        let r1 = next_corner(r)
+        let r2 = next_corner(r1)
+        let a = m.vertex(s)
+        let b = m.vertex(s1)
+        let c = m.vertex(s2)
+        let d = m.vertex(r2)
+        if m.vertex(r) != b || m.vertex(r1) != a || c == d || c == a || c == b || d == a || d == b || both_marked(pinned, a, b) { continue }
+        if !turns_better(m.at(a), m.at(b), m.at(c), m.at(d)) { continue }
+        let edge = (std.num.min(c, d), std.num.max(c, d))
+        if edges.contains(edge) { continue }
+        let bc = twin[s1.to_u64()]
+        let ca = twin[s2.to_u64()]
+        let ad = twin[r1.to_u64()]
+        let db = twin[r2.to_u64()]
+        m.tris[f.to_u64()] = [a, d, c]
+        m.tris[g.to_u64()] = [d, b, c]
+        join_twins(mut twin, 3 * f, ad)
+        join_twins(mut twin, 3 * f + 1, 3 * g + 2)
+        join_twins(mut twin, 3 * f + 2, ca)
+        join_twins(mut twin, 3 * g, db)
+        join_twins(mut twin, 3 * g + 1, bc)
+        let _ = edges.remove((std.num.min(a, b), std.num.max(a, b)))
+        let _ = edges.insert(edge)
+        for h in [3 * f, 3 * f + 2, 3 * g, 3 * g + 1] {
+            let t = twin[h.to_u64()]
+            if t != NONE { enqueue(mut queue, mut is_queued, std.num.min(h, t)) }
+        }
+    }
+}
+
+fn enqueue(mut queue: Vec<u32>, mut is_queued: Vec<bool>, s: u32) {
+    if is_queued[s.to_u64()] { return }
+    is_queued[s.to_u64()] = true
+    queue.push(s)
+}
+
+fn join_twins(mut twin: Vec<u32>, s: u32, r: u32) {
+    twin[s.to_u64()] = r
+    if r != NONE { twin[r.to_u64()] = s }
+}
+
+/// Whether the triangles `a b c` and `b a d` lie in one plane, form a convex quad, and `d` is
+/// inside the circle through `a`, `b` and `c`.
+fn turns_better(a: V3, b: V3, c: V3, d: V3) -> bool {
+    let ab = b.sub(a)
+    let ac = c.sub(a)
+    let ad = d.sub(a)
+    let n1 = ab.cross(ac)
+    let n2 = ab.neg().cross(d.sub(b))
+    let sq1 = n1.len_sq()
+    let sq2 = n2.len_sq()
+    let size_sq = ab.len_sq().max(ac.len_sq()).max(ad.len_sq())
+    let floor_sq = 1e-28 * size_sq * size_sq
+    if sq1 <= floor_sq || sq2 <= floor_sq { return false }
+    let dot = n1.dot(n2)
+    if dot <= 0.0 || dot * dot < (1.0 - 1e-11) * (1.0 - 1e-11) * sq1 * sq2 { return false }
+    let l1 = sq1.sqrt()
+    let l2 = sq2.sqrt()
+    let n = n1.mul(1.0 / l1)
+    if n.dot(n2) < (1.0 - 1e-12) * l2 || ad.dot(n).abs() > 1e-10 * size_sq.sqrt().max(1.0) { return false }
+    let dc = c.sub(d)
+    let db = b.sub(d)
+    let least = 1e-9 * (l1 + l2)
+    if ad.cross(ac).dot(n) <= least || db.cross(dc).dot(n) <= least { return false }
+    // The angles at `c` and `d` add up to more than half a turn.
+    let cos1 = a.sub(c).dot(b.sub(c))
+    let cos2 = db.dot(a.sub(d))
+    let s = l1 * cos2 + cos1 * l2
+    if s >= 0.0 { return false }
+    if cos1 < 0.0 && cos2 < 0.0 && cos1 * cos2 > l1 * l2 { return true }
+    -s > 1e-9 * ((sq1 + cos1 * cos1) * (sq2 + cos2 * cos2)).sqrt()
+}

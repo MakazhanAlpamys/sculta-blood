@@ -1,0 +1,95 @@
+namespace sculta
+
+/// Merge vertices closer than `tol`, then drop the faces that lost their area.
+pub fn Mesh.weld(mut m: Mesh, tol: f64) {
+    if m.verts.is_empty() { return }
+    let (verts, to) = weld_points(m.verts, tol)
+    m.verts = move verts
+    let keep = Vec.filled(m.faces.len(), true)
+    let from: u64 = 0
+    let at: u64 = 0
+    for f in 0..m.faces.len() {
+        let end = m.faces[f].end.to_u64()
+        let start = at
+        for i in from..end {
+            let v = to[m.loops[i].to_u64()]
+            if at > start && m.loops[at - 1] == v { continue }
+            m.loops[at] = v
+            at += 1
+        }
+        if at - start > 1 && m.loops[start] == m.loops[at - 1] { at -= 1 }
+        from = end
+        m.faces[f].end = at.to_u32()
+        let area = ZERO
+        if at - start >= 3 {
+            let v0 = m.at(m.loops[start])
+            for k in start + 1..at - 1 {
+                area = area.add(m.at(m.loops[k]).sub(v0).cross(m.at(m.loops[k + 1]).sub(v0)))
+            }
+        }
+        keep[f] = area.len_sq() > 1e-24
+    }
+    m.loops.truncate(at)
+    m.keep_faces(keep)
+    m.compact()
+}
+
+/// Merge points closer than `tol`. Points are visited by x, then y, then z; each joins the latest
+/// kept point in reach. Returns the kept points and, for every input, the index of its point.
+pub fn weld_points(p: [V3], tol: f64) -> (Vec<V3>, Vec<u32>) {
+    let order = Vec.with_capacity<(u64, u32)>(p.len())
+    for i in 0..p.len() { order.push((order_key(p[i].x), i.to_u32())) }
+    order.sort_by { a, b =>
+        let u = p[a.1.to_u64()]
+        let v = p[b.1.to_u64()]
+        if a.0 != b.0 {
+            a.0.cmp(b.0)
+        } else if order_key(u.y) != order_key(v.y) {
+            order_key(u.y).cmp(order_key(v.y))
+        } else if order_key(u.z) != order_key(v.z) {
+            order_key(u.z).cmp(order_key(v.z))
+        } else {
+            a.1.cmp(b.1)
+        }
+    }
+    let reach = tol * tol
+    let kept = Vec.with_capacity<V3>(p.len())
+    let to = Vec.filled(p.len(), NO_SURFACE)
+    // While a plane of equal x has no kept point of another plane in reach, its points are sorted
+    // by y, and the search back can stop at the first y out of reach.
+    let plane: Option<u64> = .None
+    let plane_x: f64 = NEG_INF
+    let alone = true
+    for entry in order {
+        let q = p[entry.1.to_u64()]
+        if plane != .Some(entry.0) {
+            alone = plane is .None || q.x - plane_x > tol
+            plane = .Some(entry.0)
+            plane_x = q.x
+        }
+        let hit = NO_SURFACE
+        let k = kept.len()
+        while k > 0 {
+            k -= 1
+            let r = kept[k]
+            let dx = q.x - r.x
+            if dx > tol { break }
+            let dy = q.y - r.y
+            if dy * dy > reach {
+                if alone { break }
+                continue
+            }
+            let dz = q.z - r.z
+            if dx * dx + dy * dy + dz * dz <= reach {
+                hit = k.to_u32()
+                break
+            }
+        }
+        if hit == NO_SURFACE {
+            hit = kept.len().to_u32()
+            kept.push(q)
+        }
+        to[entry.1.to_u64()] = hit
+    }
+    (move kept, move to)
+}
