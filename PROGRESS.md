@@ -7,7 +7,7 @@ State of the Blood rewrite of Sculta v0.6.0. Read this first, then `git log`.
 |---|---|
 | 0. Spike | done |
 | 1. `eval` core | done, see the list of known differences |
-| 2. Booleans, bevel, shell | in progress |
+| 2. Booleans, bevel, shell and the rest of the core `spec` | done, see its list of known differences |
 | 3. GLB, STL, OBJ | not started |
 | 4. PNG preview | not started |
 | 5. lint, spec, MCP | not started |
@@ -46,10 +46,59 @@ How the code is laid out:
 
 Known differences:
 - `; fix:`, `; hint:` and `; note:` texts that upstream adds to some error messages are missing (`repair.rs`). Planned with `lint`.
-- `chord_tol`: the warning about the achieved deviation of each shaft is missing. It needs `features`.
-- `tube`, `arc_tube`, `loft`, `sheet`, `gear`, `thread`, `text3d` are not there yet. Upstream checks them for
-  self-intersection with code of the boolean kernel, so they come with phase 2.
-- Anything else that is missing fails with "not implemented in sculta-blood yet" and exit code 1.
+- Anything that is missing fails with "not implemented in sculta-blood yet" and exit code 1.
+
+## Phase 2
+Everything that the core part of `oracle/sculta.exe spec` lists works. 146 of 146 corpus scripts match; with `--text`
+143 do, the other three are the hint texts above. `scripts/fuzz.py` compares random scripts:
+
+| Kind | Scripts compared | Differences |
+|---|---|---|
+| `booleans` | 9000, 1800 of them with `--exact` | none |
+| `reshape` (subsurf, extrude, inset) | 6000 with `--text`, 1100 with `--exact` | none |
+| `hollow` (shell, solidify) | 6500, 1100 with `--exact` | none |
+| `bevel` | 3000, 1100 with `--exact` | none |
+| `forms` (tube, sweep, loft, sheet, gear, thread, text) | 1700, 1100 with `--exact` | none |
+| `queries` (inst, section, clearance, features) | 7900, 4500 with `--exact` | 12 with `--text`, see below |
+
+Only a volume, which is a long sum, may differ in its last digits; `--exact` allows 1e-13.
+
+How the code is laid out:
+- Booleans: `boxes` (two aligned boxes), `patch` (only the faces near the tool), `boolean` (the general way),
+  `split` + `cdt` + `seam` (cut triangles along the seam), `net` + `planes` (merge flat areas), `weld`, `shell`, `joints`,
+  `flips`, `mend`, `simplify`, `refine` (clean up), `verdicts` + `overlaps` (is the result sound), `shifts` (what to
+  say about a nudged tool), `joins` (batches), `bvh`. `bisect` cuts by a plane.
+- Operations: `reshape` dispatches; `subsurf`, `faces` (extrude, inset), `prism` + `hollow` (shell, solidify),
+  `edges` + `rims` + `bevel`.
+- Forms: `shapes` dispatches; `sweep`, `loft` (also sheet and thread), `gear`, `letters`.
+- Queries: `queries` dispatches; `instances`, `section`, `gap` + `search` (clearance), `features` + `facts`, `chords`.
+
+Known differences:
+- `clearance` prints other closest points than upstream for about 1 script in 400, when several pairs are equally
+  close. Upstream orders equal candidates by an unstable sort of the Rust library. The distance is the same.
+- Not there, and refused with a message: `bevel(shape=)` on edges other than rims and uprights, `gear(internal=true)`,
+  `text3d(font=)`, `clearance(analytic=true)`. None is in the core `spec`.
+- Vertex colours do not pass through booleans (colours come with `vcolor`, phase 6).
+- The `boolean_approximate` mark of a whole session is always false. It needs a session, so it comes with MCP.
+- Above 100 000 triangles in one box tree the Rust library may pick medians in another way after 16 unlucky rounds.
+  Not seen so far.
+
+`blood-lint.json` allows `large_copy_struct` (surfaces and boxed triangles are plain numbers of 96 and 120 bytes)
+and lists `Query` as a type that is not copied. Everything else in `blood lint` is clean.
+
+Speed (`python scripts/bench.py FILE...`, best of 7, evaluation only). Upstream uses several threads and SIMD for this:
+
+| Script | Reference | Ours |
+|---|---|---|
+| `05-upstream/bench_csg_flange72_batch` | 41 ms | 77 ms |
+| `05-upstream/bench_csg_plate100_batch` | 33 ms | 60 ms |
+| `05-upstream/bench_csg_chain40_holes` | 24 ms | 38 ms |
+| 400 holes in a plate | 95 ms | 149 ms |
+| Two spheres of 256 segments, cut | 12 ms | 26 ms |
+| All 28 measured scripts | 1 | 1.3 to 2.2 times as long, 1.55 in the middle |
+
+`blood profile` cannot sample on Windows (it needs `perf`, `xctrace` or a separately built `libprof.so`).
+On Linux `package.blood` and `geom.blood` need `hypot` instead of `_hypot`; with that the build works in WSL.
 
 ## Notes on upstream
 - `docs/upstream-boolean-map.md`: call map of `boolean.rs`, made by a small model. Check a line before relying on it.
