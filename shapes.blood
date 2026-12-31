@@ -45,6 +45,7 @@ fn Eval.formed(mut e: Eval, name: str, a: Args, op: u32) -> Option<Mesh> needs {
             if !is_open && t.abs() <= 1e-6 { fail fault("$ctx: sheet thickness must be > 0 (or pass open=true for a single-sided open sheet outside --strict)") }
             try make_sheet(grid, if is_open { .None } else { .Some(t) }, wraps, op)
         }
+        "conform" => e.conform(a, op)?
         "nurbs_surface" => nurbs_sheet_call(a, op)?
         "hull" => return .Some(e.hull_of(a.all_of(["parts", "points", "pts"]), op, ctx)?)
         "merge" => return .Some(e.merge_of(a.all_of(["parts", "meshes"]), ctx)?)

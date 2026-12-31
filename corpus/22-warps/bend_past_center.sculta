@@ -1,0 +1,2 @@
+a = box(4, 4, 4) | deform("bend", axis=x, angle=300)
+b = box(4, 4, 4) | cut(box(2, 2, 2)) | deform("bend", angle=20) | move(20, 0, 0)

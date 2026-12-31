@@ -1,0 +1,293 @@
+namespace sculta
+
+/// The slot of an axis letter, 0 for x.
+fn axis_slot(axis: str) -> u8 fails { BadShape } {
+    match axis {
+        "x" | "X" => 0
+        "y" | "Y" => 1
+        "z" | "Z" => 2
+        _ => fail BadShape { why: "invalid deform axis '$axis' (use x, y, z)" }
+    }
+}
+
+/// `p` with coordinate `x` on `axis`.
+fn V3.with(p: V3, axis: u8, x: f64) -> V3 {
+    match axis {
+        0 => v3(x, p.y, p.z)
+        1 => v3(p.x, x, p.z)
+        _ => v3(p.x, p.y, x)
+    }
+}
+
+/// Forget the surfaces of all faces.
+fn Mesh.drop_surfaces(mut m: Mesh) {
+    m.surfaces.clear()
+    for f in mut m.faces {
+        f.surf = NO_SURFACE
+        f.same_sense = true
+    }
+}
+
+/// Lean the mesh: every point moves along `dir` by its height over the lowest one times `factor`.
+fn Mesh.sheared(m: Mesh, axis: str, dir: u8, factor: f64, steps: u64, op: u32) -> Mesh fails { BadShape } {
+    let a = axis_slot(axis)?
+    if a == dir { fail BadShape { why: "deform('shear'): shear direction '${AXIS_NAMES[dir.to_u64()]}' must differ from axis '$axis'" } }
+    if !factor.is_finite() { fail BadShape { why: "deform('shear'): factor must be finite (got ${num(factor)})" } }
+    if m.faces.is_empty() { fail BadShape { why: "deform: empty mesh" } }
+    let out = if steps > 0 { m.sliced(a, std.num.clamp(steps, 2, 24), op) } else { m.clone() }
+    out.drop_surfaces()
+    out.is_clear = false
+    let before = out.chunks()
+    let low = out.bounds().min.on(a)
+    for p in mut out.verts { p = p.with(dir, p.on(dir) + (p.on(a) - low) * factor) }
+    out.turn_back(before)
+    out
+}
+
+const AXIS_NAMES: [str; 3] = ["x", "y", "z"]
+
+/// Bend, twist or taper along an axis. The mesh is cut into slices first, so that it can curve.
+fn Mesh.warped(m: Mesh, mode: str, axis: str, angle: f64, factor: f64, steps_in: u64, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    let a = axis_slot(axis)?
+    if m.faces.is_empty() { fail BadShape { why: "deform: empty mesh" } }
+    let steps: u64 = 8
+    if steps_in > 0 { steps = std.num.clamp(steps_in, 2, 24) } else if mode != "taper" { steps = (angle.abs() / 12.0).ceil().max(8.0).min(24.0).to_u64() }
+    if !(mode is "bend" | "twist" | "taper") { fail BadShape { why: "deform: unknown mode '$mode' (expected bend|twist|taper|shear|curve|lattice)" } }
+    let out = m.sliced(a, steps, op)
+    let before = out.chunks()
+    let b = out.bounds()
+    let c = b.center()
+    let low = b.min.on(a)
+    let length = b.size().on(a).max(1e-6)
+    let turn = to_radians(angle)
+    // The two other axes, in the order in which a turn goes from the first to the second.
+    let i: u8 = if a == 0 { 1 } else if a == 1 { 2 } else { 0 }
+    let k: u8 = if a == 0 { 2 } else if a == 1 { 0 } else { 1 }
+    match mode {
+        "twist" => {
+            for p in mut out.verts {
+                let t = ((p.on(a) - low) / length - 0.5) * turn
+                let cos = Libm.cos(t)
+                let sin = Libm.sin(t)
+                let d = p.sub(c)
+                // Both sums keep the order of the coordinates, which decides how they round.
+                let (x, y) = if a == 1 {
+                    (c.on(i) - d.on(k) * sin + d.on(i) * cos, c.on(k) + d.on(k) * cos + d.on(i) * sin)
+                } else {
+                    (c.on(i) + d.on(i) * cos - d.on(k) * sin, c.on(k) + d.on(i) * sin + d.on(k) * cos)
+                }
+                p = p.with(i, x).with(k, y)
+            }
+        }
+        "taper" => {
+            let slope = factor.max(-0.95).min(4.0)
+            for p in mut out.verts {
+                let size = (1.0 + slope * ((p.on(a) - low) / length)).max(0.05)
+                let d = p.sub(c)
+                p = p.with(i, c.on(i) + d.on(i) * size).with(k, c.on(k) + d.on(k) * size)
+            }
+        }
+        _ => {
+            // The side that the mesh curves to: x for the z axis, else z.
+            let side: u8 = if a == 2 { 0 } else { 2 }
+            let radius = length / turn
+            for p in mut out.verts {
+                if turn.abs() <= 1e-5 { break }
+                let d = p.sub(c)
+                let t = d.on(a) / radius
+                let r = radius - d.on(side)
+                p = p.with(a, c.on(a) + r * Libm.sin(t)).with(side, c.on(side) + radius - r * Libm.cos(t))
+            }
+        }
+    }
+    out.turn_back(before)
+    out
+}
+
+/// Frames along a path that do not twist around it.
+struct Track {
+    path: Vec<V3>
+    /// How far along the path each point is.
+    along: Vec<f64>
+    side: Vec<V3>
+    up: Vec<V3>
+}
+
+fn Track.new(path: [V3], along: [f64]) -> Track needs { Libm } {
+    let n = path.len()
+    let dirs = Vec.from_fn(n, { i => (if i == 0 { path[1].sub(path[0]) } else if i == n - 1 { path[i].sub(path[i - 1]) } else { path[i + 1].sub(path[i - 1]) }).normalized() })
+    let u = dirs[0].cross(if dirs[0].z.abs() < 0.9 { Z_AXIS } else { Y_AXIS }).normalized()
+    let v = dirs[0].cross(u).normalized()
+    let side: Vec<V3> = [u]
+    let up: Vec<V3> = [v]
+    for i in 1..n {
+        let axis = dirs[i - 1].cross(dirs[i])
+        let l = axis.length()
+        if l > 1e-9 {
+            let k = axis.div(l)
+            let t = Libm.atan2(l, dirs[i - 1].dot(dirs[i]).max(-1.0).min(1.0))
+            let c = Libm.cos(t)
+            u = u.mul(c).add(k.cross(u).mul(Libm.sin(t))).add(k.mul(k.dot(u) * (1.0 - c))).normalized()
+            v = dirs[i].cross(u).normalized()
+        }
+        side.push(u)
+        up.push(v)
+    }
+    Track { path: path.to_vec(), along: along.to_vec(), side, up }
+}
+
+/// The point beside the path at part `t` of its length, `x` to the side and `y` up.
+fn Track.at(r: Track, t: f64, x: f64, y: f64) -> V3 {
+    let n = r.path.len()
+    let s = t.max(0.0).min(1.0) * r.along[n - 1]
+    let lo: u64 = 0
+    let hi = n
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if r.along[mid] < s { lo = mid + 1 } else { hi = mid }
+    }
+    let i = std.num.min(std.num.max(lo, 1) - 1, n - 2)
+    let f = ((s - r.along[i]) / (r.along[i + 1] - r.along[i]).max(1e-9)).max(0.0).min(1.0)
+    let p = r.path[i].mul(1.0 - f).add(r.path[i + 1].mul(f))
+    let u = r.side[i].mul(1.0 - f).add(r.side[i + 1].mul(f)).normalized()
+    let v = r.up[i].mul(1.0 - f).add(r.up[i + 1].mul(f)).normalized()
+    p.add(u.mul(x)).add(v.mul(y))
+}
+
+/// Where a mesh between `lo` and `lo + length` has to be cut to follow the corners of a path, with
+/// `parts` pieces for each side of it.
+fn bends_of(along: [f64], parts: u64, lo: f64, length: f64, eps: f64) -> Vec<f64> {
+    let total = along[along.len() - 1]
+    let cuts = Vec.new<f64>()
+    for i in 1..along.len() {
+        let a = along[i - 1]
+        let b = along[i]
+        if b - a <= 1e-12 { continue }
+        let from: u64 = if i > 1 { 0 } else { 1 }
+        for k in from..parts {
+            let s = if k == 0 { a } else { a + (b - a) * k.to_f64() / parts.to_f64() }
+            let x = lo + s / total * length
+            if x > lo + eps && x < lo + length - eps { cuts.push(x) }
+        }
+    }
+    sort_numbers(mut cuts)
+    let out = Vec.with_capacity<f64>(cuts.len())
+    for x in cuts {
+        if out.is_empty() || x - out[out.len() - 1] > 1e-7 * length { out.push(x) }
+    }
+    out
+}
+
+/// Lay the mesh along a path: `axis` follows the path, the other two stay across it.
+fn Mesh.along_path(m: Mesh, path: [V3], axis: str, parts_in: u64, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    let a = axis_slot(axis)?
+    let n = path.len()
+    if n < 2 { fail BadShape { why: "deform_curve requires at least 2 path points" } }
+    if n > 256 { fail BadShape { why: "deform_curve exceeds 256 path points" } }
+    if parts_in == 0 { fail BadShape { why: "deform_curve requires subdivs >= 1" } }
+    let along: Vec<f64> = [0.0]
+    for i in 1..n { along.push(along[i - 1] + path[i].sub(path[i - 1]).length()) }
+    if along[n - 1] < 1e-6 { fail BadShape { why: "deform_curve path has zero length" } }
+    let first = m.bounds()
+    let lo = first.min.on(a)
+    let length = first.size().on(a).max(1e-6)
+    let eps = 1e-9 * length.abs().max(1e-9)
+    let whole = m.triangulated(op)
+    let parts = std.num.min(parts_in, 16)
+    let cuts = bends_of(along, parts, lo, length, eps)
+    while parts > 1 && whole.count_cut(a, cuts, eps) > MAX_CUT_TRIS {
+        parts -= 1
+        cuts = bends_of(along, parts, lo, length, eps)
+    }
+    while cuts.len() > 2 && whole.count_cut(a, cuts, eps) > MAX_CUT_TRIS {
+        let fewer = Vec.new<f64>()
+        for i in 0..cuts.len() {
+            if i % 2 == 0 { fewer.push(cuts[i]) }
+        }
+        cuts = move fewer
+    }
+    let out = if cuts.is_empty() { whole } else { whole.cut_at(a, cuts, eps, op) }
+    let before = out.chunks()
+    let b = out.bounds()
+    let c = b.center()
+    let low = b.min.on(a)
+    let reach = b.size().on(a).max(1e-6)
+    let track = Track.new(path, along)
+    let i: u8 = if a == 0 { 1 } else { 0 }
+    let k: u8 = if a == 2 { 1 } else { 2 }
+    for p in mut out.verts { p = track.at((p.on(a) - low) / reach, p.on(i) - c.on(i), p.on(k) - c.on(k)) }
+    out.turn_back(before)
+    out
+}
+
+/// Move the box around the mesh to eight new corners, x first, then y, then z, and everything in it
+/// with them.
+fn Mesh.in_cage(m: Mesh, corners: [V3], op: u32) -> Mesh fails { BadShape } {
+    if m.faces.is_empty() { fail BadShape { why: "lattice: empty mesh" } }
+    let out = m.refined((m.bounds().size().z / 6.0).max(1e-4), 4, op)
+    let before = out.chunks()
+    let b = out.bounds()
+    let size = b.size()
+    for p in mut out.verts {
+        let u = ((p.x - b.min.x) / size.x.max(1e-6)).max(0.0).min(1.0)
+        let v = ((p.y - b.min.y) / size.y.max(1e-6)).max(0.0).min(1.0)
+        let w = ((p.z - b.min.z) / size.z.max(1e-6)).max(0.0).min(1.0)
+        let low = mixed(mixed(corners[0], corners[1], u), mixed(corners[2], corners[3], u), v)
+        let high = mixed(mixed(corners[4], corners[5], u), mixed(corners[6], corners[7], u), v)
+        p = mixed(low, high, w)
+    }
+    out.turn_back(before)
+    out
+}
+
+fn mixed(a: V3, b: V3, t: f64) -> V3 { a.mul(1.0 - t).add(b.mul(t)) }
+
+/// Move every point along its normal by noise of the given strength.
+fn Mesh.roughened(m: Mesh, amount: f64, scale: f64, layers: u64, seed: u64) -> Mesh fails { BadShape } {
+    if !amount.is_finite() { fail BadShape { why: "deform('noise'): amount must be finite (got ${num(amount)})" } }
+    if !scale.is_finite() || scale <= 0.0 { fail BadShape { why: "deform('noise'): scale must be finite and > 0 (got ${num(scale)})" } }
+    if layers < 1 || layers > 12 { fail BadShape { why: "deform('noise'): octaves must be in 1..=12 (got $layers)" } }
+    if m.verts.is_empty() || m.faces.is_empty() { fail BadShape { why: "deform('noise'): empty mesh" } }
+    let normals = Vec.filled(m.verts.len(), ZERO)
+    for f in 0..m.faces.len() {
+        let n = m.normal(f)
+        let area = 0.5 * m.area_vector(f).length()
+        if n.len_sq() <= 1e-24 || !area.is_finite() || area <= 0.0 { continue }
+        let w = n.normalized().mul(area)
+        for v in m.corners(f) { normals[v.to_u64()] = normals[v.to_u64()].add(w) }
+    }
+    let before = m.chunks()
+    let out = m.clone()
+    out.drop_surfaces()
+    out.is_clear = false
+    for i in 0..out.verts.len() {
+        let l = normals[i].length()
+        if l > 1e-12 {
+            let p = out.verts[i]
+            out.verts[i] = p.add(normals[i].div(l).mul(amount * layered_noise(p.mul(scale), layers, seed)))
+        }
+    }
+    out.turn_back(before)
+    out
+}
+
+/// Move every point along its normal by the same distance.
+fn Mesh.inflated(m: Mesh, distance: f64) -> Mesh fails { BadShape } {
+    if !distance.is_finite() { fail BadShape { why: "offset: distance must be finite (got ${num(distance)})" } }
+    if m.verts.is_empty() || m.faces.is_empty() { fail BadShape { why: "offset: empty mesh" } }
+    let normals = Vec.filled(m.verts.len(), ZERO)
+    for f in 0..m.faces.len() {
+        let n = m.normal(f)
+        if n.len_sq() < 1e-18 { continue }
+        let w = n.mul((0.5 * m.area_vector(f).length()).max(1e-12))
+        for v in m.corners(f) { normals[v.to_u64()] = normals[v.to_u64()].add(w) }
+    }
+    let out = m.clone()
+    out.drop_surfaces()
+    out.is_clear = false
+    for i in 0..out.verts.len() {
+        let l = normals[i].length()
+        if l > 1e-12 { out.verts[i] = out.verts[i].add(normals[i].mul(distance / l)) }
+    }
+    out
+}

@@ -31,12 +31,15 @@ struct Slope {
     hi: f32
 }
 
-fn Slope.of(o: f64, d: f64) -> Slope {
-    if d.abs() < 1e-15 { return Slope { sign: 0, near: down32(o), far: up32(o), lo: 0.0, hi: 0.0 } }
+fn Slope.of(o: f64, d: f64) -> Slope { Slope.wide(o, d, 0.0) }
+
+/// The same for boxes that are larger by `pad`.
+fn Slope.wide(o: f64, d: f64, pad: f64) -> Slope {
+    if d.abs() < 1e-15 { return Slope { sign: 0, near: down32(o - pad), far: up32(o + pad), lo: 0.0, hi: 0.0 } }
     let inv = 1.0 / d.abs()
     let lo = down32(inv * (1.0 - 2.0e-6))
     let hi = up32(inv * (1.0 + 2.0e-6))
-    if d > 0.0 { Slope { sign: 1, near: up32(o), far: down32(o), lo, hi } } else { Slope { sign: -1, near: down32(o), far: up32(o), lo, hi } }
+    if d > 0.0 { Slope { sign: 1, near: up32(o + pad), far: down32(o - pad), lo, hi } } else { Slope { sign: -1, near: down32(o - pad), far: up32(o + pad), lo, hi } }
 }
 
 fn Query.box(b: Bounds) -> Query {
@@ -45,6 +48,10 @@ fn Query.box(b: Bounds) -> Query {
 
 fn Query.ray(from: V3, dir: V3) -> Query {
     .Ray([Slope.of(from.x, dir.x), Slope.of(from.y, dir.y), Slope.of(from.z, dir.z)])
+}
+
+fn Query.wide_ray(from: V3, dir: V3, pad: f64) -> Query {
+    .Ray([Slope.wide(from.x, dir.x, pad), Slope.wide(from.y, dir.y, pad), Slope.wide(from.z, dir.z, pad)])
 }
 
 /// A node still to visit, and the least distance to it.

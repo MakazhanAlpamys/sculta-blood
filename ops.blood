@@ -316,6 +316,13 @@ fn Eval.change(mut e: Eval, op: str, id: u32, a: Args, op_id: u32) -> Mesh needs
             e.hull_of([whole], op_id, ctx)?
         }
         "merge" => e.scene.meshes.take(id)
+        "offset" => {
+            let .Some(d) = a.arg(0, ["d", "dist", "distance", "offset"]) else { fail fault("$ctx: missing offset distance") }
+            let distance = d.as_num(ctx)?
+            e.scene.meshes.at(id).inflated(distance) catch { BadShape { why } => fail shape_fault(ctx, why) }
+        }
+        "deform" => deform_call(e.scene.meshes.at(id), a, op_id)?
+        "map_surface" => e.map_call(id, a, op_id)?
         "bisect" => {
             let normal = if a.arg(0, ["normal"]) is .Some(v) { v.as_point(ctx)? } else { Z_AXIS }
             let offset = a.num_or(1, ["offset"], 0.0)?

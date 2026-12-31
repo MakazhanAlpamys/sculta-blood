@@ -236,6 +236,30 @@ def curves(r):
                           f"c = box({size} if connected(){r.choice(['', ' and grounded(a)', ' or connected(b)'])} else {size * 2}, at=({9 * size}, 0, 0))\n", f"assert connected(tol={r.choice([w, 0.001])})\n", f"assert grounded(a, z={-size / 2}, tol={w})\n"])
     return text
 
+def warps(r):
+    """Solids that are bent, twisted, leaned, roughened or laid onto others."""
+    size = r.choice([1.0, 1.0, 2.5, 0.05, 40.0])
+    axis = r.choice(["", ", axis=x", ", axis=y", ", axis=z", ', axis="X"'])
+    cuts = r.choice(["", "", f", subdivs={r.choice([1, 2, 5, 30])}"])
+    corners = [(x + num(r, -0.4, 0.4), y + num(r, -0.4, 0.4), z + num(r, -0.4, 0.4)) for z in (-1, 1) for y in (-1, 1) for x in (-1, 1)]
+    detail = r.choice([f"box({size}, {size * 0.5}, {size * 0.1})", f"rect2d({size}, {size * 0.6}) | cut2d(circle2d({size * 0.2}, segs=8)) | extrude2d(0, {size * 0.1})",
+                       f'text3d("AB", height={size * 0.5}, depth={size * 0.1})', solid(r, size * 0.4)])
+    text = f"b = {start(r, size)[4:]}\n"
+    warp = r.choice([
+        f'deform("bend", angle={r.choice([10, 45, 90, -120, 300])}{axis}{cuts})', f'deform("twist"{axis}, angle={r.choice([5, 60, -200])}{cuts})', f'deform("taper"{axis}, factor={r.choice([0.5, -0.5, -2, 9])}{cuts})',
+        f'deform("shear"{axis}, {r.choice(["factor=0.3", "angle=20", "factor=-1"])}{r.choice(["", ", dir=y", ", dir=-x", ", dir=z"])}{cuts})',
+        f'deform("curve", path={path(r, size * 2, r.randint(1, 6))}{axis}{cuts})', f'deform("curve", bezier({path(r, size * 2, 4)}, segs=12))',
+        f'deform("lattice", corners=[{", ".join(f"({x * size:.5g}, {y * size:.5g}, {z * size:.5g})" for x, y, z in corners)}])',
+        f'deform("noise", {size * r.choice([0.02, 0.1, -0.3])}, scale={r.choice([0.5, 1, 4]) / size:.4g}{r.choice(["", ", octaves=1", ", octaves=13"])}, seed={r.randint(0, 9)})',
+        f"offset({size * r.choice([0.05, -0.02, 0.3])})"])
+    way = r.choice(['', ', dir="top"', ', dir="front"', ', dir=(1, 0.2, 0.4)', ', "wrap"', ', mode="wrap", axis=x', f', mode="wrap", span={r.choice([90, 300])}', ', mode="radial"', ', mode="radial", dir=x, angle=30'])
+    lay = f"map_surface(b{way}{r.choice(['', f', offset={-size * 0.02}'])}{r.choice(['', ', anchor=' + chr(34) + 'center' + chr(34), ', anchor=' + chr(34) + 'top' + chr(34)])}{r.choice(['', '', ', subdivs=1'])})"
+    text += r.choice([f"a = b | {warp}\n", f"a = b | {warp}\n", f"a = {detail} | {lay}\n", f"a = ({detail}) | {lay}\n", f"a = b | add({detail} | {lay})\n",
+                      f"a = conform({outline(r, size * 0.5)}, b, t={size * 0.1}{r.choice(['', ', dir=(0.1, 1, 0)', ', dir=(-1, 0, 0)'])}{r.choice(['', f', offset={size * 0.05}'])})\n"])
+    if r.random() < 0.3: text = text[:-1] + f" | {r.choice(['cut', 'add', 'intersect'])}({solid(r, size)})\n"
+    if r.random() < 0.1: text = text[:-1] + " | subsurf(1)\n"
+    return text
+
 def queries(r):
     """Instances, sections, distances between parts, and lists of features."""
     size = r.choice([1.0, 1.0, 1.0, 0.05, 40.0])
@@ -413,7 +437,7 @@ def check(script):
         out += compare_lint(script, "--no-strict " + random.Random(script.stem).choice(parity.LINTS)) + compare_lint(script, "")
     return want["exit"], out
 
-KINDS = {"booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "queries": queries, "exports": exports, "bisect": bisect,
+KINDS = {"booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "warps": warps, "queries": queries, "exports": exports, "bisect": bisect,
          "assembly": assembly, "mistakes": mistakes, "sessions": sessions}
 
 def main():

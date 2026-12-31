@@ -1,0 +1,263 @@
+namespace sculta
+
+/// More triangles than this are not made for a deformation.
+const MAX_CUT_TRIS: u64 = 40_000
+
+/// An empty mesh with the points and the look of `m`, to put the pieces of its faces into.
+fn Mesh.to_pieces(m: Mesh) -> Mesh {
+    let out = Mesh.new()
+    out.verts = m.verts.clone()
+    out.tag_sets = m.tag_sets.clone()
+    out.materials = m.materials.clone()
+    out.smooth_angle = m.smooth_angle
+    out.weighted_normals = m.weighted_normals
+    out.pivot = m.pivot
+    out
+}
+
+/// Add a triangle that is a piece of face `f` of `from`.
+fn Mesh.add_piece(mut m: Mesh, from: Mesh, f: u64, corners: [u32], op: u32) {
+    m.add_face(corners, from.faces[f].tags, op, NO_SURFACE)
+    m.faces[m.faces.len() - 1].mat = from.faces[f].mat
+}
+
+/// The same mesh out of triangles, without its surfaces.
+fn Mesh.triangulated(m: Mesh, op: u32) -> Mesh {
+    let out = m.to_pieces()
+    let tris = Vec.new<Tri>()
+    for f in 0..m.faces.len() {
+        tris.clear()
+        m.triangulate(f, mut tris)
+        for t in tris { out.add_piece(m, f, [t.a, t.b, t.c], op) }
+    }
+    out
+}
+
+fn Mesh.longest_side(m: Mesh) -> f64 {
+    let most: f64 = 0.0
+    for f in 0..m.faces.len() {
+        let c = m.corners(f)
+        for i in 0..c.len() { most = most.max(m.at(c[i]).sub(m.at(c[(i + 1) % c.len()])).length()) }
+    }
+    most
+}
+
+/// Cut every triangle into four at the middles of its sides.
+fn Mesh.quartered(m: Mesh, op: u32) -> Mesh {
+    let out = m.to_pieces()
+    let middles = Map.new<(u32, u32), u32>()
+    for f in 0..m.faces.len() {
+        let c = m.corners(f)
+        let mid: [u32; 3] = [0, 0, 0]
+        for i in 0..3 {
+            let a = c[i]
+            let b = c[(i + 1) % 3]
+            let key = (std.num.min(a, b), std.num.max(a, b))
+            mid[i] = middles.lookup(key) ?? NONE
+            if mid[i] == NONE {
+                mid[i] = out.add_vert(m.at(a).add(m.at(b)).mul(0.5))
+                middles.insert(key, mid[i])
+            }
+        }
+        out.add_piece(m, f, [c[0], mid[0], mid[2]], op)
+        out.add_piece(m, f, [mid[0], c[1], mid[1]], op)
+        out.add_piece(m, f, [mid[2], mid[1], c[2]], op)
+        out.add_piece(m, f, [mid[0], mid[1], mid[2]], op)
+    }
+    out
+}
+
+/// Triangles with sides of about `length` at most, after no more than `rounds` rounds.
+fn Mesh.refined(m: Mesh, length: f64, rounds: u64, op: u32) -> Mesh {
+    let out = m.triangulated(op)
+    for _ in 0..rounds {
+        if out.faces.len() * 4 > MAX_CUT_TRIS || out.longest_side() <= length * 1.15 { break }
+        out = out.quartered(op)
+    }
+    out
+}
+
+/// Which planes lie between two coordinates, as the first and the end.
+fn planes_between(planes: [f64], a: f64, b: f64, eps: f64) -> (u64, u64) {
+    let first: u64 = 0
+    let lo = a.min(b) + eps
+    let hi = a.max(b) - eps
+    let end = planes.len()
+    // Both ends by halving, since a long path has many planes.
+    let from: u64 = 0
+    while from < end {
+        let mid = (from + end) / 2
+        if planes[mid] <= lo { from = mid + 1 } else { end = mid }
+    }
+    first = from
+    end = planes.len()
+    while from < end {
+        let mid = (from + end) / 2
+        if planes[mid] < hi { from = mid + 1 } else { end = mid }
+    }
+    (first, std.num.max(from, first))
+}
+
+/// The lowest and the highest coordinate of a triangle along `axis`.
+fn Mesh.reach_of(m: Mesh, f: u64, axis: u8) -> (f64, f64) {
+    let c = m.corners(f)
+    let a = m.at(c[0]).on(axis)
+    let b = m.at(c[1]).on(axis)
+    let d = m.at(c[2]).on(axis)
+    (a.min(b).min(d), a.max(b).max(d))
+}
+
+/// How many triangles there are after a cut at the planes.
+fn Mesh.count_cut(m: Mesh, axis: u8, planes: [f64], eps: f64) -> u64 {
+    let n: u64 = 0
+    for f in 0..m.faces.len() {
+        let (lo, hi) = m.reach_of(f, axis)
+        let (first, end) = planes_between(planes, lo, hi, eps)
+        n += 2 * (end - first) + 1
+    }
+    n
+}
+
+/// Triangles that end at `steps - 1` even planes across `axis`, or at fewer if there would be too
+/// many. Whatever moves each slice as one piece then keeps straight sides straight.
+fn Mesh.sliced(m: Mesh, axis: u8, steps: u64, op: u32) -> Mesh {
+    let b = m.bounds()
+    let lo = b.min.on(axis)
+    let length = b.size().on(axis)
+    let eps = 1e-9 * length.abs().max(1e-9)
+    let whole = m.triangulated(op)
+    let slabs = std.num.clamp(steps, 1, 24)
+    let planes = Vec.new<f64>()
+    loop () {
+        planes.clear()
+        for k in 1..slabs { planes.push(lo + length * k.to_f64() / slabs.to_f64()) }
+        if slabs == 1 || whole.count_cut(axis, planes, eps) <= MAX_CUT_TRIS { break }
+        slabs -= 1
+        continue()
+    }
+    if planes.is_empty() { whole } else { whole.cut_at(axis, planes, eps, op) }
+}
+
+/// Cut a mesh of triangles at rising `planes` across `axis`. A side that two triangles share gets
+/// the same points from both.
+fn Mesh.cut_at(m: Mesh, axis: u8, planes: [f64], eps: f64, op: u32) -> Mesh {
+    let out = m.to_pieces()
+    // The points on a side follow each other with rising coordinate; this is the first.
+    let starts = Map.new<(u32, u32), u32>()
+    let ring = Vec.new<(u32, f64)>()
+    let piece = Vec.new<u32>()
+    for f in 0..m.faces.len() {
+        let c = m.corners(f)
+        let (lo, hi) = m.reach_of(f, axis)
+        let (first, end) = planes_between(planes, lo, hi, eps)
+        if first == end {
+            out.add_piece(m, f, c, op)
+            continue
+        }
+        ring.clear()
+        for i in 0..3 {
+            let a = c[i]
+            let b = c[(i + 1) % 3]
+            let x = m.at(a).on(axis)
+            let y = m.at(b).on(axis)
+            ring.push((a, x))
+            let (p, q) = planes_between(planes, x, y, eps)
+            if p == q { continue }
+            let key = (std.num.min(a, b), std.num.max(a, b))
+            let start = starts.lookup(key) ?? NONE
+            if start == NONE {
+                start = out.verts.len().to_u32()
+                starts.insert(key, start)
+                let low = if x <= y { m.at(a) } else { m.at(b) }
+                let high = if x <= y { m.at(b) } else { m.at(a) }
+                for k in p..q { let _ = out.add_vert(low.add(high.sub(low).mul((planes[k] - x.min(y)) / (x.max(y) - x.min(y))))) }
+            }
+            for i in 0..q - p {
+                let k = if x <= y { i } else { q - p - 1 - i }
+                ring.push((start + k.to_u32(), planes[p + k]))
+            }
+        }
+        // Between two planes lies a convex piece, whose corners keep the order of the ring.
+        for k in first..=end {
+            let low = if k == first { lo } else { planes[k - 1] }
+            let high = if k == end { hi } else { planes[k] }
+            piece.clear()
+            for r in ring {
+                if r.1 >= low - eps && r.1 <= high + eps { piece.push(r.0) }
+            }
+            for i in 1..std.num.max(piece.len(), 2) - 1 { out.add_piece(m, f, [piece[0], piece[i], piece[i + 1]], op) }
+        }
+    }
+    out
+}
+
+/// A connected part of a mesh and its signed volume.
+struct Chunk {
+    faces: Vec<u32>
+    volume: f64
+}
+
+fn Mesh.volume_of(m: Mesh, faces: [u32]) -> f64 {
+    let b = Bounds.empty()
+    for f in faces {
+        for v in m.corners(f.to_u64()) { b.include(m.at(v)) }
+    }
+    if !b.is_valid() { return 0.0 }
+    let sum: f64 = 0.0
+    let tris = Vec.new<Tri>()
+    for f in faces { sum = m.add_volume6(f.to_u64(), b.min, mut tris, sum) }
+    sum / 6.0
+}
+
+/// Add six times the volume of every triangle of face `f` to `sum`, one by one.
+fn Mesh.add_volume6(m: Mesh, f: u64, origin: V3, mut tris: Vec<Tri>, sum: f64) -> f64 {
+    tris.clear()
+    m.triangulate(f, mut tris)
+    let total = sum
+    for t in tris { total += m.at(t.a).sub(origin).dot(m.at(t.b).sub(origin).cross(m.at(t.c).sub(origin))) }
+    total
+}
+
+/// All connected parts, to compare their volumes after the points have moved.
+fn Mesh.chunks(m: Mesh) -> Vec<Chunk> {
+    let sets = m.connected()
+    let slot = Vec.filled(m.faces.len(), NONE)
+    let out = Vec.new<Chunk>()
+    for f in 0..m.faces.len() {
+        let root = sets.find(f.to_u32()).to_u64()
+        if slot[root] == NONE {
+            slot[root] = out.len().to_u32()
+            out.push(Chunk { faces: [], volume: 0.0 })
+        }
+        out[slot[root].to_u64()].faces.push(f.to_u32())
+    }
+    for p in mut out { p.volume = m.volume_of(p.faces) }
+    out
+}
+
+/// Turn the parts back that a deformation has turned inside out. Hollows stay hollows.
+fn Mesh.turn_back(mut m: Mesh, before: [Chunk]) {
+    if before.len() <= 1 {
+        m.ensure_outward()
+        return
+    }
+    for p in before {
+        if p.volume.abs() <= 1e-18 { continue }
+        let now = m.volume_of(p.faces)
+        if (p.volume > 0.0 && now < 0.0) || (p.volume < 0.0 && now > 0.0) {
+            for f in p.faces { m.reverse_face(f.to_u64()) }
+        }
+    }
+}
+
+fn Mesh.reverse_face(mut m: Mesh, f: u64) {
+    let i = m.start(f)
+    let k = m.faces[f].end.to_u64()
+    while i + 1 < k {
+        k -= 1
+        let x = m.loops[i]
+        m.loops[i] = m.loops[k]
+        m.loops[k] = x
+        i += 1
+    }
+}

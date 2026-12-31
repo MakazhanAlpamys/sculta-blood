@@ -1,0 +1,5 @@
+post = cyl(3, 10, segs=48)
+band = box(6, 1, 0.3) | map_surface(post, mode="wrap", offset=0.1)
+full = box(6, 1, 0.3, at=(0, 3, 0)) | map_surface(post, "wrap", span=200, angle=30, anchor="top", offset=0.5)
+beam = cyl(2, 10, axis=x, at=(0, 12, 0))
+mark = box(1, 1, 0.3) | map_surface(beam, mode="cyl", axis=x, offset=0.1, subdivs=2)

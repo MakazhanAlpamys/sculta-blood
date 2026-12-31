@@ -1,0 +1,1 @@
+a = box(1, 1, 1) | deform("curve", path=[(0, 0, 0), (0, 0, 1)], subdivs=0)

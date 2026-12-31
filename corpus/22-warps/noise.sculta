@@ -1,0 +1,2 @@
+a = icosphere(3, 3) | deform("noise", 0.3)
+b = sphere(3, segs=24) | deform("noise", amp=0.2, scale=2, octaves=2, seed=7) | move(9, 0, 0)

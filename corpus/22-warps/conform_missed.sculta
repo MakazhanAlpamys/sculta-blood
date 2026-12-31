@@ -1,0 +1,1 @@
+a = conform(rect2d(20, 20), sphere(2, segs=8))

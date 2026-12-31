@@ -1,0 +1,3 @@
+a = sphere(2, segs=16) | offset(0.3)
+b = box(2, 2, 2) | offset(dist=-0.2) | move(6, 0, 0)
+c = offset(cyl(1, 2, segs=12), 0.1) | move(12, 0, 0)

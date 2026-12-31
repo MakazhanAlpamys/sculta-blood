@@ -1,0 +1,405 @@
+namespace sculta
+
+/// A triangle of a target surface with a smooth normal at each corner.
+@derive(Copy)
+struct Tile {
+    v: [V3; 3]
+    n: [V3; 3]
+    flat: V3
+    box: Bounds
+}
+
+/// A surface to find points and normals on.
+struct Terrain {
+    tiles: Vec<Tile>
+    tree: Bvh
+}
+
+/// A place on a surface and the smooth normal there.
+@derive(Copy)
+struct Footing {
+    p: V3
+    n: V3
+}
+
+/// The normals of faces that turn away by more than 60 degrees do not count, so that flat ends do
+/// not tilt round sides.
+fn Terrain.of(m: Mesh) -> Terrain fails { BadShape } {
+    let tris = Vec.new<Tri>()
+    let flat = Vec.new<V3>()
+    let areas = Vec.new<f64>()
+    let around = Vec.filled(m.verts.len(), Vec.new<u32>())
+    let some = Vec.new<Tri>()
+    for f in 0..m.faces.len() {
+        some.clear()
+        m.triangulate(f, mut some)
+        for t in some {
+            let a = m.at(t.a)
+            let n = m.at(t.b).sub(a).cross(m.at(t.c).sub(a))
+            let area = n.length()
+            if area <= 1e-18 { continue }
+            let id = tris.len().to_u32()
+            tris.push(t)
+            flat.push(n.div(area))
+            areas.push(area)
+            around[t.a.to_u64()].push(id)
+            around[t.b.to_u64()].push(id)
+            around[t.c.to_u64()].push(id)
+        }
+    }
+    if tris.is_empty() { fail BadShape { why: "map_surface: target mesh has no valid triangles" } }
+    let tiles = Vec.with_capacity<Tile>(tris.len())
+    for i in 0..tris.len() {
+        let c = [tris[i].a, tris[i].b, tris[i].c]
+        let n = [flat[i]; 3]
+        for k in 0..3 {
+            let sum = ZERO
+            for j in around[c[k].to_u64()] {
+                let g = j.to_u64()
+                if g == i || flat[g].dot(flat[i]) > 0.5 { sum = sum.add(flat[g].mul(areas[g])) }
+            }
+            if sum.len_sq() > 1e-18 { n[k] = sum.normalized() }
+        }
+        let v = [m.at(c[0]), m.at(c[1]), m.at(c[2])]
+        tiles.push(Tile { v, n, flat: flat[i], box: Bounds.of(v) })
+    }
+    let boxes = tiles.map({ t => t.box })
+    let centers = tiles.map({ t => t.box.center() })
+    let tree = Bvh.build(boxes, centers)
+    Terrain { tiles, tree }
+}
+
+fn Tile.normal_at(t: Tile, a: f64, b: f64, c: f64) -> V3 {
+    let n = t.n[0].mul(a).add(t.n[1].mul(b)).add(t.n[2].mul(c))
+    if n.len_sq() > 1e-18 { n.normalized() } else { t.flat }
+}
+
+/// The distance along a ray to a triangle, and the weights of its second and third corner. The
+/// edges are a little wider than they are.
+fn ray_hits(from: V3, dir: V3, v: [V3; 3]) -> Option<(f64, f64, f64)> {
+    let e = v[1].sub(v[0])
+    let f = v[2].sub(v[0])
+    let p = dir.cross(f)
+    let det = e.dot(p)
+    if det.abs() <= 1e-14 { return .None }
+    let inv = 1.0 / det
+    let s = from.sub(v[0])
+    let a = s.dot(p) * inv
+    if !(a >= -1e-7 && a <= 1.0 + 1e-7) { return .None }
+    let q = s.cross(e)
+    let b = dir.dot(q) * inv
+    if b < -1e-7 || a + b > 1.0 + 1e-7 { return .None }
+    let t = f.dot(q) * inv
+    if t >= -1e-9 { .Some((t.max(0.0), a, b)) } else { .None }
+}
+
+/// Where a ray meets a box that is larger by `pad`, or `None`.
+fn Bounds.entry(b: Bounds, from: V3, dir: V3, pad: f64) -> Option<f64> {
+    let enter: f64 = 0.0
+    let leave = INF
+    for i in 0..3 {
+        let axis = i.to_u8()
+        let o = from.on(axis)
+        let d = dir.on(axis)
+        let lo = b.min.on(axis)
+        let hi = b.max.on(axis)
+        if d.abs() < 1e-15 {
+            if o < lo - pad || o > hi + pad { return .None }
+            continue
+        }
+        let inv = 1.0 / d
+        let s = (lo - pad - o) * inv
+        let t = (hi + pad - o) * inv
+        enter = enter.max(s.min(t))
+        leave = leave.min(s.max(t))
+        if enter > leave { return .None }
+    }
+    .Some(enter)
+}
+
+/// The first place that a ray meets.
+fn Terrain.under(s: Terrain, from: V3, dir: V3) -> Option<Footing> {
+    let .Some(least) = s.tree.root.entry(from, dir, 1e-7) else { return .None }
+    let best = INF
+    let found: Option<Footing> = .None
+    let walk = Search.new(s.tree, Query.wide_ray(from, dir, 1e-7), least, true)
+    while walk.next(s.tree, best) is .Some(leaf) {
+        for i in leaf.0..leaf.1 {
+            let tile = s.tiles[s.tree.order[i].to_u64()]
+            if ray_hits(from, dir, tile.v) is .Some((t, a, b)) && t < best {
+                best = t
+                found = .Some(Footing { p: from.add(dir.mul(t)), n: tile.normal_at((1.0 - a - b).max(0.0).min(1.0), a.max(0.0).min(1.0), b.max(0.0).min(1.0)) })
+            }
+        }
+    }
+    found
+}
+
+/// The place closest to `p`.
+fn Terrain.nearest(s: Terrain, p: V3) -> Footing {
+    let best = INF
+    let found = Footing { p: s.tiles[0].v[0], n: s.tiles[0].flat }
+    let at = Bounds { min: p, max: p }
+    let walk = Search.new(s.tree, Query.box(at), at.gap_sq(s.tree.root), false)
+    while walk.next(s.tree, best) is .Some(leaf) {
+        for i in leaf.0..leaf.1 {
+            let tile = s.tiles[s.tree.order[i].to_u64()]
+            let (q, w) = closest_with_weights(p, tile.v)
+            let sq = p.sub(q).len_sq()
+            if sq < best {
+                best = sq
+                found = Footing { p: q, n: tile.normal_at(w[0], w[1], w[2]) }
+                if sq == 0.0 { return found }
+            }
+        }
+    }
+    found
+}
+
+/// The point of a triangle closest to `p`, and the weights of the corners there.
+fn closest_with_weights(p: V3, t: [V3; 3]) -> (V3, [f64; 3]) {
+    let a = t[0]
+    let b = t[1]
+    let c = t[2]
+    let ab = b.sub(a)
+    let ac = c.sub(a)
+    let ap = p.sub(a)
+    let d1 = ab.dot(ap)
+    let d2 = ac.dot(ap)
+    if d1 <= 0.0 && d2 <= 0.0 { return (a, [1.0, 0.0, 0.0]) }
+    let bp = p.sub(b)
+    let d3 = ab.dot(bp)
+    let d4 = ac.dot(bp)
+    if d3 >= 0.0 && d4 <= d3 { return (b, [0.0, 1.0, 0.0]) }
+    let vc = d1 * d4 - d3 * d2
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        let v = d1 / (d1 - d3)
+        return (a.add(ab.mul(v)), [1.0 - v, v, 0.0])
+    }
+    let cp = p.sub(c)
+    let d5 = ab.dot(cp)
+    let d6 = ac.dot(cp)
+    if d6 >= 0.0 && d5 <= d6 { return (c, [0.0, 0.0, 1.0]) }
+    let vb = d5 * d2 - d1 * d6
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        let w = d2 / (d2 - d6)
+        return (a.add(ac.mul(w)), [1.0 - w, 0.0, w])
+    }
+    let va = d3 * d6 - d5 * d4
+    if va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0 {
+        let w = (d4 - d3) / (d4 - d3 + (d5 - d6))
+        return (b.add(c.sub(b).mul(w)), [0.0, 1.0 - w, w])
+    }
+    let denom = 1.0 / (va + vb + vc)
+    let v = vb * denom
+    let w = vc * denom
+    (a.add(ab.mul(v)).add(ac.mul(w)), [1.0 - v - w, v, w])
+}
+
+@derive(Copy, Eq)
+enum Laying {
+    /// Drop the detail onto the target along a direction.
+    Project
+    /// Bend its x axis around the target.
+    Wrap
+    /// Spread it over a dome from a pole.
+    Radial
+}
+
+/// How a detail is laid onto a surface, as `map_surface` says it.
+struct Fitting {
+    way: Laying
+    dir: V3
+    axis: str
+    offset: f64
+    /// Which height of the detail touches the surface: 0 its base, 0.5 its middle, 1 its top.
+    anchor: f64
+    angle: f64
+    span: f64
+    rounds: u64
+}
+
+/// The height of a detail that comes to lie on the surface.
+fn Fitting.level(x: Fitting, lo: f64, hi: f64) -> f64 { if x.anchor == 0.0 { lo } else if x.anchor == 1.0 { hi } else { 0.5 * (lo + hi) } }
+
+/// Lay the mesh onto `target`, so that its heights stand along the normals there.
+fn Mesh.laid_on(m: Mesh, target: Mesh, x: Fitting, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    if m.faces.is_empty() { fail BadShape { why: "map_surface: detail mesh is empty" } }
+    if target.faces.is_empty() { fail BadShape { why: "map_surface: target mesh is empty" } }
+    if !x.offset.is_finite() || !x.angle.is_finite() || !x.span.is_finite() { fail BadShape { why: "map_surface: offset, angle, and span must be finite numbers" } }
+    if x.span < 0.0 { fail BadShape { why: "map_surface: span must be >= 0 (got ${num(x.span)})" } }
+    if x.way == .Wrap { let _ = axis_slot(x.axis)? }
+    let ground = Terrain.of(target)?
+    let box = target.bounds()
+    let reach = box.size().length().max(1e-6)
+    let pole = if x.axis is "x" | "X" { X_AXIS } else if x.axis is "y" | "Y" { Y_AXIS } else { Z_AXIS }
+    let across = if x.axis is "x" | "X" { Y_AXIS } else if x.axis is "y" | "Y" { Z_AXIS } else { X_AXIS }
+    let over = if x.axis is "x" | "X" { Z_AXIS } else if x.axis is "y" | "Y" { X_AXIS } else { Y_AXIS }
+    let c = box.center()
+    let low = c.dot(pole)
+    let foot = c.sub(pole.mul(low))
+    let own = m.bounds()
+    let r = reach * 0.5
+    if x.way == .Wrap { r = ground.radius_around(foot.add(pole.mul(low + 0.5 * (own.min.y + own.max.y))), across, over, reach, box) }
+    let side = if x.way == .Project { (reach / 20.0).max(1e-4) } else { (reach / 20.0).min(r * (PI / 16.0)).max(1e-4) }
+    let out = m.triangulated(op)
+    for _ in 0..(if x.rounds > 0 { std.num.min(x.rounds, 4) } else { 3 }) {
+        if out.faces.len() * 4 > MAX_CUT_TRIS || (x.rounds == 0 && out.longest_side() <= side * 1.15) { break }
+        out = out.quartered(op)
+    }
+    let b = out.bounds()
+    let turn = to_radians(x.angle)
+    let far = reach + 1.0
+    match x.way {
+        .Project => {
+            if x.dir.len_sq() <= 1e-18 { fail BadShape { why: "map_surface: projection dir must be non-zero" } }
+            let d = x.dir.normalized()
+            let lo = INF
+            let hi = NEG_INF
+            for p in out.verts {
+                lo = lo.min(p.dot(d))
+                hi = hi.max(p.dot(d))
+            }
+            let level = x.level(lo, hi)
+            let start = box.min.dot(d).max(box.max.dot(d)) + reach + 1.0
+            for p in mut out.verts {
+                let h = p.dot(d)
+                let hit = ground.under(p.add(d.mul(start - h)), d.neg())
+                let at = hit ?? ground.nearest(p)
+                // Beside the target the detail goes on at the height of the closest place.
+                if hit is .None { at.p = p.add(d.mul(at.p.sub(p).dot(d))) }
+                p = at.p.add((if at.n.dot(d) > 0.05 { at.n } else { d }).mul(h - level + x.offset))
+            }
+        }
+        .Wrap => {
+            let middle = 0.5 * (b.min.x + b.max.x)
+            let width = (b.max.x - b.min.x).max(1e-6)
+            let level = x.level(b.min.z, b.max.z)
+            for p in mut out.verts {
+                let t = if x.span > 0.0 { turn + (p.x - middle) / width * to_radians(x.span) } else { turn + p.x / r }
+                let d = across.mul(Libm.cos(t)).add(over.mul(Libm.sin(t)))
+                let center = foot.add(pole.mul(low + p.y))
+                let height = p.z - level + x.offset
+                if ground.under(center.add(d.mul(far)), d.neg()) is .Some(at) {
+                    p = at.p.add((if at.n.dot(d) > 0.05 { at.n } else { d }).mul(height))
+                } else {
+                    let at = ground.nearest(center.add(d.mul(r)))
+                    let own_r = at.p.sub(foot.add(pole.mul(at.p.dot(pole)))).length().max(1e-4)
+                    p = center.add(d.mul(own_r)).add((if at.n.dot(d) > 0.05 { at.n } else { d }).mul(height))
+                }
+            }
+        }
+        .Radial => {
+            if x.dir.len_sq() <= 1e-18 { fail BadShape { why: "map_surface: radial pole dir must be non-zero" } }
+            let top = x.dir.normalized()
+            let u = (if top.z.abs() < 0.9 { Z_AXIS } else { Y_AXIS }).cross(top).normalized()
+            let v = top.cross(u).normalized()
+            let level = x.level(b.min.z, b.max.z)
+            let dome = r
+            if ground.under(c.add(top.mul(far)), top.neg()) is .Some(at) && at.p.sub(c).length() > 1e-6 { dome = at.p.sub(c).length() }
+            dome = dome.max(1e-4)
+            for p in mut out.verts {
+                let lean = (Libm.hypot(p.x, p.y) / dome).min(PI * 0.99)
+                let t = Libm.atan2(p.y, p.x) + turn
+                let d = top.mul(Libm.cos(lean)).add(u.mul(Libm.cos(t)).add(v.mul(Libm.sin(t))).mul(Libm.sin(lean)))
+                let at = ground.under(c.add(d.mul(far)), d.neg()) ?? ground.nearest(c.add(d.mul(dome)))
+                p = at.p.add((if at.n.dot(d) > 0.05 { at.n } else { d }).mul(p.z - level + x.offset))
+            }
+        }
+    }
+    out.ensure_outward()
+    out
+}
+
+/// The usual distance of the surface from an axis at one height, the median of 16 directions.
+fn Terrain.radius_around(s: Terrain, center: V3, across: V3, over: V3, reach: f64, box: Bounds) -> f64 needs { Libm } {
+    let all = Vec.new<f64>()
+    for k in 0..16 {
+        let t = k.to_f64() * (2.0 * PI / 16.0)
+        let d = across.mul(Libm.cos(t)).add(over.mul(Libm.sin(t)))
+        if s.under(center.add(d.mul(reach + 1.0)), d.neg()) is .Some(at) {
+            let r = at.p.sub(center).length()
+            if r > 1e-6 { all.push(r) }
+        }
+    }
+    if all.is_empty() {
+        let size = box.size()
+        return (0.5 * (size.dot(across).abs() * 0.5 + size.dot(over).abs() * 0.5)).max(1e-4)
+    }
+    sort_numbers(mut all)
+    all[all.len() / 2]
+}
+
+/// Drop an outline onto `target` along `dir` and make it `thickness` thick along the normals there.
+fn make_patch(outline: [P2], target: Mesh, dir_in: V3, thickness: f64, offset: f64, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    if outline.len() < 3 { fail BadShape { why: "conform: 2D profile requires at least 3 points" } }
+    if !thickness.is_finite() || thickness <= 1e-6 { fail BadShape { why: "conform: thickness must be finite and > 0 (got ${num(thickness)})" } }
+    if !offset.is_finite() { fail BadShape { why: "conform: offset must be finite (got ${num(offset)})" } }
+    let dir = dir_in.normalized()
+    if dir.len_sq() < 1e-12 { fail BadShape { why: "conform: projection direction cannot be zero" } }
+    let box = target.bounds()
+    if !box.is_valid() { fail BadShape { why: "conform: target mesh is empty" } }
+    let u = (if dir.z.abs() < 0.9 { Z_AXIS } else { X_AXIS }).cross(dir).normalized()
+    let v = dir.cross(u).normalized()
+    let start = box.center().sub(dir.mul(box.size().length().max(1.0) * 2.0))
+    let tris = Vec.new<Tri>()
+    for f in 0..target.faces.len() { target.triangulate(f, mut tris) }
+    let faces = Vec.new<([V3; 3], V3)>()
+    for t in tris {
+        let a = target.at(t.a)
+        let n = target.at(t.b).sub(a).cross(target.at(t.c).sub(a))
+        if n.length() > 1e-12 { faces.push(([a, target.at(t.b), target.at(t.c)], n.mul(1.0 / n.length()))) }
+    }
+    if faces.is_empty() { fail BadShape { why: "conform: target mesh has no triangles" } }
+    let p = wound(outline, true)
+    let caps = stitch(p, [], [0], 1).triangles()
+    if caps.is_empty() { fail BadShape { why: "conform: failed to triangulate 2D profile" } }
+    let out = Mesh.new()
+    for q in p {
+        let .Some(at) = first_hit(faces, start.add(u.mul(q.x)).add(v.mul(q.y)), dir) else {
+            fail BadShape { why: "conform: profile point (${fixed(q.x, 3)}, ${fixed(q.y, 3)}) missed target surface along projection ray" }
+        }
+        let _ = out.add_vert(at.p.add(at.n.mul(offset)))
+        let _ = out.add_vert(at.p.add(at.n.mul(offset + thickness)))
+    }
+    let bottom = out.tag_set(["bottom"])
+    let top = out.tag_set(["top"])
+    let side = out.tag_set(["side"])
+    for t in caps {
+        out.add_face([2 * t.a, 2 * t.c, 2 * t.b], bottom, op, NO_SURFACE)
+        out.add_face([2 * t.a + 1, 2 * t.b + 1, 2 * t.c + 1], top, op, NO_SURFACE)
+    }
+    let n = p.len().to_u32()
+    for i in 0..n {
+        let k = (i + 1) % n
+        out.add_face([2 * i, 2 * k, 2 * k + 1, 2 * i + 1], side, op, NO_SURFACE)
+    }
+    out.ensure_outward()
+    out
+}
+
+/// The first triangle that a ray meets, with its normal turned against the ray.
+fn first_hit(faces: [([V3; 3], V3)], from: V3, dir: V3) -> Option<Footing> {
+    let best = INF
+    let normal = ZERO
+    for (t, n) in faces {
+        let e = t[1].sub(t[0])
+        let f = t[2].sub(t[0])
+        let h = dir.cross(f)
+        let det = e.dot(h)
+        if det.abs() < 1e-12 { continue }
+        let inv = 1.0 / det
+        let s = from.sub(t[0])
+        let u = inv * s.dot(h)
+        if !(u >= -1e-6 && u <= 1.0 + 1e-6) { continue }
+        let q = s.cross(e)
+        let v = inv * dir.dot(q)
+        if v < -1e-6 || u + v > 1.0 + 1e-6 { continue }
+        let d = inv * f.dot(q)
+        if d > 0.0 && d < best {
+            best = d
+            normal = if n.dot(dir.neg()) >= 0.0 { n } else { n.neg() }
+        }
+    }
+    if best.is_finite() { .Some(Footing { p: from.add(dir.mul(best)), n: normal }) } else { .None }
+}

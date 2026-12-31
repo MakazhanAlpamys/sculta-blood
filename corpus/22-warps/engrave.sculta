@@ -1,0 +1,2 @@
+post = cyl(3, 8, segs=48)
+a = post | cut(box(2, 2, 0.5) | map_surface(post, mode="wrap", offset=-0.2))

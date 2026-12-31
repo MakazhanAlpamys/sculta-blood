@@ -1,0 +1,3 @@
+a = box(10, 2, 1) | deform("bend", axis=x, angle=90)
+b = cyl(0.5, 8, segs=12) | deform("bend", angle=180, subdivs=20) | move(12, 0, 0)
+c = box(1, 8, 1) | deform("bend", "y", -60) | move(20, 0, 0)

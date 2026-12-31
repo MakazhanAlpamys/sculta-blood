@@ -1,0 +1,4 @@
+base = sphere(5, segs=32)
+label = text3d("AB", height=2, depth=0.4) | map_surface(base)
+side = rect2d(2, 1) | extrude2d(0, 0.3) | map_surface(base, dir="front", offset=0.1)
+over = box(12, 1, 0.2) | map_surface(base, dir=(0.2, 0, 1), anchor="center") | move(0, 0, 9)

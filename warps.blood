@@ -1,0 +1,158 @@
+namespace sculta
+
+/// An axis argument in the case it was written in.
+fn axis_as_given(v: Option<view Val>, ctx: str) -> str fails { Fault } {
+    let .Some(s) = axis_name(v, ctx)? else { return "z" }
+    if s.is_empty() { fail fault("$ctx: invalid axis '' (use x, y, z)") }
+    chars_of(s)[0].clone()
+}
+
+/// The positional arguments fill `slots`; none of these may be there as a keyword too.
+fn Args.check_slots(a: Args, slots: [str]) fails { Fault } {
+    let n = a.pos.len()
+    let order = std.text.join(slots.to_vec(), ", ")
+    if n > slots.len() { fail fault("${a.ctx}: takes at most ${slots.len()} positional argument(s) ($order), got $n") }
+    for i in 0..n {
+        if a.has(slots[i]) { fail fault("${a.ctx}: parameter '${slots[i]}' passed both positionally and by keyword (positional order: $order)") }
+    }
+}
+
+/// Where `deform("shear")` leans to, and 1 or -1 for the way.
+fn lean_of(v: Option<view Val>, axis: str, ctx: str) -> (u8, f64) fails { Fault } {
+    let .Some(given) = v else { return (if axis is "x" | "X" | "y" | "Y" { 2 } else { 0 }, 1.0) }
+    let got = match given {
+        .Str(s) | .Axis(s) => {
+            let text = bare(s)
+            let way: f64 = if text.starts_with("-") { -1.0 } else { 1.0 }
+            let from: u64 = if text.starts_with("-") || text.starts_with("+") { 1 } else { 0 }
+            let name = std.text.ascii_lower_str(text[from..].clone())
+            match name {
+                "x" => return (0, way)
+                "y" => return (1, way)
+                "z" => return (2, way)
+                _ => fail fault("$ctx: invalid shear dir '$s' (use x, y, z, -x, -y, -z)")
+            }
+        }
+        .Num(n) => num(n)
+        .Bool(b) => "$b"
+        .List(_) | .Triple(_) => "a list"
+        .Lambda(_) => "a function"
+        _ => "a mesh"
+    }
+    fail fault("$ctx: invalid shear dir: got $got, not x, y or z (quote the axis if a variable or part has that name)")
+}
+
+/// `mesh | deform(mode, ...)`.
+fn deform_call(m: Mesh, a: Args, op: u32) -> Mesh needs { Libm } fails { Fault } {
+    let ctx = a.ctx
+    let .Some(v) = a.arg(0, ["mode"]) else { fail fault("$ctx: missing deform mode (bend|twist|taper|shear|curve|lattice)") }
+    let mode = v.as_text(ctx)?.lower()
+    match mode {
+        "curve" => a.check_slots(["mode", "path", "axis"])?
+        "lattice" => a.check_slots(["mode", "corners"])?
+        "bend" | "twist" => a.check_slots(["mode", "axis", "angle"])?
+        "taper" => a.check_slots(["mode", "axis", "factor"])?
+        "noise" => a.check_slots(["mode", "amount", "scale", "octaves", "seed"])?
+        "shear" => a.check_slots(["mode", "axis", "factor", "dir"])?
+        _ => {}
+    }
+    let made: Result<Mesh, BadShape> = match mode {
+        "curve" => {
+            let .Some(p) = a.arg(1, ["path"]) else { fail fault("$ctx: deform('curve') missing path=[(x,y,z),...]") }
+            let path = p.as_points(ctx)?
+            let axis = axis_as_given(a.arg(2, ["axis"]), ctx)?
+            let parts: u64 = 1
+            if a.key(["subdivs"]) is .Some(s) {
+                let n = s.as_num(ctx)?
+                if !n.is_finite() || n < 1.0 { fail fault("$ctx: deform('curve') requires subdivs >= 1 (got ${num(n)})") }
+                parts = n.round().min(1e9).to_u64()
+            }
+            try m.along_path(path, axis, parts, op)
+        }
+        "lattice" => {
+            let .Some(p) = a.arg(1, ["corners"]) else { fail fault("$ctx: deform('lattice') missing 8 corner points") }
+            let corners = p.as_points(ctx)?
+            if corners.len() != 8 { fail fault("$ctx: deform('lattice') requires exactly 8 corner points, got ${corners.len()}") }
+            try m.in_cage(corners, op)
+        }
+        "shear" => {
+            let axis = axis_as_given(a.arg(1, ["axis"]), ctx)?
+            let (dir, way) = lean_of(a.arg(3, ["dir"]), axis, ctx)?
+            if a.has("angle") && (a.has("factor") || a.pos.len() >= 3) { fail fault("$ctx: deform('shear'): specify either 'factor' or 'angle', not both") }
+            let slope: f64 = 0.5
+            if a.key(["angle"]) is .Some(x) {
+                let angle = x.as_num(ctx)?
+                if !angle.is_finite() || angle.abs() >= 89.0 { fail fault("$ctx: deform('shear'): angle must be strictly between -89 and 89 degrees (got ${num(angle)})") }
+                slope = Libm.tan(to_radians(angle))
+            } else if a.arg(2, ["factor"]) is .Some(x) { slope = x.as_num(ctx)? }
+            try m.sheared(axis, dir, slope * way, a.steps_key(ctx)?, op)
+        }
+        "noise" => {
+            let .Some(x) = a.arg(1, ["amount", "amp"]) else { fail fault("$ctx: deform('noise') missing amount=") }
+            let amount = x.as_num(ctx)?
+            let scale = a.num_or(2, ["scale"], 1.0)?
+            let layers = a.count_or(3, ["octaves"], 4)?
+            let seed = seed_arg(a.num_or(4, ["seed"], 0.0)?, "seed", ctx)?
+            try m.roughened(amount, scale, layers, seed.max(0.0).to_u64())
+        }
+        _ => {
+            let axis = axis_as_given(a.arg(1, ["axis"]), ctx)?
+            let angle = a.num_or(2, ["angle"], 45.0)?
+            let factor = a.num_or(2, ["factor"], 0.5)?
+            try m.warped(mode, axis, angle, factor, a.steps_key(ctx)?, op)
+        }
+    }
+    match move made {
+        .Ok(out) => out
+        .Err(b) => fail shape_fault(ctx, b.why)
+    }
+}
+
+fn Args.steps_key(a: Args, ctx: str) -> u64 fails { Fault } { count_of(a.num_key(["subdivs"], 0.0)?, ctx)? }
+
+/// `mesh | map_surface(target, ...)`.
+fn Eval.map_call(e: Eval, id: u32, a: Args, op: u32) -> Mesh needs { Libm } fails { Fault } {
+    let ctx = a.ctx
+    let .Some(v) = a.arg(0, ["target", "onto", "surface"]) else { fail fault("$ctx: missing target surface mesh") }
+    let .Mesh(target) = v else { fail fault("$ctx: target must be a mesh") }
+    let way = Laying.Project
+    if a.arg(1, ["mode"]) is .Some(w) {
+        let name = std.text.ascii_lower_str(bare(w.as_text(ctx)?))
+        way = match name {
+            "project" | "planar" | "ortho" => .Project
+            "wrap" | "cyl" | "cylindrical" => .Wrap
+            "radial" | "sphere" | "spherical" => .Radial
+            _ => fail fault("$ctx: map_surface: unknown mode '$name' (expected \"project\", \"wrap\", or \"radial\")")
+        }
+    }
+    let dir = if a.key(["dir", "normal", "side"]) is .Some(d) { d.as_direction(ctx)? } else { Z_AXIS }
+    let axis = axis_as_given(a.key(["axis"]), ctx)?
+    let offset = a.num_key(["offset", "depth"], 0.0)?
+    let anchor: f64 = 0.0
+    if a.key(["anchor"]) is .Some(w) {
+        let name = std.text.ascii_lower_str(bare(w.as_text(ctx)?))
+        anchor = match name {
+            "base" | "min" | "bottom" => 0.0
+            "center" | "mid" | "middle" => 0.5
+            "top" | "max" => 1.0
+            _ => fail fault("$ctx: map_surface: unknown anchor '$name' (expected \"base\", \"center\", or \"top\")")
+        }
+    }
+    let angle = a.num_key(["angle"], 0.0)?
+    let span = a.num_key(["span"], 0.0)?
+    let x = Fitting { way, dir, axis, offset, anchor, angle, span, rounds: a.steps_key(ctx)? }
+    e.scene.meshes.at(id).laid_on(e.scene.meshes.at(target), x, op) catch { BadShape { why } => fail shape_fault(ctx, why) }
+}
+
+/// `conform(profile, onto=target, ...)`.
+fn Eval.conform(e: Eval, a: Args, op: u32) -> Result<Mesh, BadShape> needs { Libm } fails { Fault } {
+    let ctx = a.ctx
+    let .Some(p) = a.arg(0, ["profile", "points", "pts"]) else { fail fault("$ctx: missing 2D profile") }
+    let outline = p.as_pairs(ctx)?
+    let .Some(t) = a.arg(1, ["onto", "target", "mesh"]) else { fail fault("$ctx: missing target mesh (onto=...)") }
+    let target = t.as_mesh(ctx)?
+    let thickness = a.num_or(2, ["t", "thickness"], 0.05)?
+    let dir = if a.arg(3, ["dir", "direction"]) is .Some(d) { d.as_point(ctx)? } else { v3(0.0, 0.0, -1.0) }
+    let offset = a.num_or(4, ["offset"], 0.0)?
+    try make_patch(outline, e.scene.meshes.at(target), dir, thickness, offset, op)
+}

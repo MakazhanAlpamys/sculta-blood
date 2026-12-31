@@ -1,0 +1,3 @@
+a = box(2, 2, 8) | deform("twist", angle=120)
+b = box(8, 2, 1) | deform("twist", axis=x, angle=-45, subdivs=3) | move(0, 8, 0)
+c = box(2, 8, 1) | deform("twist", y) | move(8, 0, 0)

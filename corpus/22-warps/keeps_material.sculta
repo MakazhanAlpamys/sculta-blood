@@ -1,0 +1,2 @@
+a = box(4, 2, 2) | mat("red", (1, 0, 0)) | deform("bend", axis=x, angle=30)
+b = box(4, 2, 2) | mat("blue", (0, 0, 1)) | offset(0.2) | move(0, 6, 0)

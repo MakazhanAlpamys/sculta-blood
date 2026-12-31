@@ -1,0 +1,3 @@
+a = box(2, 2, 6) | deform("shear", factor=0.3)
+b = box(2, 2, 6) | deform("shear", angle=20, dir=-y) | move(8, 0, 0)
+c = box(2, 6, 2) | deform("shear", y, 0.5, "x", subdivs=4) | move(16, 0, 0)

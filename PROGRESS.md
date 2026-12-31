@@ -229,6 +229,8 @@ Done, with corpus folder and kind of `fuzz.py`:
   regions, `offset2d`), `sketch` (the calls).
 - Curves (`21-curves`, `curves`): `curves` (`bezier`, `nurbs`, `spline`, `nurbs_surface`), `hull` (`hull`, `merge`), `noise`
   (`noise`, `scatter`), `motion` (`swing_clear`, `slide_clear`, `connected`).
+- Deforming (`22-warps`, `warps`): `slices` (cuts a mesh so that it can curve, turns parts back that came out inside out),
+  `deform` (the modes of `deform`, `offset`), `mapping` (`map_surface`, `conform`), `warps` (the calls).
 
 `unstable` is the quicksort of the Rust library (ipnsort). Upstream sorts candidates with equal keys by it, so the order it
 leaves them in shows in answers: the closest points of `clearance` and the number of creases that `subsurf` reports.
