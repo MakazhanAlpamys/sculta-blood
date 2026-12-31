@@ -1,0 +1,10 @@
+# smoothing angles, flat parts, and parts with several rules in one mesh
+a = cyl(1, 2, segs=24)
+b = cyl(1, 2, segs=24) | move(3, 0, 0) | smooth(20)
+c = cyl(1, 2, segs=8) | move(6, 0, 0) | smooth(50)
+d = cyl(1, 2, segs=8) | move(9, 0, 0) | smooth(180)
+e = cyl(1, 2, segs=24) | move(12, 0, 0) | flat()
+f = box(2, 2, 2) | bevel("all", 0.3, segs=3) | move(15, 0, 0)
+g = box(2, 2, 2) | bevel("all", 0.3, segs=3) | smooth(60, weighted=false) | move(18, 0, 0)
+h = (cyl(1, 2, segs=8) | smooth(60)) | add(cyl(0.6, 3, segs=8) | flat()) | move(21, 0, 0)
+i = sphere(1, segs=16) | cut(box(1, 3, 1) | move(0.8, 0, 0)) | move(24, 0, 0)

@@ -1,0 +1,4 @@
+# flags: --pivot base --smooth 60 -u in
+# the command line sets the defaults, and the parts can still choose
+a = cyl(1, 2, segs=8) | move(0, 0, 4)
+b = cyl(1, 2, segs=8) | move(3, 0, 4) | pivot("center") | smooth(20)

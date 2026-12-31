@@ -1,0 +1,3 @@
+# a scene without parts is exported as one mesh
+_leaf = sphere(0.5, segs=12) | scale(1, 0.4, 0.1) | color((0.2, 0.7, 0.2))
+inst(_leaf, at=[(cos(rad(60*i)), sin(rad(60*i)), 0.1*i) for i in range(6)], rot=[(0, 20, 60*i) for i in range(6)], name="leaf")

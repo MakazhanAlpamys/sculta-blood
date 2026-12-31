@@ -8,7 +8,7 @@ State of the Blood rewrite of Sculta v0.6.0. Read this first, then `git log`.
 | 0. Spike | done |
 | 1. `eval` core | done, see the list of known differences |
 | 2. Booleans, bevel, shell and the rest of the core `spec` | done, see its list of known differences |
-| 3. GLB, STL, OBJ | not started |
+| 3. GLB, STL, OBJ | done, the files are equal byte for byte |
 | 4. PNG preview | not started |
 | 5. lint, spec, MCP | not started |
 | 6. The rest | not started (needs the owner's choice) |
@@ -79,7 +79,6 @@ Known differences:
 - Not there, and refused with a message: `bevel(shape=)` on edges other than rims and uprights, `gear(internal=true)`,
   `text3d(font=)`, `clearance(analytic=true)`. None is in the core `spec`.
 - Vertex colours do not pass through booleans (colours come with `vcolor`, phase 6).
-- The `boolean_approximate` mark of a whole session is always false. It needs a session, so it comes with MCP.
 - Above 100 000 triangles in one box tree the Rust library may pick medians in another way after 16 unlucky rounds.
   Not seen so far.
 
@@ -99,6 +98,43 @@ Speed (`python scripts/bench.py FILE...`, best of 7, evaluation only). Upstream 
 
 `blood profile` cannot sample on Windows (it needs `perf`, `xctrace` or a separately built `libprof.so`).
 On Linux `package.blood` and `geom.blood` need `hypot` instead of `_hypot`; with that the build works in WSL.
+
+## Phase 3
+`eval --out FILE[,FILE] [--scene] [--pivot NAME] [--smooth DEG]` writes `.glb`, `.stl` and `.obj`.
+
+**Tolerance: none.** `parity.py` exports every corpus script with both programs, once the last part and once the whole
+scene, in all three formats, and the files have to be equal byte for byte. 162 of 162 scripts match. If a file ever
+differs, `parity.py` decodes it and says which numbers do. A line `# flags: ...` in a script adds command line options.
+
+`fuzz.py exports` makes scenes with materials, groups, pivots, smoothing, equal shapes and instances. `--files` compares
+the files for the other kinds. Results of the last versions: `exports` 4500 scripts, the other six kinds 300 to 700
+each, no difference in a file.
+
+The exports run with `--no-strict`, so `parity.py` now also compares reports about broken solids. That found a gap from
+phase 1: without strict mode self-intersections were not reported, and `ok` was true. Fixed.
+
+How the code is laid out:
+- `shade` corner normals; `pack` triangles and shared vertices of one material; `gltf` the file; `placing` transforms
+  and the search for equal shapes; `export` what goes into which file; `stl`, `obj`; `num` how numbers are printed.
+- Upstream edits the JSON of a finished GLB through a library that reads some 17-digit numbers one bit off. `reprint_json`
+  does the same, otherwise about one file in ten would differ in a last digit.
+- `std.f32` prints a number halfway between two short ones with the even digit, Rust with the larger one (`Decimal.of32`).
+
+Known differences:
+- When a file cannot be written the message has no reason from the system ("cannot write the file").
+- `.gltf`, `.3mf`, `.step` and the other formats are refused with "not implemented in sculta-blood yet" (phase 6).
+- Texture coordinates, textures, vertex colours, cameras, lights and decals are not in the files, since the operations
+  that make them belong to phase 6.
+
+Speed (`python scripts/bench.py --files FILE...`, best of 7, extra time for the export with writing the file):
+
+| Scene | GLB, reference / ours | STL | OBJ |
+|---|---|---|---|
+| One smooth part, 74 000 quads | 26 / 31 ms | 3.4 / 2.4 ms | 40 / 40 ms |
+| 1600 instances of a bevelled box | 3.1 / 3.0 ms | 34 / 25 ms | 89 / 56 ms |
+| Plate with 100 holes | 7.2 / 7.1 ms | 0.5 / 0.6 ms | 3.8 / 6.1 ms |
+
+`std.sys.Fs.write` takes 11 ms for 7 MB, `open` + `write_all` + `close` 2 ms (`write_file` in `main.blood`).
 
 ## Notes on upstream
 - `docs/upstream-boolean-map.md`: call map of `boolean.rs`, made by a small model. Check a line before relying on it.

@@ -1,0 +1,6 @@
+# the scene has a default for parts that never chose a smoothing
+smooth(70)
+a = cyl(1, 2, segs=8)
+b = cyl(1, 2, segs=8) | move(3, 0, 0) | smooth(20)
+c = cyl(1, 2, segs=8) | move(6, 0, 0) | flat()
+d = cyl(1, 2, segs=8) | cut(box(1, 1, 1) | move(0.7, 0, 0.8)) | move(9, 0, 0)

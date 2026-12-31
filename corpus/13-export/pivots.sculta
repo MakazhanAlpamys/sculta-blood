@@ -1,0 +1,8 @@
+# the origin of every node is where its part asks for it
+a = box(1, 2, 3) | move(5, 0, 0) | pivot("center")
+b = box(1, 2, 3) | move(8, 0, 0) | pivot("base")
+c = box(1, 2, 3) | move(11, 0, 0) | pivot((11.5, 1, -1.5))
+d = box(1, 2, 3) | move(14, 0, 0) | pivot("origin")
+e = cyl(1, 2, segs=32) | cut(cyl(0.5, 3, segs=32)) | move(17, 1, 1)
+inst(a, at=[(0, 5, 0), (0, 10, 0)], name="n")
+pivot("base")

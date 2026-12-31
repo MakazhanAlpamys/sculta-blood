@@ -1,0 +1,7 @@
+# nested groups, groups with an origin of their own, and a part and a group with one name
+wheel = cyl(1, 0.4, segs=32) | rot(90, 0, 0) | move(3, 2, 1) | group("car/front", pivot="center")
+axle = cyl(0.1, 4, segs=12) | rot(90, 0, 0) | move(3, 0, 1) | group("car/front/axle")
+body = box(6, 3, 1.5) | move(1, 0, 2.5) | group("car", pivot="base")
+flag = box(0.1, 1, 0.5) | move(-2, 0, 4) | group("car/rear/pole", pivot=(-2, 0, 3))
+front = box(1, 1, 1) | move(9, 0, 0)
+tree = cone(1, 0, 3, segs=12) | move(0, 9, 1.5) | group("park")

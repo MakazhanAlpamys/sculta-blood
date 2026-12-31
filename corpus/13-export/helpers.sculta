@@ -1,0 +1,4 @@
+# a part that went into another one is still exported, and a note says so
+tool = cyl(0.5, 3, segs=24)
+part = box(2, 2, 2) | cut(tool)
+base = box(3, 3, 1) | move(0, 0, -2)

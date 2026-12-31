@@ -234,6 +234,10 @@ fn Scene.admit(mut s: Scene, name: str, id: u32, what: str) -> (u32, Stats) need
     (place, move stats)
 }
 
+const OVERLAP_HINT: str = "Split the shells into separate parts or use union=true with mirror, array or radial."
+
+fn Stats.has_bad_edges(s: Stats) -> bool { s.boundary_edges > 0 || s.non_manifold_edges > 0 || !s.consistent_winding }
+
 /// What keeps a mesh from being the sound solid that strict mode promises every part to be.
 fn flaw_of(m: Mesh, s: Stats, what: str) -> Option<str> needs { Libm } {
     if m.faces.is_empty() {
@@ -241,9 +245,8 @@ fn flaw_of(m: Mesh, s: Stats, what: str) -> Option<str> needs { Libm } {
         return .Some("empty result: no geometry is left (for cut/intersect the tool contains the part, the operands do not overlap, or what remains is thinner than the boolean tolerance)")
     }
     if !s.watertight {
-        let has_bad_edges = s.boundary_edges > 0 || s.non_manifold_edges > 0 || !s.consistent_winding
         let more = ""
-        if has_bad_edges && m.describe_flaws() is .Some(text) { more = "; $text" }
+        if s.has_bad_edges() && m.describe_flaws() is .Some(text) { more = "; $text" }
         return .Some("non-manifold $what (WT=${s.watertight}, CW=${s.consistent_winding}, NM=${s.non_manifold_edges}, NMV=${s.non_manifold_verts}, B=${s.boundary_edges}, NaN=${s.nan_verts})$more")
     }
     if s.has_no_volume() {
@@ -255,7 +258,7 @@ fn flaw_of(m: Mesh, s: Stats, what: str) -> Option<str> needs { Libm } {
         }
         let check = m.find_overlap()
         if check == .Overlap {
-            return .Some("overlapping/self-intersecting multi-shell $what (${s.components} components overlap). Split the shells into separate parts or use union=true with mirror, array or radial.")
+            return .Some("overlapping/self-intersecting multi-shell $what (${s.components} components overlap). $OVERLAP_HINT")
         }
         if check == .Unknown {
             return .Some("shell overlap check on $what ran out of its work budget (${s.components} shells). Union them, split the part, or use non-strict mode")
@@ -455,8 +458,29 @@ fn change(old: Mark, s: Stats, mut diff: str) -> bool {
     dv != 0.0 || df != 0 || moved || s.verts != old.verts || s.components != old.components
 }
 
+/// Something wrong with how the faces of a part lie, or that could not be ruled out.
+struct Doubt {
+    is_broken: bool
+    text: str
+}
+
+fn Mesh.doubt(m: Mesh, s: Stats) -> Option<Doubt> needs { Libm } {
+    let shells: Check = if s.components > 1 { m.find_overlap() } else { .Clear }
+    if shells == .Overlap {
+        return .Some(Doubt { is_broken: true, text: " has overlapping/self-intersecting shells (${s.components} components). $OVERLAP_HINT" })
+    }
+    if shells == .Unknown {
+        return .Some(Doubt { is_broken: false, text: ": shell overlap check unverified (work budget exceeded; ${s.components} shells too densely interleaved to verify)" })
+    }
+    match m.find_crossing(FULL_BUDGET).0 {
+        .Clear => .None
+        .Overlap => .Some(Doubt { is_broken: true, text: " has a self-intersecting surface (faces of one shell pass through each other)" })
+        .Unknown => .Some(Doubt { is_broken: false, text: ": self-intersection check unverified (work budget exceeded)" })
+    }
+}
+
 /// Describe the scene, against the parts it had before.
-pub fn Scene.observe(s: Scene, elapsed_ms: f64, before: [Mark]) -> Report {
+pub fn Scene.observe(s: Scene, elapsed_ms: f64, before: [Mark]) -> Report needs { Libm } {
     let parts = s.state.parts.len()
     let brief = before.is_empty() && parts > 6
     let warnings = s.warnings.clone()
@@ -475,7 +499,15 @@ pub fn Scene.observe(s: Scene, elapsed_ms: f64, before: [Mark]) -> Report {
         } else if !st.watertight || !st.consistent_winding || st.has_no_volume() {
             sound = false
             issue = true
-            warnings.push("part '${p.name}' invalid solid (WT=${st.watertight} CW=${st.consistent_winding} NM=${st.non_manifold_edges} B=${st.boundary_edges} vol=${sci(st.signed_volume.abs(), 3)})")
+            let where = ""
+            if st.has_bad_edges() && s.meshes.at(p.mesh).describe_flaws() is .Some(text) { where = " $text" }
+            warnings.push("part '${p.name}' invalid solid (WT=${st.watertight} CW=${st.consistent_winding} NM=${st.non_manifold_edges} B=${st.boundary_edges} vol=${sci(st.signed_volume.abs(), 3)})$where")
+        }
+        // Strict mode has refused all of these already.
+        if !s.strict && s.meshes.at(p.mesh).doubt(st) is .Some(d) {
+            issue = true
+            if d.is_broken { sound = false }
+            warnings.push("part '${p.name}'${d.text}")
         }
         if st.degenerate_faces > 0 {
             issue = true

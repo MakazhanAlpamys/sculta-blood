@@ -31,7 +31,9 @@ def call(binary, script, *options):
                           capture_output=True, text=True, encoding="utf-8", cwd=script.parent, timeout=300)
 
 def run(binary, script, text=False):
-    p = call(binary, script, "--strict", "--scene", "--json")
+    return read_report(call(binary, script, "--strict", "--scene", "--json"), text)
+
+def read_report(p, text):
     try:
         data = json.loads(p.stdout)
     except ValueError:
@@ -61,13 +63,14 @@ def diff(want, got, path=""):
         return [] if math.isclose(want, got, rel_tol=TOL, abs_tol=TOL) else [f"{path}: {want} != {got}"]
     return [] if want == got else [f"{path}: {want} != {got}"]
 
-def export(binary, script, scene):
-    """The exit code, the messages and the exported files."""
+def export(binary, script, scene, text=False):
+    """The report, the messages and the exported files. Broken solids are let through here."""
     with tempfile.TemporaryDirectory(prefix="sculta-parity-") as folder:
         paths = [pathlib.Path(folder) / f"out.{f}" for f in FORMATS]
-        p = call(binary, script, "--no-strict", *(["--scene"] if scene else []), "--out", ",".join(map(str, paths)))
+        p = call(binary, script, "--no-strict", "--json", *(["--scene"] if scene else []), "--out", ",".join(map(str, paths)))
         files = {q.suffix: q.read_bytes() if q.exists() else None for q in paths}
-        return p.returncode, p.stderr.replace(folder, ""), files
+        p.stdout = p.stdout.replace(json.dumps(folder)[1:-1], "")
+        return read_report(p, text), p.stderr.replace(folder, ""), files
 
 def read_glb(data):
     """The JSON of a GLB file and, for every accessor, its numbers."""
@@ -104,8 +107,8 @@ def compare_files(script, text=False):
     out = []
     for scene in (False, True):
         name = "scene" if scene else "part"
-        want, got = export(ORACLE, script, scene), export(OURS, script, scene)
-        out += [f"{name}: exit {want[0]} != {got[0]}"] * (want[0] != got[0])
+        want, got = export(ORACLE, script, scene, text), export(OURS, script, scene, text)
+        out += [name + d for d in diff(want[0], got[0])]
         out += [f"{name}: {want[1]!r} != {got[1]!r}"] * (text and want[1] != got[1])
         for kind, data in want[2].items():
             if data != got[2][kind]:
@@ -143,7 +146,7 @@ def main():
             return
         for name, problems in zip(names, pool.map(lambda s: compare(s, text, files), scripts)):
             failed += bool(problems)
-            print(("FAIL " if problems else "ok   ") + str(name) + ("  " + "; ".join(problems[:3]) if problems else ""))
+            print(("FAIL " if problems else "ok   ") + str(name) + ("  " + "; ".join(p[:300] for p in problems[:3]) if problems else ""))
     print(f"\n{len(scripts) - failed}/{len(scripts)} match")
     sys.exit(1 if failed else 0)
 

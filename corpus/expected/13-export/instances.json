@@ -1,0 +1,49 @@
+{
+ "exit": 0,
+ "instances": "instances: 7 (3 protos: bolt x4 [screws], lid x2 [screws/lids], odd one x1)",
+ "ok": true,
+ "parts": {
+  "plate": {
+   "bbox_max": [
+    3.0,
+    3.0,
+    0.2
+   ],
+   "bbox_min": [
+    -3.0,
+    -3.0,
+    -0.2
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 12,
+   "euler": 2,
+   "faces": 6,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 14.400000000000004,
+   "size": [
+    6.0,
+    6.0,
+    0.4
+   ],
+   "surface_area": 81.60000000000002,
+   "tags": {
+    "back": 1,
+    "bottom": 1,
+    "front": 1,
+    "left": 1,
+    "right": 1,
+    "top": 1
+   },
+   "tris": 12,
+   "verts": 8,
+   "volume": 14.400000000000004,
+   "watertight": true
+  }
+ }
+}

@@ -1,9 +1,9 @@
 namespace sculta
 
-fn put_vector(mut out: std.bytes.Bytes, p: V3) {
-    out.push_u32_le(p.x.to_f32().to_bits())
-    out.push_u32_le(p.y.to_f32().to_bits())
-    out.push_u32_le(p.z.to_f32().to_bits())
+fn put_vector(mut out: std.bytes.Bytes, at: u64, p: V3) {
+    out.put_u32_le(at, p.x.to_f32().to_bits())
+    out.put_u32_le(at + 4, p.y.to_f32().to_bits())
+    out.put_u32_le(at + 8, p.z.to_f32().to_bits())
 }
 
 /// Whether a quad is cut from its first to its third corner. Unlike `splits_first` this takes the
@@ -18,11 +18,10 @@ fn turns_along(a: V3, b: V3, c: V3, n: V3) -> bool { b.sub(a).cross(c.sub(a)).do
 
 /// The mesh as a binary STL file.
 fn Mesh.stl(m: Mesh) -> std.bytes.Bytes {
-    let count = m.count_tris()
-    let out = std.bytes.Bytes.with_capacity(84 + count * 50)
+    let out = std.bytes.Bytes.new()
     out.push_str("sculta-core 0.4 binary STL")
-    out.resize(80, 0)
-    out.push_u32_le(count.to_u32())
+    out.resize(84 + m.count_tris() * 50, 0)
+    let at: u64 = 84
     let tris = Vec.new<Tri>()
     for f in 0..m.faces.len() {
         let c = m.corners(f)
@@ -40,14 +39,15 @@ fn Mesh.stl(m: Mesh) -> std.bytes.Bytes {
             m.triangulate(f, mut tris)
         }
         for t in tris {
-            put_vector(mut out, n)
-            put_vector(mut out, m.at(t.a))
-            put_vector(mut out, m.at(t.b))
-            put_vector(mut out, m.at(t.c))
-            out.push_u16_le(0)
+            put_vector(mut out, at, n)
+            put_vector(mut out, at + 12, m.at(t.a))
+            put_vector(mut out, at + 24, m.at(t.b))
+            put_vector(mut out, at + 36, m.at(t.c))
+            at += 50
         }
     }
-    out.put_u32_le(80, ((out.len() - 84) / 50).to_u32())
+    out.truncate(at)
+    out.put_u32_le(80, ((at - 84) / 50).to_u32())
     out
 }
 

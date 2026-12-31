@@ -1,0 +1,6 @@
+# instances turn, stretch and stand in groups; names keep their spaces except in OBJ files
+_bolt = cyl(0.2, 1, segs=12) | add(prism(0.4, 0.3, 6) | move(0, 0, 0.6)) | mat("zinc", (0.7, 0.7, 0.75), metallic=1)
+plate = box(6, 6, 0.4)
+inst(_bolt, at=[(-2, -2, 0.5), (2, -2, 0.5), (2, 2, 0.5), (-2, 2, 0.5)], name="bolt", group="screws")
+inst(_bolt, at=(0, 0, 3), rot=(180, 0, 45), scale=(1, 2, 0.5), name="odd one")
+inst(plate, at=[(0, 0, 5), (0, 0, 7)], rot=[(0, 0, 45), (10, 0, 0)], scale=0.5, name="lid", group="screws/lids")

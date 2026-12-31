@@ -1,0 +1,8 @@
+# the exact surfaces that a mesh was made from are listed in the file, bores with a minus
+a = cyl(1, 2, segs=48) | cut(cyl(0.5, 3, segs=48))
+b = cone(1, 0.4, 2, segs=48) | move(3, 0, 0)
+c = sphere(1, segs=32) | cut(sphere(0.7, segs=32) | move(0.6, 0, 0.6)) | move(6, 0, 0)
+d = torus(1, 0.3, segs=48) | rot(30, 40, 0) | move(9, 0, 0)
+e = box(1, 1, 1) | cut(cone(0.4, 0.1, 1.2, segs=32)) | rot(0, 0, 33) | move(12, 0, 0)
+f = hollow_cyl(1, 0.7, 2, segs=48) | scale(2) | move(16, 0, 0)
+g = cyl(1, 2, segs=48) | scale(1, 2, 1) | move(20, 0, 0)

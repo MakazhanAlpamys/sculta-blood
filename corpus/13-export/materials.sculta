@@ -1,0 +1,7 @@
+# every field of a material, faces with their own material, and an unused one
+a = box(1, 1, 1) | mat("steel", (0.6, 0.6, 0.65), metallic=1, roughness=0.3)
+b = box(1, 1, 1) | move(2, 0, 0) | mat("glass", (0.9, 0.95, 1, 0.4), transmission=0.9, ior=1.45, roughness=0.05)
+c = cyl(0.5, 1, segs=24) | move(4, 0, 0) | mat("lamp", (0.1, 0.1, 0.1), emissive=(1, 0.6, 0.2), emissive_strength=4)
+d = sphere(0.6, segs=16) | move(6, 0, 0) | mat("skin", (0.8, 0.5, 0.4), double_sided=true) | mat("cap", (0.2, 0.4, 0.8), faces="z>0.3")
+e = box(1, 1, 1) | move(8, 0, 0) | mat("old", (1, 0, 0)) | mat("new", (0, 1, 0), alpha=0.5)
+f = box(1, 1, 1) | move(10, 0, 0) | mat("low", (0.04, 0.0405, 0.03)) | cut(cyl(0.2, 2, segs=16) | mat("bore", (0.9, 0.8, 0.1)))

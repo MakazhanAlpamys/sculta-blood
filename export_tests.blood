@@ -1,0 +1,88 @@
+namespace sculta
+
+/// The scene a script makes, or an empty one if it fails.
+fn scene_of(src: str) -> Scene needs { Libm } {
+    let e = Eval.new()
+    e.run(src) catch { Fault { .. } => return Scene.new() }
+    e.scene
+}
+
+fn exported(src: str, path: str, whole_scene: bool) -> std.bytes.Bytes needs { Libm } {
+    let s = scene_of(src)
+    s.file_for(path, whole_scene) catch { Fault { .. } => std.bytes.Bytes.new() }
+}
+
+/// The JSON of an exported GLB file.
+fn glb_json(src: str, whole_scene: bool) -> str needs { Libm } {
+    let file = exported(src, "a.glb", whole_scene)
+    let b = file.view_of()
+    if b.len() < 28 || b.len() % 4 != 0 { return "" }
+    let size = b[12].to_u64() + b[13].to_u64() * 256 + b[14].to_u64() * 65536
+    std.text.from_utf8_slice(b[20..20 + size]) ?? ""
+}
+
+fn times_in(text: str, part: str) -> u64 { text.split(part).len() - 1 }
+
+test "an STL file has 50 bytes per triangle" {
+    provide { Libm } {
+        let file = exported("a = box(1, 1, 1)", "a.stl", false)
+        assert file.len() == 84 + 12 * 50
+        assert file.view_of()[80] == 12
+    }
+}
+
+test "an OBJ file shares normals and counts vertices through the scene" {
+    provide { Libm } {
+        let text = exported("a = box(2, 2, 2)\nb = a | move(5, 0, 0)", "a.obj", true).into_str_lossy()
+        assert times_in(text, "\nv ") == 16
+        assert times_in(text, "\nvn ") == 12
+        assert text.contains("\no b\nv 4.000000 -1.000000 -1.000000\n")
+        assert text.contains("f 9//")
+    }
+}
+
+test "parts with one shape share a mesh in a GLB file" {
+    provide { Libm } {
+        let src = "a = box(1, 2, 3)\nb = a | rot(0, 0, 90) | move(5, 0, 0)\nc = a | scale(2) | move(9, 0, 0)"
+        let same = glb_json(src, true)
+        assert times_in(same, "\"mesh\":0") == 3
+        assert times_in(same, "\"scale\":[2.0,2.0,2.0]") == 1
+        let other = glb_json("$src | color((1, 0, 0))", true)
+        assert times_in(other, "\"mesh\":0") == 2
+        assert times_in(other, "\"mesh\":1") == 1
+    }
+}
+
+test "a pivot moves the node and not the part" {
+    provide { Libm } {
+        let json = glb_json("a = box(2, 2, 2) | move(5, 1, 3) | pivot(\"base\")", false)
+        assert json.contains("\"translation\":[5.0,2.0,-1.0]")
+        assert json.contains("\"max\":[1.0,2.0,1.0],\"min\":[-1.0,0.0,-1.0]")
+    }
+}
+
+test "smoothing blends the wall of a cylinder and keeps its rims sharp" {
+    provide { Libm } {
+        let s = scene_of("a = cyl(1, 2, segs=24)\nb = cyl(1, 2, segs=24) | flat()")
+        let round = s.meshes.at(s.find("a") ?? 0)
+        let flat = s.meshes.at(s.find("b") ?? 0)
+        let smooth_normals = round.corner_normals()
+        let flat_normals = flat.corner_normals()
+        let worst: f64 = 0.0
+        for c in 0..round.loops.len() {
+            let n = smooth_normals[c]
+            let p = round.at(round.loops[c])
+            worst = worst.max(if n.z.abs() > 0.5 { 1.0 - n.z.abs() } else { 1.0 - v3(p.x, p.y, 0.0).normalized().dot(n) })
+            assert (flat_normals[c].len_sq() - 1.0).abs() < 1e-12
+        }
+        assert worst < 1e-12
+        assert flat_normals.any({ n => n.z.abs() < 0.5 && n.x.abs() > 1e-9 && n.y.abs() > 1e-9 })
+    }
+}
+
+test "formats that nobody knows get a suggestion" {
+    assert closest_format("sttl", ["stl", "obj"]) == Option<str>.Some("stl")
+    assert closest_format("doc", ["stl", "obj"]) is .None
+    assert extension_of("a.b/c") == ""
+    assert extension_of("a/b.GLB") == "glb"
+}

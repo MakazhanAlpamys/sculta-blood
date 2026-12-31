@@ -1,0 +1,4 @@
+# glTF is in metres, the other formats keep the numbers of the model
+units("mm")
+a = box(40, 20, 10) | bevel("vertical", 2, segs=4) | cut(cyl(3, 20, segs=48))
+b = cyl(5.5, 12.7, segs=48) | move(50, 0, 6.35) | pivot("base")

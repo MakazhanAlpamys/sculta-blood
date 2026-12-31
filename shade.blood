@@ -129,9 +129,10 @@ fn is_cardinal(n: V3) -> bool {
 
 /// The normal of a corner of face `f`, blended with the faces around the vertex that look nearly
 /// the same way. Bevels do not bend the flat faces next to them, and slivers count for nothing.
-fn Mesh.blend(m: Mesh, fan: [u32], face_of: [u32], faces: [ShadeFace], f: u64, mut pulls: Vec<Option<V3>>) -> V3 needs { Libm } {
+/// `None` stands for the normal of the face itself.
+fn Mesh.blend(m: Mesh, fan: [u32], face_of: [u32], faces: [ShadeFace], f: u64, mut pulls: Vec<Option<V3>>) -> Option<V3> needs { Libm } {
     let me = faces[f]
-    let .Some(limit) = me.limit else { return me.normal }
+    let .Some(limit) = me.limit else { return .None }
     let most_plain: f64 = 0.0
     let most: f64 = 0.0
     let is_same = true
@@ -142,7 +143,7 @@ fn Mesh.blend(m: Mesh, fan: [u32], face_of: [u32], faces: [ShadeFace], f: u64, m
         most = most.max(g.area)
         if !g.is_bevel { most_plain = most_plain.max(g.area) }
     }
-    if is_same && is_cardinal(me.normal) { return me.normal }
+    if is_same && is_cardinal(me.normal) { return .None }
     let plain_only = me.weighted && most_plain > 0.0
     let least = if !me.weighted { 0.0 } else if plain_only { most_plain } else { most }
     let sum = ZERO
@@ -153,7 +154,20 @@ fn Mesh.blend(m: Mesh, fan: [u32], face_of: [u32], faces: [ShadeFace], f: u64, m
         if pulls[c.to_u64()] is .None { pulls[c.to_u64()] = .Some(m.corner_pull(c.to_u64(), k, g)) }
         if pulls[c.to_u64()] is .Some(p) { sum = sum.add(p) }
     }
-    if sum.len_sq() > 1e-18 { sum.normalized() } else { me.normal }
+    if sum.len_sq() > 1e-18 { .Some(sum.normalized()) } else { .None }
+}
+
+/// Whether all faces around a vertex blend with each other, so that its corners share one normal.
+fn all_blend(fan: [u32], face_of: [u32], faces: [ShadeFace]) -> bool {
+    for i in 0..fan.len() {
+        let a = faces[face_of[fan[i].to_u64()].to_u64()]
+        let .Some(limit) = a.limit else { return false }
+        if a.normal.len_sq() <= 1e-18 { return false }
+        for k in 0..i {
+            if !a.blends_with(faces[face_of[fan[k].to_u64()].to_u64()], limit) { return false }
+        }
+    }
+    true
 }
 
 fn ShadeFace.blends_with(a: ShadeFace, b: ShadeFace, limit: f64) -> bool {
@@ -177,6 +191,11 @@ pub fn Mesh.corner_normals(m: Mesh) -> Vec<V3> needs { Libm } {
     let pulls = Vec.filled<Option<V3>>(m.loops.len(), .None)
     for v in 0..m.verts.len() {
         let fan = fans.at(v.to_u32())
+        if !fan.is_empty() && all_blend(fan, face_of, faces) {
+            let shared = m.blend(fan, face_of, faces, face_of[fan[0].to_u64()].to_u64(), mut pulls)
+            for c in fan { out[c.to_u64()] = shared ?? faces[face_of[c.to_u64()].to_u64()].normal }
+            continue
+        }
         for i in 0..fan.len() {
             let c = fan[i].to_u64()
             let f = face_of[c].to_u64()
@@ -195,7 +214,7 @@ pub fn Mesh.corner_normals(m: Mesh) -> Vec<V3> needs { Libm } {
                 }
                 if k >= 8 { break }
             }
-            if !known { out[c] = m.blend(fan, face_of, faces, f, mut pulls) }
+            if !known { out[c] = m.blend(fan, face_of, faces, f, mut pulls) ?? faces[f].normal }
         }
     }
     out
