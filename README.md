@@ -24,6 +24,8 @@ blood build                       # makes sculta.exe
 blood test
 python scripts/parity.py          # compare with the reference in oracle/
 python scripts/parity.py --text   # compare report texts and error messages too
+python scripts/fuzz.py exports 500 --text    # the same for random scripts
+python scripts/show.py FILE       # where the report of one script differs
 python scripts/bench.py FILE...   # time both programs
 ```
 

@@ -107,8 +107,9 @@ scene, in all three formats, and the files have to be equal byte for byte. 162 o
 differs, `parity.py` decodes it and says which numbers do. A line `# flags: ...` in a script adds command line options.
 
 `fuzz.py exports` makes scenes with materials, groups, pivots, smoothing, equal shapes and instances. `--files` compares
-the files for the other kinds. Results of the last versions: `exports` 4500 scripts, the other six kinds 300 to 700
-each, no difference in a file.
+the files for the other kinds. With `--files --text`: 3600 `exports`, 500 to 2100 of each other kind. No file differs; 3
+reports do, see below. The bytes also showed last-bit differences that phase 2 could not see (an order of additions in
+`inset`, the sign of a zero in bounds and planes). They are fixed.
 
 The exports run with `--no-strict`, so `parity.py` now also compares reports about broken solids. That found a gap from
 phase 1: without strict mode self-intersections were not reported, and `ok` was true. Fixed.
@@ -117,10 +118,12 @@ How the code is laid out:
 - `shade` corner normals; `pack` triangles and shared vertices of one material; `gltf` the file; `placing` transforms
   and the search for equal shapes; `export` what goes into which file; `stl`, `obj`; `num` how numbers are printed.
 - Upstream edits the JSON of a finished GLB through a library that reads some 17-digit numbers one bit off. `reprint_json`
-  does the same, otherwise about one file in ten would differ in a last digit.
+  does the same; without it 62 of 119 GLB files of the corpus would differ.
 - `std.f32` prints a number halfway between two short ones with the even digit, Rust with the larger one (`Decimal.of32`).
 
 Known differences:
+- The warning about creases after `subsurf` can count a few edges more or less (2 scripts of 1800) when the solid is
+  broken and neighbouring faces turn different ways. Upstream's count then depends on an unstable sort.
 - When a file cannot be written the message has no reason from the system ("cannot write the file").
 - `.gltf`, `.3mf`, `.step` and the other formats are refused with "not implemented in sculta-blood yet" (phase 6).
 - Texture coordinates, textures, vertex colours, cameras, lights and decals are not in the files, since the operations

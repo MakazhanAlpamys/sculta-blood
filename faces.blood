@@ -8,13 +8,19 @@ fn Mesh.plus_tag(mut m: Mesh, set: u32, tag: str) -> u32 {
     m.tag_set(tags)
 }
 
+/// The normal of face `f` with twice its area as length.
 fn Mesh.area_vector(m: Mesh, f: u64) -> V3 {
-    let c = m.corners(f)
     let sum = ZERO
-    if c.len() < 3 { return sum }
+    m.add_area(f, mut sum)
+    sum
+}
+
+/// Add the area vector of face `f` triangle by triangle.
+fn Mesh.add_area(m: Mesh, f: u64, mut sum: V3) {
+    let c = m.corners(f)
+    if c.len() < 3 { return }
     let p = m.at(c[0])
     for i in 1..c.len() - 1 { sum = sum.add(m.at(c[i]).sub(p).cross(m.at(c[i + 1]).sub(p))) }
-    sum
 }
 
 /// Directed edges of the chosen faces that no other chosen face runs along the other way, sorted.
@@ -316,7 +322,7 @@ fn Mesh.inset_group(mut out: Mesh, m: Mesh, group: [u32], amount: f64, depth: f6
     let sum = ZERO
     let sides = Vec.new<(u32, u32)>()
     for g in group {
-        sum = sum.add(m.area_vector(g.to_u64()))
+        m.add_area(g.to_u64(), mut sum)
         let c = m.corners(g.to_u64())
         for i in 0..c.len() { sides.push((c[i], c[(i + 1) % c.len()])) }
     }

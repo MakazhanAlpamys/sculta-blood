@@ -126,10 +126,11 @@ const NEG_INF: f64 = std.f64.NEG_INFINITY
 
 pub fn Bounds.empty() -> Bounds { Bounds { min: v3(INF, INF, INF), max: v3(NEG_INF, NEG_INF, NEG_INF) } }
 
+/// Of 0 and -0 the first one stays, as in Rust; `min` and `max` would order them.
 @inline
 pub fn Bounds.include(mut b: Bounds, p: V3) {
-    b.min = v3(b.min.x.min(p.x), b.min.y.min(p.y), b.min.z.min(p.z))
-    b.max = v3(b.max.x.max(p.x), b.max.y.max(p.y), b.max.z.max(p.z))
+    b.min = v3(if p.x < b.min.x { p.x } else { b.min.x }, if p.y < b.min.y { p.y } else { b.min.y }, if p.z < b.min.z { p.z } else { b.min.z })
+    b.max = v3(if p.x > b.max.x { p.x } else { b.max.x }, if p.y > b.max.y { p.y } else { b.max.y }, if p.z > b.max.z { p.z } else { b.max.z })
 }
 
 pub fn Bounds.of(points: [V3]) -> Bounds {
