@@ -1,0 +1,204 @@
+namespace sculta
+
+/// Primitives that follow a path or join outlines. `None` for a name that is not one of them.
+fn Eval.formed(mut e: Eval, name: str, a: Args, op: u32) -> Option<Mesh> needs { Libm } fails { Fault } {
+    let ctx = a.ctx
+    let made: Result<Mesh, BadShape> = match name {
+        "arc_tube" => {
+            let center = if a.arg(0, ["center", "at"]) is .Some(v) { v.as_point(ctx)? } else { ZERO }
+            let rx = a.num(1, ["rx", "r_x"])?
+            let rz = a.num_or(2, ["rz", "r_z"], rx)?
+            let start = a.num_or(3, ["start", "start_deg", "a0"], -90.0)?
+            let end = a.num_or(4, ["end", "end_deg", "a1"], 90.0)?
+            let r = a.num_or(5, ["r", "tube_r", "radius"], 0.08)?
+            let segs = e.held("arc_tube", "segs", a.count_or(6, ["segs", "segments", "arc_segs"], 16)?, 4, 128)
+            try make_arc_tube(center, rx, rz, start, end, r, segs, op)
+        }
+        "tube" => {
+            let .Some(v) = a.arg(0, ["points", "pts"]) else { fail fault("$ctx: missing points") }
+            let path = v.as_points(ctx)?
+            let r = a.num_or(1, ["r", "radius"], 0.08)?
+            let segs = e.held("tube", "segs", a.count_or(2, ["segs", "segments"], 12)?, 6, 64)
+            let closed = a.flag_key("closed", false)?
+            let s = a.taper(Sweep { section: [], path: path.clone(), closed })?
+            if s.scales is .None && s.cap == .Flat && (s.scale_end - 1.0).abs() <= 1e-6 { try make_tube(path, r, segs, closed, op) } else { try s.make_round(r, segs, op) }
+        }
+        "sweep" => {
+            let .Some(p) = a.arg(0, ["profile"]) else { fail fault("$ctx: missing 2D profile") }
+            let section = p.as_pairs(ctx)?
+            let .Some(q) = a.arg(1, ["path"]) else { fail fault("$ctx: missing 3D path") }
+            let s = a.taper(Sweep { section, path: q.as_points(ctx)?, closed: a.flag_key("closed", false)? })?
+            s.twist = a.num_key(["twist", "twist_deg"], 0.0)?
+            if a.key(["up"]) is .Some(v) { s.up = .Some(v.as_direction(ctx)?) }
+            try s.make(op)
+        }
+        "loft" => e.loft(a, op)?
+        "sheet" => {
+            let .Some(v) = a.arg(0, ["rows", "grid", "points", "pts"]) else { fail fault("$ctx: missing 3D point grid [[(x,y,z),...], ...]") }
+            let .List(rows) = v else { fail fault("$ctx: rows must be a list of 3D point lists") }
+            let grid = Vec.with_capacity<Vec<V3>>(rows.len())
+            for r in rows { grid.push(r.as_points(ctx)?) }
+            let is_open = a.flag_key("open", false)?
+            let t = a.num_or(1, ["thickness", "t", "wall"], if is_open { 0.0 } else { 0.02 })?
+            let wraps = a.flag_or(2, ["wrap_u", "closed"], false)?
+            if is_open && t > 1e-6 { fail fault("$ctx: open=true produces a single-sided zero-thickness sheet (pass t=0 or omit t)") }
+            if !is_open && t.abs() <= 1e-6 { fail fault("$ctx: sheet thickness must be > 0 (or pass open=true for a single-sided open sheet outside --strict)") }
+            try make_sheet(grid, t, wraps, is_open, op)
+        }
+        "thread" | "helix" => e.thread(a, op)?
+        "text3d" | "text" => {
+            let .Some(v) = a.arg(0, ["text"]) else { fail fault("$ctx: missing text string") }
+            let text = v.as_text(ctx)?
+            let height = a.num_or(1, ["size", "h", "height"], 0.5)?
+            let depth = a.num_or(2, ["depth", "d", "t"], 0.1)?
+            if a.arg(3, ["font", "fontfile"]) is .Some(_) { fail not_ported("$ctx: font=") }
+            let made = try make_text(text, height, depth, op)
+            if made is .Ok(_) && std.text.ascii_upper_str(text) != text {
+                e.scene.warn("$ctx: lowercase letters in \"$text\" are drawn as capitals (the built-in font has capitals only; pass font=\"file.ttf\" for TrueType)")
+            }
+            move made
+        }
+        "gear" => {
+            let teeth = whole(a.num(0, ["teeth", "z", "n"])?, "teeth (z)", ctx)?
+            let size = a.num_or(1, ["module", "m"], 1.0)?
+            let height = a.num_or(2, ["h", "height"], 1.0)?
+            let angle = a.num_or(3, ["pressure_angle", "pa"], 20.0)?
+            if a.flag_key("internal", false)? { fail not_ported("$ctx: internal=true") }
+            let bore = a.num_or(4, ["bore", "bore_r"], 0.0)?
+            let helix = a.num_or(5, ["helix", "helix_angle"], 0.0)?
+            let steps: Option<u64> = .None
+            if a.arg(6, ["helix_steps", "steps"]) is .Some(v) { steps = .Some(count_of(v.as_num(ctx)?, ctx)?) }
+            try make_gear(teeth, size, height, angle, bore, helix, steps, op)
+        }
+        _ => return .None
+    }
+    match move made {
+        .Ok(m) => .Some(m)
+        .Err(b) => fail fault("$ctx: ${b.why}")
+    }
+}
+
+fn Args.flag_key(a: Args, key: str, other: bool) -> bool fails { Fault } { if a.key([key.clone()]) is .Some(v) { v.as_bool(a.ctx)? } else { other } }
+
+fn Args.num_key(a: Args, keys: [str], other: f64) -> f64 fails { Fault } { if a.key(keys) is .Some(v) { v.as_num(a.ctx)? } else { other } }
+
+/// Add what the arguments say about the size along a sweep and about its ends.
+fn Args.taper(a: Args, move s: Sweep) -> Sweep fails { Fault } {
+    let ctx = a.ctx
+    s.scale_end = a.num_key(["scale_end", "taper"], 1.0)?
+    if a.key(["scales"]) is .Some(v) {
+        let .List(xs) = v else { fail fault("$ctx: scales must be a list of numbers") }
+        let sizes = Vec.with_capacity<f64>(xs.len())
+        for x in xs { sizes.push(x.as_num(ctx)?) }
+        s.scales = .Some(move sizes)
+        if a.has("scale_end") || a.has("taper") { fail fault("$ctx: pass either 'scales' or 'scale_end'/'taper', not both") }
+    }
+    if a.key(["cap"]) is .Some(v) {
+        let word = v.as_text(ctx)?
+        s.cap = match std.text.ascii_lower_str(word.trim()) {
+            "flat" => .Flat
+            "round" => .Round
+            "round_tip" | "roundtip" => .RoundTip
+            _ => fail fault("$ctx: unknown cap style '$word' (expected \"flat\", \"round\", or \"round_tip\")")
+        }
+    }
+    s
+}
+
+/// A direction as a point or as the name of an axis or a side.
+fn Val.as_direction(v: Val, ctx: str) -> V3 fails { Fault } {
+    let given: Option<V3> = try { .Some(v.as_point(ctx)?) } catch { Fault { .. } => .None }
+    if given is .Some(p) { return p }
+    let word = v.as_text(ctx)?
+    match std.text.ascii_lower_str(word.trim()) {
+        "x" | "+x" | "right" => X_AXIS
+        "-x" | "left" => X_AXIS.neg()
+        "y" | "+y" | "back" => Y_AXIS
+        "-y" | "front" => Y_AXIS.neg()
+        "z" | "+z" | "top" => Z_AXIS
+        "-z" | "bottom" => Z_AXIS.neg()
+        _ => fail fault("$ctx: expected direction vector (x,y,z) or axis/face name (x, y, z, top, bottom, front, back, left, right), got '$word'")
+    }
+}
+
+/// A tube of radius `r` whose size changes on the way.
+fn Sweep.make_round(s: Sweep, r: f64, segs: u64, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    let (path, closed) = tidy_path(s.path, r, s.closed)?
+    if path.len() < (if closed { 3 } else { 2 }) {
+        fail BadShape { why: "tube: path has only ${path.len()} distinct point(s) after removing repeats (need 2, or 3 for a closed loop)" }
+    }
+    Sweep { section: tube_section(r, segs), path, closed, scale_end: s.scale_end, scales: s.scales.clone(), cap: s.cap }.make(op)?
+}
+
+fn Eval.loft(mut e: Eval, a: Args, op: u32) -> Result<Mesh, BadShape> needs { Libm } fails { Fault } {
+    let ctx = a.ctx
+    let .Some(v) = a.arg(0, ["sections", "profiles"]) else { fail fault("$ctx: missing sections [(z, [(x,y),...]), ...]") }
+    let .List(xs) = v else { fail fault("$ctx: sections must be a list") }
+    let given = Vec.with_capacity<Station>(xs.len())
+    for x in xs {
+        match x {
+            .List(p) if p.len() == 2 => {
+                let z = p[0].as_num(ctx)?
+                given.push(Station { z, pts: p[1].as_pairs(ctx)? })
+            }
+            _ => fail fault("$ctx: each loft section must be (z, [(x,y), ...])")
+        }
+    }
+    let n: u64 = if given.is_empty() { 0 } else { given[0].pts.len() }
+    let is_even = n >= 3 && !given.any({ s => s.pts.len() != n })
+    let segs: u64 = 0
+    if !a.flag_key("exact", false)? {
+        let asked = a.count_or(1, ["segs", "segments"], 24)?
+        segs = if is_even { 8 } else { e.held("loft", "segs", asked, 8, 128) }
+    }
+    let wall = a.num_or(2, ["thickness", "t", "wall"], 0.0)?
+    let align = a.flag_key("align", true)?
+    let way = Between.Straight
+    if a.key(["interp", "interpolation"]) is .Some(w) {
+        let word = w.as_text(ctx)?
+        way = Between.parse(word) catch { BadShape { why } => fail fault("$ctx: $why") }
+    }
+    let steps: u64 = if way == .Straight { 1 } else { 6 }
+    if a.key(["steps", "subdivs"]) is .Some(s) { steps = e.held("loft", "steps", count_of(s.as_num(ctx)?, ctx)?, 1, 64) }
+    try make_loft(given, segs, wall, align, way, steps, op)
+}
+
+/// `thread` takes radii and turns, or the diameters and the length of a metric screw.
+fn Eval.thread(mut e: Eval, a: Args, op: u32) -> Result<Mesh, BadShape> needs { Libm } fails { Fault } {
+    let ctx = a.ctx
+    let low: f64 = 0.0
+    let high: f64 = 0.0
+    let pitch: f64 = 0.0
+    let highs = ["r_major", "r_maj", "r_out", "r1"]
+    let lows = ["r_minor", "r_min", "r_in", "r0", "r"]
+    if a.has("major") || a.has("minor") {
+        let major: Option<f64> = .None
+        let minor: Option<f64> = .None
+        if a.key(["major"]) is .Some(v) { major = .Some(v.as_num(ctx)? * 0.5) } else if a.arg(1, highs) is .Some(v) { major = .Some(v.as_num(ctx)?) }
+        if a.key(["minor"]) is .Some(v) { minor = .Some(v.as_num(ctx)? * 0.5) } else if a.arg(0, lows) is .Some(v) { minor = .Some(v.as_num(ctx)?) }
+        if major is .None && minor is .None { fail fault("$ctx: missing thread major/minor radius or diameter") }
+        high = major ?? (minor ?? 0.0) * 1.15
+        pitch = a.num_or(2, ["pitch", "p"], (minor ?? high * 0.85) * 0.3)?
+        // The depth of an ISO metric thread is 0.54 of its pitch.
+        low = minor ?? high - 0.541265877365 * pitch
+        if minor is .None && (!low.is_finite() || low <= 1e-6) { fail fault("$ctx: thread pitch (${num(pitch)}) is too large for major diameter (${num(high * 2.0)})") }
+    } else {
+        low = a.num(0, lows)?
+        high = a.num_or(1, highs, low * 1.15)?
+        pitch = a.num_or(2, ["pitch", "p"], low * 0.3)?
+    }
+    let turns: f64 = 4.0
+    if a.arg(3, ["turns", "n"]) is .Some(v) {
+        turns = v.as_num(ctx)?
+    } else if a.key(["length", "h", "height"]) is .Some(v) {
+        let l = v.as_num(ctx)?
+        if !l.is_finite() || l <= 1e-6 || !pitch.is_finite() || pitch <= 1e-6 { fail fault("$ctx: thread length (${num(l)}) and pitch (${num(pitch)}) must be positive") }
+        turns = l / pitch
+    }
+    let segs = e.held("thread", "segs", a.count_or(4, ["segs", "segments"], 28)?, 12, 96)
+    let most = THREAD_RINGS.to_f64()
+    if turns.is_finite() && turns * 8.0 > most {
+        e.scene.warn("thread: turns=${num(turns)} exceeds full resolution (${THREAD_RINGS / 8} turns); only ${fixed(most / turns, 1)} rings per pitch, the profile is under-sampled: stack shorter thread() segments")
+    }
+    try make_thread(low, high, pitch, turns, segs, op)
+}

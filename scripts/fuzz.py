@@ -3,12 +3,16 @@
 
   python scripts/fuzz.py booleans 200        # 200 scripts, seeds 0..199
   python scripts/fuzz.py booleans 50 1000    # seeds 1000..1049
-With --text the messages have to match too.
+With --text the messages have to match too, and with --exact numbers may differ by rounding only.
 Scripts that differ are kept in the folder that is printed at the end.
 """
 import math, os, pathlib, random, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
+import parity
 from parity import ORACLE, OURS, diff, run
+
+if "--exact" in sys.argv:
+    parity.TOL = 1e-13
 
 TEXT = "--text" in sys.argv
 
@@ -112,12 +116,54 @@ def bevel(r):
         text += ")"
     return text + "\n"
 
+def path(r, size, n):
+    p, out = [0.0, 0.0, 0.0], []
+    for _ in range(n):
+        out.append("(" + ", ".join(str(round(x, 3)) for x in p) + ")")
+        p = [x + num(r, -size, size) for x in p]
+    if r.random() < 0.1: out.append(out[0])
+    return "[" + ", ".join(out) + "]"
+
+def forms(r):
+    """Tubes, sweeps, lofts, sheets, gears, threads and letters, sometimes cut or bevelled."""
+    size = r.choice([1.0, 1.0, 2.0, 0.05, 40.0])
+    small = round(size * r.uniform(0.02, 0.3), 4)
+    segs = r.choice([5, 8, 12, 16, 24, 32])
+    ends = r.choice(["", "", f", scale_end={r.choice([0, 0.3, 1.5])}", f", scales=[{', '.join(str(round(r.uniform(0.2, 1.5), 2)) for _ in range(r.randint(1, 5)))}]"])
+    ends += r.choice(["", "", ', cap="round"', ', cap="round_tip"', ", closed=true"])
+    turn = r.choice(["", "", f", twist={r.choice([90, -45, 200])}", ", up=(0, 0, 1)", ', up="x"'])
+    def ring(k):
+        return "[" + ", ".join(f"({round(size * k * r.uniform(0.7, 1.2) * math.cos(a), 3)}, {round(size * k * r.uniform(0.7, 1.2) * math.sin(a), 3)})"
+                               for n in [r.choice([4, 4, 4, 5, 6, 9])] for i in range(n) for a in [2 * math.pi * i / n]) + "]"
+    def levels():
+        z, out = 0, []
+        for _ in range(r.randint(2, 5)):
+            out.append(f"({round(z, 3)}, {ring(r.uniform(0.4, 1.2))})")
+            z += size * r.uniform(0.1, 1)
+        return "[" + ", ".join(out) + "]"
+    def grid():
+        rows, cols = r.randint(2, 5), r.randint(2, 6)
+        return "[" + ", ".join("[" + ", ".join(f"({c * size}, {w * size}, {num(r, -0.4 * size, 0.4 * size)})" for c in range(cols)) + "]" for w in range(rows)) + "]"
+    text = "a = " + r.choice([
+        f"tube({path(r, size, r.randint(2, 6))}, {small}, segs={segs}{ends})", f"tube({path(r, size, r.randint(2, 6))}, {small}, segs={segs})",
+        f"arc_tube((0, 0, 0), {size}, {r.choice([size, size, size * 1.5])}, {r.choice([-90, 0, 30])}, {r.choice([90, 180, 300])}, {small}, segs={segs})",
+        f"sweep({outline(r, small)}, {path(r, size, r.randint(2, 6))}{ends}{turn})", f"sweep({outline(r, small)}, {path(r, size, r.randint(2, 6))}{turn})",
+        f"loft({levels()}{r.choice(['', f', t={small}', ', interp=' + chr(34) + 'pchip' + chr(34), ', interp=' + chr(34) + 'spline' + chr(34) + ', steps=4', ', align=false', ', segs=16', ', exact=true'])})",
+        f"loft({levels()})", f"sheet({grid()}, {small}{r.choice(['', ', closed=true'])})", f"sheet({grid()}, open=true)",
+        f"gear({r.randint(3, 40)}, m={size}, h={round(size * r.uniform(0.5, 4), 2)}{r.choice(['', f', bore={size}'])}{r.choice(['', f', helix={r.choice([15, -30])}'])}{r.choice(['', ', pa=14.5', ', pa=30'])})",
+        f"thread({size}, {round(size * r.uniform(1.05, 1.4), 3)}, {small}, {round(r.uniform(0.2, 8), 2)}{r.choice(['', ', segs=48'])})",
+        f"thread(major={size}, pitch={small}, length={size})",
+        f'text3d("{"".join(r.choice("ABCXYZabc019 .!%$@&é#") for _ in range(r.randint(1, 8)))}", height={size}, depth={small})'])
+    if r.random() < 0.4: text += f"\n  | {r.choice(['cut', 'cut', 'add'])}({solid(r, size)})"
+    if r.random() < 0.2: text += f'\n  | bevel("{r.choice(EDGES)}", {small * 0.3})'
+    return text + "\n"
+
 def check(script):
     """The exit code of the reference, and what our result has different."""
     want = run(ORACLE, script, TEXT)
     return want["exit"], diff(want, run(OURS, script, TEXT))
 
-KINDS = {"booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel}
+KINDS = {"booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms}
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]

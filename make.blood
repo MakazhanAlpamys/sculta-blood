@@ -159,6 +159,7 @@ fn Eval.primitive(mut e: Eval, name: str, a: Args, line: u64) -> Mesh needs { Li
         }
         "extrude2d" => extrude_call(a, op)?
         _ => {
+            if e.formed(name, a, op)? is .Some(m) { return e.settled(name, m.clone(), a, op)? }
             if word_in(CALL_NAMES, name) { fail not_ported(ctx) }
             let known = CALL_NAMES.split(" ")
             for p in PIPE_NAMES.split(" ") {
@@ -168,11 +169,17 @@ fn Eval.primitive(mut e: Eval, name: str, a: Args, line: u64) -> Mesh needs { Li
         }
     }
     m.is_clear = name is "box" | "cyl" | "cylinder" | "prism" | "cone" | "frustum" | "ellipsoid" | "capsule" || (name is "sphere" | "icosphere" | "torus" && m.faces.len() >= 64)
+    e.settled(name, move m, a, op)?
+}
+
+/// Turn and place a new mesh as `rot=`, `at=` and `z0=` say.
+fn Eval.settled(mut e: Eval, name: str, move m: Mesh, a: Args, op: u32) -> Mesh needs { Libm } fails { Fault } {
+    let ctx = a.ctx
     if a.key(["rot", "rotate"]) is .Some(v) {
         let r = v.as_point(ctx)?
         m.rotate_deg(r.x, r.y, r.z)
     }
-    if a.key(["at", "center"]) is .Some(v) { m = e.placed(move m, v.as_points(ctx)?, a, op)? }
+    if name != "arc_tube" && a.key(["at", "center"]) is .Some(v) { m = e.placed(move m, v.as_points(ctx)?, a, op)? }
     if name != "extrude2d" && a.key(["z0"]) is .Some(v) {
         let z = v.as_num(ctx)?
         let b = m.bounds()

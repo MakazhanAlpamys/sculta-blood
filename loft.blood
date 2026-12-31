@@ -1,0 +1,496 @@
+namespace sculta
+
+/// How a loft goes from one outline to the next.
+@derive(Copy, Eq)
+pub enum Between {
+    Straight
+    /// A smooth curve that never overshoots.
+    Pchip
+    Spline
+}
+
+pub fn Between.parse(s: str) -> Between fails { BadShape } {
+    let word = std.text.ascii_lower_str(s.trim())
+    match word {
+        "linear" | "none" => .Straight
+        "pchip" | "hermite" | "monotone" => .Pchip
+        "spline" | "cubic" | "natural" => .Spline
+        _ => fail BadShape { why: "unknown loft interp '$word' (expected \"linear\", \"pchip\", or \"spline\")" }
+    }
+}
+
+/// An outline at a height.
+pub struct Station {
+    pub z: f64
+    pub pts: Vec<P2>
+}
+
+/// The outline counter-clockwise, still starting with the same point.
+fn turned_ccw(p: [P2]) -> Vec<P2> needs { Libm } fails { BadShape } {
+    let n = p.len()
+    if n < 3 { fail BadShape { why: "loft profile requires at least 3 2D points" } }
+    for q in p {
+        if !q.x.is_finite() || !q.y.is_finite() { fail BadShape { why: "loft profile contains non-finite coordinates" } }
+    }
+    let out = p.to_vec()
+    if outline_area2(p) < 0.0 {
+        for i in 1..n { out[i] = p[n - i] }
+    }
+    let sum = 0.0f64
+    for i in 0..n { sum += side_length(out, i) }
+    if sum < 1e-9 { fail BadShape { why: "loft profile has zero perimeter" } }
+    out
+}
+
+fn side_length(p: [P2], i: u64) -> f64 needs { Libm } {
+    let q = p[(i + 1) % p.len()]
+    Libm.hypot(q.x - p[i].x, q.y - p[i].y)
+}
+
+/// The point at the part `t` of side `i`.
+fn on_side(p: [P2], i: u64, t: f64) -> P2 {
+    let a = p[i]
+    let b = p[(i + 1) % p.len()]
+    P2 { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }
+}
+
+/// The outline with `n` points. All old corners stay when there is room for them.
+fn resampled(raw: [P2], n: u64) -> Vec<P2> needs { Libm } fails { BadShape } {
+    let p = turned_ccw(raw)?
+    let k = p.len()
+    if k == n { return p }
+    let lengths = Vec.with_capacity<f64>(k)
+    for i in 0..k { lengths.push(side_length(p, i)) }
+    let out = Vec.with_capacity<P2>(n)
+    if k < n {
+        // Give every new point to the side with the longest steps.
+        let counts = Vec.filled<u64>(k, 1)
+        for _ in k..n {
+            let best: u64 = 0
+            let longest = -1.0f64
+            for i in 0..k {
+                let step = lengths[i] / counts[i].to_f64()
+                if step > longest {
+                    longest = step
+                    best = i
+                }
+            }
+            counts[best] += 1
+        }
+        for i in 0..k {
+            for j in 0..counts[i] { out.push(on_side(p, i, j.to_f64() / counts[i].to_f64())) }
+        }
+        return out
+    }
+    let ends: Vec<f64> = [0.0]
+    for i in 0..k { ends.push(ends[i] + lengths[i]) }
+    let i: u64 = 0
+    for j in 0..n {
+        let goal = ends[k] * j.to_f64() / n.to_f64()
+        while i + 1 < k && ends[i + 1] < goal { i += 1 }
+        let l = ends[i + 1] - ends[i]
+        out.push(on_side(p, i, if l > 1e-12 { (goal - ends[i]) / l } else { 0.0 }))
+    }
+    out
+}
+
+/// Start the outline `p` with the point that makes it follow `prev` with the least twist.
+fn lined_up(prev: [P2], p: [P2]) -> Vec<P2> {
+    let n = prev.len()
+    let inv = 1.0 / n.to_f64()
+    let a = P2 { x: 0.0, y: 0.0 }
+    let b = a
+    for i in 0..n {
+        a = P2 { x: a.x + prev[i].x, y: a.y + prev[i].y }
+        b = P2 { x: b.x + p[i].x, y: b.y + p[i].y }
+    }
+    let best: u64 = 0
+    let least = INF
+    for shift in 0..n {
+        let cost = 0.0f64
+        for i in 0..n {
+            let q = p[(i + shift) % n]
+            let dx = (q.x - b.x * inv) - (prev[i].x - a.x * inv)
+            let dy = (q.y - b.y * inv) - (prev[i].y - a.y * inv)
+            cost += dx * dx + dy * dy
+            if cost >= least { break }
+        }
+        if cost < least - 1e-12 {
+            least = cost
+            best = shift
+        }
+    }
+    let out = Vec.with_capacity<P2>(n)
+    for i in 0..n { out.push(p[(i + best) % n]) }
+    out
+}
+
+/// A solid through outlines at different heights, or with `wall` above 0 a tube open at both ends.
+/// `segs` is ignored for outlines with equal numbers of points; 0 demands that.
+pub fn make_loft(given: [Station], segs: u64, wall: f64, align: bool, way: Between, steps: u64, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    if given.len() < 2 { fail BadShape { why: "loft requires at least 2 (z, profile) sections" } }
+    if !wall.is_finite() || wall < 0.0 { fail BadShape { why: "loft thickness must be finite and >= 0 (got ${num(wall)})" } }
+    let order = Vec.with_capacity<(u64, u64)>(given.len())
+    for i in 0..given.len() {
+        if !given[i].z.is_finite() { fail BadShape { why: "loft section z elevation must be finite" } }
+        order.push((order_key(given[i].z), i))
+    }
+    order.sort()
+    for i in 1..order.len() {
+        if given[order[i].1].z == given[order[i - 1].1].z { fail BadShape { why: "loft requires distinct section elevations (z=${num(given[order[i - 1].1].z)} is repeated)" } }
+    }
+    let k = given[order[0].1].pts.len()
+    let is_even = k >= 3 && !given.any({ s => s.pts.len() != k })
+    if segs == 0 && !is_even { fail BadShape { why: "loft exact=true requires all cross-section profiles to have the same vertex count" } }
+    let n = if is_even { k } else { std.num.clamp(segs, 8, 128) }
+    let rings = Vec.with_capacity<Station>(given.len())
+    for o in order {
+        let s = given[o.1]
+        let p = if is_even { turned_ccw(s.pts)? } else { resampled(s.pts, n)? }
+        if align && !rings.is_empty() { p = lined_up(rings[rings.len() - 1].pts, p) }
+        rings.push(Station { z: s.z, pts: move p })
+    }
+    if way != .Straight && steps > 1 { rings = with_steps(rings, way, std.num.min(steps, 64)) }
+    if wall > 1e-9 { return loft_wall(rings, wall, op) }
+    let m = Mesh.new()
+    for r in rings {
+        for p in r.pts { m.verts.push(v3(p.x, p.y, r.z)) }
+    }
+    let c = n.to_u32()
+    let side = m.tag_set(["loft"])
+    for s in 0..rings.len().to_u32() - 1 {
+        for i in 0..c {
+            let j = (i + 1) % c
+            m.add_face([s * c + i, s * c + j, s * c + c + j, s * c + c + i], side, op, NO_SURFACE)
+        }
+    }
+    m.add_end(0, c, false, op)
+    m.add_end((rings.len().to_u32() - 1) * c, c, true, op)
+    m.ensure_outward()
+    m.find_flat_sides()
+    m
+}
+
+fn loft_wall(rings: [Station], wall: f64, op: u32) -> Mesh {
+    let n = rings[0].pts.len()
+    let outer = Vec.with_capacity<V3>(rings.len() * n)
+    for r in rings {
+        for p in r.pts { outer.push(v3(p.x, p.y, r.z)) }
+    }
+    let normals = grid_normals(outer, rings.len(), n, true)
+    let m = Mesh.new()
+    // Every outer vertex is directly followed by the inner one.
+    for s in 0..rings.len() {
+        let c = ZERO
+        for i in 0..n { c = c.add(outer[s * n + i]) }
+        c = c.div(n.to_f64())
+        for i in 0..n {
+            let p = outer[s * n + i]
+            let out = normals[s * n + i]
+            if out.len_sq() <= 1e-24 { out = v3(p.x - c.x, p.y - c.y, 0.0) }
+            m.verts.push(p)
+            m.verts.push(p.sub((if out.len_sq() > 1e-24 { out.normalized() } else { X_AXIS }).mul(wall)))
+        }
+    }
+    let side = m.tag_set(["loft"])
+    let inner = m.tag_set(["inner"])
+    let bottom = m.tag_set(["bottom"])
+    let top = m.tag_set(["top"])
+    let w = 2 * n.to_u32()
+    for s in 0..rings.len().to_u32() - 1 {
+        for i in 0..n.to_u32() {
+            let a = s * w + 2 * i
+            let b = s * w + (2 * i + 2) % w
+            m.add_face([a, b, b + w, a + w], side, op, NO_SURFACE)
+            m.add_face([a + 1, a + w + 1, b + w + 1, b + 1], inner, op, NO_SURFACE)
+        }
+    }
+    let last = (rings.len().to_u32() - 1) * w
+    for i in 0..n.to_u32() {
+        let a = 2 * i
+        let b = (2 * i + 2) % w
+        m.add_face([a, a + 1, b + 1, b], bottom, op, NO_SURFACE)
+        m.add_face([last + a, last + b, last + b + 1, last + a + 1], top, op, NO_SURFACE)
+    }
+    m.ensure_outward()
+    m.find_flat_sides()
+    m
+}
+
+/// The normals, weighted by area, at the points of a grid.
+fn grid_normals(p: [V3], rows: u64, cols: u64, wraps: bool) -> Vec<V3> {
+    let out = Vec.filled(p.len(), ZERO)
+    for r in 0..rows - 1 {
+        for c in 0..if wraps { cols } else { cols - 1 } {
+            let a = r * cols + c
+            let b = r * cols + (c + 1) % cols
+            let ab = p[b].sub(p[a])
+            let ad = p[b + cols].sub(p[a])
+            let n = ab.cross(ad).add(ad.cross(p[a + cols].sub(p[a])))
+            if !(n.len_sq() > 1e-24) { continue }
+            for i in [a, b, b + cols, a + cols] { out[i] = out[i].add(n) }
+        }
+    }
+    out
+}
+
+/// Slopes of a smooth curve through points that never overshoots.
+fn pchip_slopes(x: [f64], y: [f64]) -> Vec<f64> {
+    let n = x.len()
+    let h = Vec.with_capacity<f64>(n)
+    let d = Vec.with_capacity<f64>(n)
+    for i in 0..n - 1 {
+        h.push(x[i + 1] - x[i])
+        d.push((y[i + 1] - y[i]) / h[i])
+    }
+    if n == 2 { return [d[0], d[0]] }
+    let out = Vec.filled(n, 0.0f64)
+    for i in 1..n - 1 {
+        if d[i - 1] * d[i] > 0.0 {
+            let a = 2.0 * h[i] + h[i - 1]
+            let b = h[i] + 2.0 * h[i - 1]
+            out[i] = (a + b) / (a / d[i - 1] + b / d[i])
+        }
+    }
+    out[0] = held_slope(((2.0 * h[0] + h[1]) * d[0] - h[0] * d[1]) / (h[0] + h[1]), d[0], d[1])
+    let l = n - 2
+    out[n - 1] = held_slope(((2.0 * h[l] + h[l - 1]) * d[l] - h[l] * d[l - 1]) / (h[l] + h[l - 1]), d[l], d[l - 1])
+    out
+}
+
+/// Second derivatives of a natural cubic spline.
+fn spline_bends(x: [f64], y: [f64]) -> Vec<f64> {
+    let n = x.len()
+    let out = Vec.filled(n, 0.0f64)
+    if n <= 2 { return out }
+    let h = Vec.with_capacity<f64>(n)
+    for i in 0..n - 1 { h.push(x[i + 1] - x[i]) }
+    let k = n - 2
+    let diag = Vec.with_capacity<f64>(k)
+    let rhs = Vec.with_capacity<f64>(k)
+    for i in 0..k {
+        diag.push(2.0 * (h[i] + h[i + 1]))
+        rhs.push(6.0 * ((y[i + 2] - y[i + 1]) / h[i + 1] - (y[i + 1] - y[i]) / h[i]))
+    }
+    for i in 1..k {
+        let f = h[i] / diag[i - 1]
+        diag[i] -= f * h[i]
+        rhs[i] -= f * rhs[i - 1]
+    }
+    out[k] = rhs[k - 1] / diag[k - 1]
+    let i = k - 1
+    while i > 0 {
+        i -= 1
+        out[i + 1] = (rhs[i] - h[i + 1] * out[i + 2]) / diag[i]
+    }
+    out
+}
+
+/// The outlines with smooth ones added between them, `steps` for each gap.
+fn with_steps(given: [Station], way: Between, steps: u64) -> Vec<Station> {
+    let n = given[0].pts.len()
+    let z = Vec.with_capacity<f64>(given.len())
+    for s in given { z.push(s.z) }
+    let kx = Vec.with_capacity<Vec<f64>>(n)
+    let ky = Vec.with_capacity<Vec<f64>>(n)
+    for i in 0..n {
+        let x = Vec.with_capacity<f64>(given.len())
+        let y = Vec.with_capacity<f64>(given.len())
+        for s in given {
+            x.push(s.pts[i].x)
+            y.push(s.pts[i].y)
+        }
+        kx.push(if way == .Pchip { pchip_slopes(z, x) } else { spline_bends(z, x) })
+        ky.push(if way == .Pchip { pchip_slopes(z, y) } else { spline_bends(z, y) })
+    }
+    let out = Vec.with_capacity<Station>(given.len() * steps)
+    for s in 0..given.len() - 1 {
+        out.push(Station { z: z[s], pts: given[s].pts.clone() })
+        let h = z[s + 1] - z[s]
+        for step in 1..steps {
+            let t = step.to_f64() / steps.to_f64()
+            let ring = Vec.with_capacity<P2>(n)
+            for i in 0..n {
+                let a = given[s].pts[i]
+                let b = given[s + 1].pts[i]
+                if way == .Pchip {
+                    ring.push(P2 { x: hermite(a.x, b.x, kx[i][s], kx[i][s + 1], h, t), y: hermite(a.y, b.y, ky[i][s], ky[i][s + 1], h, t) })
+                } else {
+                    ring.push(P2 { x: bent(a.x, b.x, kx[i][s], kx[i][s + 1], h, t), y: bent(a.y, b.y, ky[i][s], ky[i][s + 1], h, t) })
+                }
+            }
+            let area = outline_area2(ring)
+            if !area.is_finite() || area <= 1e-12 {
+                // The curve overshot and turned the outline over. Go straight here.
+                ring.clear()
+                for i in 0..n {
+                    let a = given[s].pts[i]
+                    let b = given[s + 1].pts[i]
+                    ring.push(P2 { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
+                }
+            }
+            out.push(Station { z: z[s] + t * h, pts: move ring })
+        }
+    }
+    let last = given[given.len() - 1]
+    out.push(Station { z: last.z, pts: last.pts.clone() })
+    out
+}
+
+/// A cubic between two values with given second derivatives.
+fn bent(y0: f64, y1: f64, c0: f64, c1: f64, h: f64, t: f64) -> f64 {
+    let a = 1.0 - t
+    a * y0 + t * y1 + ((a * a * a - a) * c0 + (t * t * t - t) * c1) * (h * h) / 6.0
+}
+
+/// A plate of even thickness through a grid of points; without one, a surface with open edges.
+/// `wraps` joins the last column to the first.
+pub fn make_sheet(grid: [Vec<V3>], t: f64, wraps: bool, is_open: bool, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    let rows = grid.len()
+    if rows < 2 { fail BadShape { why: "sheet requires at least 2 rows of 3D points" } }
+    let cols = grid[0].len()
+    let least: u64 = if wraps { 3 } else { 2 }
+    if cols < least { fail BadShape { why: "sheet requires at least $least columns per row (got $cols)" } }
+    if rows * cols > 65536 { fail BadShape { why: "sheet grid too large (${rows}x$cols > 65536 vertices)" } }
+    let p = Vec.with_capacity<V3>(rows * cols)
+    for r in 0..rows {
+        if grid[r].len() != cols { fail BadShape { why: "sheet row $r has ${grid[r].len()} points, expected uniform $cols" } }
+        for q in grid[r] {
+            if !q.is_finite() { fail BadShape { why: "sheet grid contains non-finite coordinates" } }
+            p.push(q)
+        }
+    }
+    if is_open { return open_sheet(p, rows, cols, wraps, op)? }
+    if !t.is_finite() || t <= 1e-6 { fail BadShape { why: "sheet thickness must be finite and > 0 (got ${num(t)})" } }
+    let normals = grid_normals(p, rows, cols, wraps)
+    let any = Z_AXIS
+    for n in normals {
+        if n.len_sq() > 1e-24 {
+            any = n.normalized()
+            break
+        }
+    }
+    let m = Mesh.new()
+    // Every front vertex is directly followed by the one behind it.
+    for r in 0..rows {
+        for c in 0..cols {
+            let n = normals[r * cols + c]
+            if n.len_sq() > 1e-24 {
+                n = n.normalized()
+            } else {
+                // Take the normals of the neighbours.
+                let sum = ZERO
+                let near = Vec.new<u64>()
+                if r > 0 { near.push((r - 1) * cols + c) }
+                if r + 1 < rows { near.push((r + 1) * cols + c) }
+                if c > 0 { near.push(r * cols + c - 1) }
+                if c + 1 < cols { near.push(r * cols + c + 1) }
+                for i in near {
+                    if normals[i].len_sq() > 1e-24 { sum = sum.add(normals[i].normalized()) }
+                }
+                n = if sum.len_sq() > 1e-24 { sum.normalized() } else { any }
+            }
+            m.verts.push(p[r * cols + c].add(n.mul(0.5 * t)))
+            m.verts.push(p[r * cols + c].sub(n.mul(0.5 * t)))
+        }
+    }
+    let front = m.tag_set(["front"])
+    let back = m.tag_set(["back"])
+    let rim = m.tag_set(["rim"])
+    let w = 2 * cols.to_u32()
+    let last = (rows.to_u32() - 1) * w
+    let gaps = if wraps { cols } else { cols - 1 }.to_u32()
+    for r in 0..rows.to_u32() - 1 {
+        for c in 0..gaps {
+            let a = r * w + 2 * c
+            let b = r * w + (2 * c + 2) % w
+            m.add_face([a, b, b + w, a + w], front, op, NO_SURFACE)
+            m.add_face([a + 1, a + w + 1, b + w + 1, b + 1], back, op, NO_SURFACE)
+        }
+    }
+    for c in 0..gaps {
+        let a = 2 * c
+        let b = (2 * c + 2) % w
+        m.add_face([a, a + 1, b + 1, b], rim, op, NO_SURFACE)
+        m.add_face([last + a, last + b, last + b + 1, last + a + 1], rim, op, NO_SURFACE)
+    }
+    if !wraps {
+        for r in 0..rows.to_u32() - 1 {
+            let a = r * w
+            let b = r * w + w - 2
+            m.add_face([a, a + w, a + w + 1, a + 1], rim, op, NO_SURFACE)
+            m.add_face([b, b + 1, b + w + 1, b + w], rim, op, NO_SURFACE)
+        }
+    }
+    let has_point = false
+    for r in 0..rows {
+        for c in 0..cols {
+            let q = p[r * cols + c]
+            if c < gaps.to_u64() && q.sub(p[r * cols + (c + 1) % cols]).len_sq() < 1e-24 { has_point = true }
+            if r + 1 < rows && q.sub(p[(r + 1) * cols + c]).len_sq() < 1e-24 { has_point = true }
+        }
+    }
+    if has_point { m.weld((t * 1e-6).min(1e-9)) }
+    m.ensure_outward()
+    m
+}
+
+fn open_sheet(p: [V3], rows: u64, cols: u64, wraps: bool, op: u32) -> Mesh fails { BadShape } {
+    let m = Mesh.new()
+    m.verts = p.to_vec()
+    let front = m.tag_set(["front"])
+    for r in 0..rows - 1 {
+        for c in 0..if wraps { cols } else { cols - 1 } {
+            let a = (r * cols + c).to_u32()
+            let b = (r * cols + (c + 1) % cols).to_u32()
+            let w = cols.to_u32()
+            let ring = Vec.new<u32>()
+            for v in [a, b, b + w, a + w] {
+                if ring.is_empty() || !(m.at(ring[ring.len() - 1]).sub(m.at(v)).len_sq() < 1e-24) { ring.push(v) }
+            }
+            if ring.len() >= 3 && m.at(ring[0]).sub(m.at(ring[ring.len() - 1])).len_sq() < 1e-24 { ring.truncate(ring.len() - 1) }
+            if ring.len() >= 3 { m.add_face(ring, front, op, NO_SURFACE) }
+        }
+    }
+    if m.faces.is_empty() { fail BadShape { why: "open sheet produced no non-degenerate faces" } }
+    m
+}
+
+const THREAD_RINGS: u64 = 2048
+
+/// A threaded rod standing on the origin.
+pub fn make_thread(r_low: f64, r_high: f64, pitch: f64, turns: f64, segs_in: u64, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    if !r_low.is_finite() || !r_high.is_finite() || r_low <= 1e-5 || r_high <= r_low + 1e-5 { fail BadShape { why: "thread requires finite 0 < r_minor < r_major" } }
+    if !pitch.is_finite() || !turns.is_finite() || pitch <= 1e-5 || turns <= 0.25 { fail BadShape { why: "thread requires finite pitch > 0 and turns > 0.25" } }
+    let height = pitch * turns
+    if !height.is_finite() || height > 1e9 || r_high > 1e9 { fail BadShape { why: "thread dimensions exceed finite geometric bounds" } }
+    let segs = std.num.clamp(segs_in, 12, 96)
+    let rings = (turns * 8.0).ceil().max(8.0).min(THREAD_RINGS.to_f64()).to_u64()
+    let around = Vec.with_capacity<P2>(segs)
+    for j in 0..segs { around.push(on_circle(1.0, 2.0 * PI * (j.to_f64() / segs.to_f64()))) }
+    let m = Mesh.new()
+    for k in 0..=rings {
+        let z = k.to_f64() / rings.to_f64() * height
+        // The thread fades out so that both ends are round.
+        let fade = (z / (0.35 * pitch)).max(0.0).min(1.0).min(((height - z) / (0.35 * pitch)).max(0.0).min(1.0))
+        for j in 0..segs {
+            let along = z / pitch - j.to_f64() / segs.to_f64()
+            let phase = along - along.floor()
+            let wave = if phase < 0.12 { 0.0 } else if phase < 0.44 { (phase - 0.12) / 0.32 } else if phase < 0.56 { 1.0 } else if phase < 0.88 { 1.0 - (phase - 0.56) / 0.32 } else { 0.0 }
+            let r = r_low + (r_high - r_low) * wave * fade
+            m.verts.push(v3(r * around[j].x, r * around[j].y, z))
+        }
+    }
+    let side = m.tag_set(["thread"])
+    let n = segs.to_u32()
+    for k in 0..rings.to_u32() {
+        for j in 0..n {
+            let l = (j + 1) % n
+            m.add_face([k * n + j, k * n + l, k * n + n + l, k * n + n + j], side, op, NO_SURFACE)
+        }
+    }
+    m.add_end(0, n, false, op)
+    m.add_end(rings.to_u32() * n, n, true, op)
+    m.ensure_outward()
+    m
+}

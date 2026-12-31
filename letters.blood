@@ -1,0 +1,137 @@
+namespace sculta
+
+/// A 5 by 7 pixel font: a character and its rows from the top, two hexadecimal digits each.
+const FONT: str = """
+A0e11111f111111
+B1e11111e11111e
+C0f10101010100f
+D1e11111111111e
+E1f10101e10101f
+F1f10101e101010
+G0f10101711110e
+H1111111f111111
+I1f04040404041f
+J0702020212120c
+K11121418141211
+L1010101010101f
+M111b1515111111
+N11191513111111
+O0e11111111110e
+P1e11111e101010
+Q0e11111115120d
+R1e11111e141211
+S0f10100e01011e
+T1f040404040404
+U1111111111110e
+V11111111110a04
+W11111115151b11
+X11110a040a1111
+Y11110a04040404
+Z1f01020408101f
+00e11131519110e
+1040c040404040e
+20e11010608101f
+31e01010e01011e
+41212121f020202
+51f101e0101110e
+60e101e1111110e
+71f010204080808
+80e11110e11110e
+90e11110f01010e
+-0000001f000000
+.00000000000c0c
+_0000000000001f
+:00040400040400
+!04040404040004
+?0e110106040004
+,000000000c0408
+;000c0c000c0408
+/01020204080810
+\\10080804020201
++0004041f040400
+*00150e040e1500
+=00001f001f0000
+(02040808080402
+)08040202020408
+[0e08080808080e
+]0e02020202020e
+#000a1f0a1f0a00
+%191a0204080b13
+&0c12120c13120d
+@0e11171517100f
+'04040000000000
+"0a0a0000000000
+<00030c100c0300
+>00180601061800
+$$0f14140e05051e
+"""
+
+fn is_glyph(c: str) -> bool { !glyph(c).is_empty() }
+
+/// The seven rows of a character, or nothing for one that the font does not have.
+fn glyph(c: str) -> Vec<u8> {
+    let up = std.text.ascii_upper_str(c)
+    for line in FONT.trim().split("\n") {
+        if !line.starts_with(up) || line.len() != up.len() + 14 { continue }
+        let out = Vec.with_capacity<u8>(7)
+        for i in 0..7 { out.push(hex_digit(line.byte(up.len() + 2 * i)) * 16 + hex_digit(line.byte(up.len() + 2 * i + 1))) }
+        return out
+    }
+    []
+}
+
+fn hex_digit(b: u8) -> u8 { if b >= 'a' { b - 'a' + 10 } else { b - '0' } }
+
+/// What stands in for a letter with an accent, a ligature or a typographic mark.
+fn plain_letters(c: str) -> str {
+    for pair in [("ÀÁÂÃÄÅàáâãäå", "A"), ("Çç", "C"), ("ÈÉÊËèéêë", "E"), ("ÌÍÎÏìíîï", "I"), ("Ññ", "N"), ("ÒÓÔÕÖØòóôõöø", "O"), ("ÙÚÛÜùúûü", "U"), ("Ýýÿ", "Y"), ("ß", "SS"), ("Ææ", "AE"), ("Œœ", "OE"), ("Þþ", "TH"), ("Ðð", "D"), ("–—", "-"), ("’‘", "'"), ("“”", "\"")] {
+        if pair.0.contains(c) { return pair.1.clone() }
+    }
+    c.clone()
+}
+
+/// Raised letters: a bar for every run of pixels, centred on the origin and standing on z = 0.
+pub fn make_text(text: str, height: f64, depth: f64, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    if text.trim().is_empty() { fail BadShape { why: "text3d requires non-empty text" } }
+    let given = chars_of(text)
+    if given.len() > 64 { fail BadShape { why: "text3d exceeds maximum of 64 characters" } }
+    if !height.is_finite() || !depth.is_finite() || height <= 1e-5 || depth <= 1e-5 { fail BadShape { why: "text3d height and depth must be positive" } }
+    let letters = Vec.new<str>()
+    let unknown = Vec.new<str>()
+    for c in given {
+        for x in chars_of(plain_letters(c)) {
+            if x == " " || is_glyph(x) { letters.push(x.clone()) } else if !unknown.contains("'$x'") { unknown.push("'$x'") }
+        }
+    }
+    if !unknown.is_empty() {
+        fail BadShape { why: "text3d: unsupported character(s) ${std.text.join(unknown, " ")} (built-in 5x7 font supports ASCII A-Z, 0-9, punctuation, and Latin-1 accents; transliterate to ASCII)" }
+    }
+    let cell = height / 7.0
+    let left = -0.5 * (letters.len().to_f64() * (cell * 6.0) - cell)
+    // Rows stay a little apart, so that no two bars share an edge.
+    let gap = cell * 0.04
+    let m = Mesh.new()
+    for i in 0..letters.len() {
+        let rows = glyph(letters[i])
+        let x = left + i.to_f64() * (cell * 6.0)
+        for r in 0..rows.len() {
+            let from: u64 = 0
+            while from < 5 {
+                if (rows[r] >> (4 - from).to_u8()) & 1 == 0 {
+                    from += 1
+                    continue
+                }
+                let to = from
+                while to < 5 && (rows[r] >> (4 - to).to_u8()) & 1 != 0 { to += 1 }
+                let n = (to - from).to_f64()
+                let bar = make_box(n * cell - gap, cell - gap, depth, op)
+                bar.translate(v3(x + (from.to_f64() + 0.5 * n) * cell, -0.5 * height + ((6 - r).to_f64() + 0.5) * cell, depth * 0.5))
+                m.append(bar)
+                from = to
+            }
+        }
+    }
+    if m.faces.is_empty() { fail BadShape { why: "text3d produced no visible glyphs" } }
+    for f in 0..m.faces.len() { m.faces[f].tags = m.plus_tag(m.faces[f].tags, "text") }
+    m
+}

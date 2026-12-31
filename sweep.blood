@@ -1,0 +1,472 @@
+namespace sculta
+
+/// How the open ends of a sweep are closed.
+@derive(Copy, Eq)
+pub enum EndCap {
+    Flat
+    /// Half a ball on both ends.
+    Round
+    /// The same, but only at the end of the path.
+    RoundTip
+}
+
+/// `v` turned around a unit axis.
+fn V3.turned(v: V3, axis: V3, angle: f64) -> V3 needs { Libm } {
+    let s = Libm.sin(angle)
+    let c = Libm.cos(angle)
+    v.mul(c).add(axis.cross(v).mul(s)).add(axis.mul(axis.dot(v) * (1.0 - c)))
+}
+
+/// `normal` turned by the smallest rotation from one direction to another.
+fn V3.carried(normal: V3, from: V3, to: V3) -> Option<V3> needs { Libm } {
+    let axis = from.cross(to)
+    let sin = axis.length()
+    if !(sin > 1e-9) { return .None }
+    .Some(normal.turned(axis.div(sin), Libm.atan2(sin, from.dot(to).max(-1.0).min(1.0))).normalized())
+}
+
+fn V3.words(p: V3) -> str { "(${num(p.x)}, ${num(p.y)}, ${num(p.z)})" }
+
+/// The directions across each segment of a path. They follow the path without twisting, or keep
+/// upright along `fixed`.
+fn frames_along(path: [V3], dirs: [V3], closed: bool, up: V3, fixed: Option<V3>, what: str) -> Vec<(V3, V3)> needs { Libm } fails { BadShape } {
+    let n = path.len()
+    let out = Vec.with_capacity<(V3, V3)>(dirs.len())
+    if fixed is .Some(raw) {
+        if !raw.is_finite() || raw.len_sq() <= 1e-12 { fail BadShape { why: "$what: up vector must be finite and non-zero" } }
+        for k in 0..dirs.len() {
+            let side = dirs[k].cross(raw.normalized())
+            if side.length() <= 1e-6 {
+                fail BadShape { why: "$what: path segment from ${path[k].words()} to ${path[(k + 1) % n].words()} is parallel to up=${raw.words()}" }
+            }
+            let normal = side.normalized()
+            out.push((normal, normal.cross(dirs[k]).normalized()))
+        }
+        return out
+    }
+    let seed = if closed { path[1].sub(path[n - 1]).normalized() } else { dirs[0] }
+    if seed.len_sq() < 1e-12 { seed = dirs[0] }
+    let normal = seed.cross(if seed.dot(up).abs() < 0.9 { up } else { X_AXIS }).normalized()
+    normal = normal.carried(seed, dirs[0]) ?? normal
+    let binormal = dirs[0].cross(normal).normalized()
+    out.push((normal, binormal))
+    for k in 1..dirs.len() {
+        if normal.carried(dirs[k - 1], dirs[k]) is .Some(t) {
+            normal = t
+            binormal = dirs[k].cross(normal).normalized()
+        }
+        out.push((normal, binormal))
+    }
+    out
+}
+
+/// Add the outlines of a sweep, one for every point of the path, and answer where each one starts.
+/// At a turn the outline lies in the plane that halves it, so that both sides keep their shape.
+/// `sections` has an outline for every point, or one for all.
+fn Mesh.add_outlines(mut m: Mesh, path: [V3], closed: bool, up: V3, fixed: Option<V3>, what: str, sections: [Vec<P2>]) -> Vec<u32> needs { Libm } fails { BadShape } {
+    let n = path.len()
+    let segs = if closed { n } else { n - 1 }
+    let dirs = Vec.with_capacity<V3>(segs)
+    for k in 0..segs {
+        let d = path[(k + 1) % n].sub(path[k]).normalized()
+        if d.len_sq() < 1e-12 { fail BadShape { why: "$what path contains duplicate adjacent points" } }
+        dirs.push(d)
+    }
+    let frames = frames_along(path, dirs, closed, up, fixed, what)?
+    let first = Vec.with_capacity<u32>(n)
+    for i in 0..n {
+        let p = path[i]
+        // The segment that leaves the point; the last point of an open path has none.
+        let k = if closed || i + 1 < n { i } else { i - 1 }
+        let k_in = (i + n - 1) % n
+        let half: Option<V3> = .None
+        if closed || (i > 0 && i + 1 < n) {
+            let sum = dirs[k_in].add(dirs[k])
+            if 0.5 * sum.length() < 1e-6 {
+                fail BadShape { why: "$what: path turns back on itself at ${p.words()}: a 180-degree turn has no miter joint (widen the U-turn with an extra point)" }
+            }
+            if dirs[k_in].cross(dirs[k]).length() > 1e-9 { half = .Some(sum.normalized()) }
+        }
+        let u = frames[k].0
+        let v = frames[k].1
+        let is_slid = half is .Some(_) && fixed is .None
+        if half is .Some(plane) && fixed is .Some(raw) {
+            let side = plane.cross(raw.normalized())
+            if side.length() <= 1e-6 { fail BadShape { why: "$what: miter tangent at ${p.words()} is parallel to up=${raw.words()}" } }
+            let across = side.normalized()
+            let above = across.cross(plane).normalized()
+            let u0 = across.dot(frames[k_in].0)
+            let u1 = across.dot(u)
+            let v0 = above.dot(frames[k_in].1)
+            let v1 = above.dot(v)
+            if u0 <= 1e-6 || u1 <= 1e-6 || v0 <= 1e-6 || v1 <= 1e-6 { fail BadShape { why: "$what: turn at ${p.words()} flips the upright frame relative to up=${raw.words()}" } }
+            first.push(m.verts.len().to_u32())
+            for q in sections[i % sections.len()] { m.verts.push(p.add(across.mul(q.x * (2.0 / (u0 + u1)))).add(above.mul(q.y * (2.0 / (v0 + v1))))) }
+            continue
+        }
+        first.push(m.verts.len().to_u32())
+        for q in sections[i % sections.len()] {
+            if is_slid {
+                let o = u.mul(q.x).add(v.mul(q.y))
+                let plane = half ?? ZERO
+                m.verts.push(p.add(o).sub(dirs[k].mul(o.dot(plane) / dirs[k].dot(plane))))
+            } else {
+                m.verts.push(p.add(u.mul(q.x)).add(v.mul(q.y)))
+            }
+        }
+    }
+    // A joint that reaches past the far end of its segment would fold the solid over itself.
+    for k in 0..segs {
+        let next = (k + 1) % n
+        let a = sections[k % sections.len()].len().to_u32()
+        let b = sections[next % sections.len()].len().to_u32()
+        let least = 1e-9 * path[next].sub(path[k]).length()
+        for j in 0..std.num.max(a, b) {
+            if m.at(first[next] + j % b).sub(m.at(first[k] + j % a)).dot(dirs[k]) <= least {
+                fail BadShape { why: "$what: the segment from ${path[k].words()} to ${path[next].words()} is too short for the miter joints at its ends, so the sweep self-intersects (lengthen it, soften the turn or shrink the cross-section)" }
+            }
+        }
+    }
+    first
+}
+
+/// A ring of vertices as one face, forwards or backwards.
+fn Mesh.add_ring_face(mut m: Mesh, first: u32, n: u32, forward: bool, tag: str, op: u32) {
+    for i in 0..n { m.loops.push(first + if forward { i } else { n - 1 - i }) }
+    m.end_face(m.tag_set([tag.clone()]), op, NO_SURFACE)
+}
+
+/// Check the path of a tube and drop points that coincide next to its radius. A path that comes
+/// back to its start is closed.
+fn tidy_path(points: [V3], r: f64, closed: bool) -> (Vec<V3>, bool) fails { BadShape } {
+    if !r.is_finite() || r <= 1e-9 { fail BadShape { why: "tube requires radius > 0 (got ${num(r)})" } }
+    if points.len() < 2 { fail BadShape { why: "tube requires at least 2 path points" } }
+    if points.len() > 256 { fail BadShape { why: "tube path exceeds maximum of 256 points" } }
+    for i in 0..points.len() {
+        if !points[i].is_finite() { fail BadShape { why: "tube: path point $i is not finite" } }
+    }
+    let least = (r * 1e-6) * (r * 1e-6)
+    let path = Vec.with_capacity<V3>(points.len())
+    for p in points {
+        if path.is_empty() || !(p.sub(path[path.len() - 1]).len_sq() <= least) { path.push(p) }
+    }
+    let returns = path.len() >= 3 && path[0].sub(path[path.len() - 1]).len_sq() <= least
+    if returns { path.truncate(path.len() - 1) }
+    (path, closed || returns)
+}
+
+fn tube_section(r: f64, segs: u64) -> Vec<P2> needs { Libm } { circle(segs).map({ a => P2 { x: r * a.1, y: r * a.0 } }) }
+
+/// A round tube along a path of straight segments.
+pub fn make_tube(points: [V3], r: f64, segs_in: u64, closed_in: bool, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    let (path, closed) = tidy_path(points, r, closed_in)?
+    let needed: u64 = if closed { 3 } else { 2 }
+    if path.len() < needed { fail BadShape { why: "tube: path needs at least $needed distinct points (got ${path.len()})" } }
+    let segs = std.num.clamp(segs_in, 6, 64)
+    let m = Mesh.new()
+    let first = m.add_outlines(path, closed, Y_AXIS, .None, "tube", [tube_section(r, segs)])?
+    let k = segs.to_u32()
+    let n = path.len()
+    let wall = m.tag_set(["tube"])
+    let count = if closed { n } else { n - 1 }
+    for i in 0..count {
+        let a = first[i]
+        let b = first[(i + 1) % n]
+        for j in 0..k { m.add_face([a + j, b + j, b + (j + 1) % k, a + (j + 1) % k], wall, op, NO_SURFACE) }
+    }
+    if !closed {
+        m.add_ring_face(first[0], k, true, "cap_start", op)
+        m.add_ring_face(first[n - 1], k, false, "cap_end", op)
+    }
+    m.ensure_outward()
+    if m.find_crossing(std.u64.MAX).0 == .Overlap { fail BadShape { why: "tube: the surface self-intersects at radius ${num(r)}; use a smaller radius or a gentler path" } }
+    if segs >= 12 {
+        for i in 0..count {
+            let axis = path[(i + 1) % n].sub(path[i]).normalized()
+            if !(axis.len_sq() > 0.5) { continue }
+            let s = m.add_surface(Surface.cylinder(path[i], axis, r))
+            for f in i * segs..(i + 1) * segs { m.faces[f].surf = s }
+        }
+    }
+    for f in count * segs..m.faces.len() { m.set_plane(f) }
+    m
+}
+
+/// A tube along an arc of an ellipse in the XZ plane, between two angles in degrees.
+pub fn make_arc_tube(center: V3, rx: f64, rz: f64, start: f64, end: f64, r: f64, arc_segs: u64, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    if !r.is_finite() || r <= 1e-9 { fail BadShape { why: "arc_tube requires r > 0 (got ${num(r)})" } }
+    if !rx.is_finite() || !rz.is_finite() || (rx.abs() <= 1e-9 && rz.abs() <= 1e-9) { fail BadShape { why: "arc_tube requires non-zero rx or rz (got rx=${num(rx)}, rz=${num(rz)})" } }
+    if !(end - start).is_finite() || (end - start).abs() <= 1e-6 { fail BadShape { why: "arc_tube requires non-zero angular span" } }
+    let count = std.num.clamp(arc_segs, 4, 128)
+    let major = rx.abs()
+    let is_round = (rx - rz).abs() <= 1e-6 * major.max(1.0) && major > r * 1.001 && (end - start).abs() < 360.0 - 1e-3
+    let path = Vec.with_capacity<V3>(count + 1)
+    let m = Mesh.new()
+    let ring = circle(12)
+    for i in 0..=count {
+        let a = to_radians(start + (end - start) * i.to_f64() / count.to_f64())
+        let s = Libm.sin(a)
+        let c = Libm.cos(a)
+        if !is_round {
+            path.push(v3(center.x + rx * c, center.y, center.z + rz * s))
+            continue
+        }
+        let out = v3(c, 0.0, s)
+        let mid = center.add(out.mul(major))
+        for q in ring { m.verts.push(mid.add(out.mul(r * q.1)).add(Y_AXIS.mul(r * q.0))) }
+    }
+    if !is_round { return make_tube(path, r, 12, false, op)? }
+    let wall = m.tag_set(["tube"])
+    for i in 0..count.to_u32() {
+        for j in 0..12u32 { m.add_face([12 * i + j, 12 * i + 12 + j, 12 * i + 12 + (j + 1) % 12, 12 * i + (j + 1) % 12], wall, op, NO_SURFACE) }
+    }
+    m.add_ring_face(0, 12, true, "cap_start", op)
+    m.add_ring_face(12 * count.to_u32(), 12, false, "cap_end", op)
+    m.ensure_outward()
+    if count >= 12 {
+        let s = m.add_surface(Surface.torus(center, Y_AXIS, major, r))
+        for f in 0..12 * count { m.faces[f].surf = s }
+    }
+    m.set_plane(12 * count)
+    m.set_plane(12 * count + 1)
+    m
+}
+
+/// Sizes along a path of `n` points, taken from any number of given ones with a smooth curve that
+/// never overshoots.
+fn sizes_along(given: [f64], n: u64, closed: bool, what: str) -> Vec<f64> fails { BadShape } {
+    let k = given.len()
+    if k == 0 { fail BadShape { why: "$what: scales list must not be empty" } }
+    if k > 256 { fail BadShape { why: "$what: scales list exceeds 256 entries" } }
+    if given.any({ s => !s.is_finite() || s < 0.0 }) { fail BadShape { why: "$what: scales must be finite non-negative numbers" } }
+    let out = Vec.with_capacity<f64>(n)
+    let last = std.num.max(n - 1, 1).to_f64()
+    if k == n {
+        out = given.to_vec()
+    } else if k == 1 {
+        out = Vec.filled(n, given[0])
+    } else if k == 2 {
+        for i in 0..n { out.push((given[0] + (given[1] - given[0]) * (i.to_f64() / last)).max(0.0)) }
+    } else {
+        let h = 1.0 / (k - 1).to_f64()
+        let d = Vec.with_capacity<f64>(k - 1)
+        for i in 0..k - 1 { d.push((given[i + 1] - given[i]) / h) }
+        let slope = Vec.filled(k, 0.0f64)
+        for i in 1..k - 1 {
+            if d[i - 1] * d[i] > 0.0 { slope[i] = 2.0 / (1.0 / d[i - 1] + 1.0 / d[i]) }
+        }
+        slope[0] = held_slope(1.5 * d[0] - 0.5 * d[1], d[0], d[1])
+        slope[k - 1] = held_slope(1.5 * d[k - 2] - 0.5 * d[k - 3], d[k - 2], d[k - 3])
+        for i in 0..n {
+            let u = i.to_f64() / last
+            let seg = std.num.min((u / h).floor().to_u64(), k - 2)
+            let s = ((u - seg.to_f64() * h) / h).max(0.0).min(1.0)
+            out.push(hermite(given[seg], given[seg + 1], slope[seg], slope[seg + 1], h, s).max(0.0))
+        }
+    }
+    if closed {
+        if out.any({ s => s <= 1e-6 }) { fail BadShape { why: "$what: closed loop requires all profile scales > 0" } }
+        return out
+    }
+    if !out.any({ s => s > 1e-6 }) { fail BadShape { why: "$what: at least one profile scale must be > 0" } }
+    for i in 1..n - 1 {
+        if out[i] <= 1e-6 { fail BadShape { why: "$what: interior profile scales must be > 0 (only open endpoints may taper to 0)" } }
+    }
+    out
+}
+
+/// A slope at the end of a curve that keeps it from overshooting.
+fn held_slope(s: f64, d0: f64, d1: f64) -> f64 {
+    if s * d0 <= 0.0 { return 0.0 }
+    if d0 * d1 <= 0.0 && s.abs() > 3.0 * d0.abs() { 3.0 * d0 } else { s }
+}
+
+/// A cubic between two values with given slopes, over a distance `h`, at the part `t` of it.
+fn hermite(y0: f64, y1: f64, m0: f64, m1: f64, h: f64, t: f64) -> f64 {
+    let t2 = t * t
+    let t3 = t2 * t
+    (2.0 * t3 - 3.0 * t2 + 1.0) * y0 + (t3 - 2.0 * t2 + t) * h * m0 + (-2.0 * t3 + 3.0 * t2) * y1 + (t3 - t2) * h * m1
+}
+
+/// What to sweep along a path, and how it changes on the way.
+pub struct Sweep {
+    pub section: Vec<P2>
+    pub path: Vec<V3>
+    pub closed: bool
+    /// The size at the end of the path, or sizes all along it.
+    pub scale_end: f64 = 1.0
+    pub scales: Option<Vec<f64>> = .None
+    /// Degrees from the start to the end.
+    pub twist: f64 = 0.0
+    pub up: Option<V3> = .None
+    pub cap: EndCap = .Flat
+}
+
+pub fn Sweep.make(s: Sweep, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    let n = s.path.len()
+    let is_plain = s.scales is .None && s.cap == .Flat && (s.scale_end - 1.0).abs() <= 1e-6 && s.twist.abs() <= 1e-6
+    if s.section.len() < 3 { fail BadShape { why: if is_plain { "sweep requires a 2D profile with at least 3 points" } else { "sweep requires >= 3 profile points" } } }
+    if n < 2 { fail BadShape { why: if is_plain { "sweep requires a 3D path with at least 2 points" } else { "sweep requires >= 2 path points" } } }
+    if !is_plain && n > 256 { fail BadShape { why: "sweep path exceeds 256 points" } }
+    if s.section.any({ p => !p.x.is_finite() || !p.y.is_finite() }) { fail BadShape { why: "sweep profile contains non-finite coordinates" } }
+    if s.path.any({ p => !p.is_finite() }) { fail BadShape { why: "sweep path contains non-finite coordinates" } }
+    let area = outline_area2(s.section) * if is_plain { 1.0 } else { 0.5 }
+    if !area.is_finite() || area.abs() <= 1e-12 { fail BadShape { why: "sweep requires a non-degenerate 2D profile with non-zero area" } }
+    let section = s.section.clone()
+    if area < 0.0 { section.reverse() }
+    let sections: Vec<Vec<P2>> = [section.clone()]
+    if !is_plain { sections = s.sections_along(section)? }
+    let m = Mesh.new()
+    let first = m.add_outlines(s.path, s.closed, Z_AXIS, s.up, "sweep", sections)?
+    let k = section.len().to_u32()
+    let wall = m.tag_set(["sweep"])
+    for i in 0..if s.closed { n } else { n - 1 } {
+        let next = (i + 1) % n
+        let a = first[i]
+        let b = first[next]
+        let from_tip = sections[i % sections.len()].len() == 1
+        let to_tip = sections[next % sections.len()].len() == 1
+        for j in 0..k {
+            let l = (j + 1) % k
+            if from_tip { m.add_face([a, b + j, b + l], wall, op, NO_SURFACE) } else if to_tip { m.add_face([a + j, b, a + l], wall, op, NO_SURFACE) } else { m.add_face([a + j, b + j, b + l, a + l], wall, op, NO_SURFACE) }
+        }
+    }
+    if !s.closed {
+        if sections[0].len() > 1 {
+            if s.cap == .Round { m.add_dome(first[0], k, s.path[0], s.path[0].sub(s.path[1]).normalized(), true, op) } else { m.add_ring_face(first[0], k, true, "cap_start", op) }
+        }
+        if sections[(n - 1) % sections.len()].len() > 1 {
+            if s.cap == .Flat { m.add_ring_face(first[n - 1], k, false, "cap_end", op) } else { m.add_dome(first[n - 1], k, s.path[n - 1], s.path[n - 1].sub(s.path[n - 2]).normalized(), false, op) }
+        }
+    }
+    m.ensure_outward()
+    m.find_flat_sides()
+    m
+}
+
+/// The outline at every point of the path. An end without a size is a single point.
+fn Sweep.sections_along(s: Sweep, section: [P2]) -> Vec<Vec<P2>> needs { Libm } fails { BadShape } {
+    let n = s.path.len()
+    let last = std.num.max(n - 1, 1).to_f64()
+    let sizes = Vec.with_capacity<f64>(n)
+    if s.scales is .Some(given) {
+        sizes = sizes_along(given, n, s.closed, "sweep")?
+    } else {
+        if !s.scale_end.is_finite() || s.scale_end < 0.0 { fail BadShape { why: "sweep scale_end must be finite and >= 0 (got ${num(s.scale_end)})" } }
+        let end = s.scale_end.min(100.0)
+        if s.closed && end <= 1e-6 { fail BadShape { why: "sweep: closed loop requires scale_end > 0" } }
+        for i in 0..n { sizes.push((1.0 + (end - 1.0) * (i.to_f64() / last)).max(0.0)) }
+    }
+    let starts_at_tip = !s.closed && sizes[0] <= 1e-6
+    let ends_at_tip = !s.closed && sizes[n - 1] <= 1e-6
+    if starts_at_tip && ends_at_tip && n < 3 { fail BadShape { why: "sweep cannot taper both endpoints to 0 on a 2-point path" } }
+    let out = Vec.with_capacity<Vec<P2>>(n)
+    for i in 0..n {
+        if (i == 0 && starts_at_tip) || (i == n - 1 && ends_at_tip) {
+            out.push([P2 { x: 0.0, y: 0.0 }])
+            continue
+        }
+        let a = to_radians(s.twist) * (i.to_f64() / last)
+        let sin = Libm.sin(a)
+        let cos = Libm.cos(a)
+        let k = sizes[i]
+        out.push(section.to_vec().map({ p => P2 { x: (p.x * cos - p.y * sin) * k, y: (p.x * sin + p.y * cos) * k } }))
+    }
+    out
+}
+
+/// Close a ring of `n` vertices with half a ball.
+fn Mesh.add_dome(mut m: Mesh, first: u32, n: u32, center: V3, out: V3, is_start: bool, op: u32) needs { Libm } {
+    let arms = Vec.with_capacity<V3>(n.to_u64())
+    let sum = 0.0f64
+    for i in 0..n {
+        let d = m.at(first + i).sub(center)
+        arms.push(d)
+        sum += d.length()
+    }
+    let r = sum / n.to_f64()
+    if !r.is_finite() || r <= 1e-9 { return }
+    let set = m.tag_set([if is_start { "cap_start" } else { "cap_end" }])
+    let prev = first
+    for step in 1..4u64 {
+        let a = HALF_PI * (step.to_f64() / 4.0)
+        let s = Libm.sin(a)
+        let c = Libm.cos(a)
+        let next = m.verts.len().to_u32()
+        for d in arms { m.verts.push(center.add(d.mul(c)).add(out.mul(r * s))) }
+        for j in 0..n {
+            let k = (j + 1) % n
+            if is_start { m.add_face([next + j, prev + j, prev + k, next + k], set, op, NO_SURFACE) } else { m.add_face([prev + j, next + j, next + k, prev + k], set, op, NO_SURFACE) }
+        }
+        prev = next
+    }
+    let pole = m.add_vert(center.add(out.mul(r)))
+    for j in 0..n {
+        let k = (j + 1) % n
+        if is_start { m.add_face([pole, prev + j, prev + k], set, op, NO_SURFACE) } else { m.add_face([prev + j, pole, prev + k], set, op, NO_SURFACE) }
+    }
+}
+
+/// Every corner of face `f` is within `tol` of a plane.
+fn Mesh.lies_in(m: Mesh, f: u64, p: V3, n: V3, tol: f64) -> bool { !m.corners(f).any({ v => !(m.at(v).sub(p).dot(n).abs() <= tol) }) }
+
+/// Give planes to the flat ends of a sweep or loft, and to walls with a sharp edge all around.
+/// Smoothly curved walls get none.
+fn Mesh.find_flat_sides(mut m: Mesh) {
+    if m.faces.is_empty() { return }
+    let b = m.bounds()
+    let size = b.max.sub(b.min).length().max(1e-6)
+    for tag in ["bottom", "top", "cap_start", "cap_end"] {
+        let ends = Vec.new<u64>()
+        for f in 0..m.faces.len() {
+            if m.faces[f].surf == NO_SURFACE && m.has_tag(f, tag) && 0.5 * m.area_vector(f).length() > 1e-14 { ends.push(f) }
+        }
+        if ends.is_empty() { continue }
+        let n = m.normal(ends[0])
+        if n.len_sq() < 0.25 { continue }
+        let p = m.centroid(ends[0])
+        if ends.any({ f => !(m.normal(f).dot(n) >= 1.0 - 1e-5) || !m.lies_in(f, p, n, 1e-5 * size) }) { continue }
+        let s = m.add_surface(Surface.plane(p, n))
+        for f in ends { m.faces[f].surf = s }
+    }
+    let normals = Vec.with_capacity<V3>(m.faces.len())
+    // Flat faces that have no surface yet.
+    let is_open = Vec.with_capacity<bool>(m.faces.len())
+    for f in 0..m.faces.len() {
+        let n = m.normal(f)
+        normals.push(n)
+        is_open.push(m.faces[f].surf == NO_SURFACE && 0.5 * m.area_vector(f).length() > 1e-14 && n.len_sq() > 0.25 && m.lies_in(f, m.at(m.corners(f)[0]), n, 1e-6 * size))
+    }
+    let table = m.edge_table()
+    let face_of = m.corner_faces()
+    let group_of = Vec.filled(m.faces.len(), std.u64.MAX)
+    for start in 0..m.faces.len() {
+        if !is_open[start] || group_of[start] != std.u64.MAX { continue }
+        let n = normals[start]
+        let p = m.at(m.corners(start)[0])
+        let group: Vec<u64> = [start]
+        group_of[start] = start
+        let around = Vec.new<u64>()
+        let head: u64 = 0
+        while head < group.len() {
+            let c = m.corners(group[head])
+            head += 1
+            for k in 0..c.len() {
+                for i in table.range(c[k], c[(k + 1) % c.len()]) {
+                    let g = face_of[table.corner(i)].to_u64()
+                    if group_of[g] == std.u64.MAX && is_open[g] && normals[g].dot(n) >= 1.0 - 1e-6 && m.lies_in(g, p, n, 1e-5 * size) {
+                        group_of[g] = start
+                        group.push(g)
+                    }
+                    around.push(g)
+                }
+            }
+        }
+        if around.any({ g => group_of[g] != start && normals[g].dot(n) > COS_35 }) { continue }
+        let s = m.add_surface(Surface.plane(m.centroid(start), n))
+        for f in group { m.faces[f].surf = s }
+    }
+}
+
+/// Faces at a smaller angle are shaded as one.
+const COS_35: f64 = 0.8191520442889918

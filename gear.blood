@@ -1,0 +1,128 @@
+namespace sculta
+
+/// The outline of a spur gear with involute teeth, tooth 0 on +X. Fails for a bore that does not
+/// fit.
+fn gear_outline(teeth: u64, size: f64, pressure_angle: f64, bore: f64) -> Vec<P2> needs { Libm } fails { BadShape } {
+    let z = teeth.to_f64()
+    let pitch_r = size * z * 0.5
+    let top_r = pitch_r + size
+    let root_r = (pitch_r - 1.25 * size).max(0.1 * pitch_r)
+    let alpha = to_radians(pressure_angle)
+    let base_r = pitch_r * Libm.cos(alpha)
+    if bore > 0.0 && bore >= root_r - 1e-4 { fail BadShape { why: "gear: bore radius (${fixed(bore, 4)}) must be smaller than root radius (${fixed(root_r, 4)})" } }
+    // A little play lets two gears turn.
+    let half_tooth = PI / (2.0 * z) - 0.04 * size / (2.0 * pitch_r) + (Libm.tan(alpha) - alpha)
+    let half_pitch = PI / z
+    let least = (half_pitch * 0.06).min(0.01)
+    let start_r = base_r.max(root_r)
+    let tip_r = top_r
+    if half_tooth - involute(base_r, top_r) < least {
+        // The sides of the tooth would cross; cut it shorter.
+        let lo = start_r
+        let hi = top_r
+        for _ in 0..24 {
+            let mid = 0.5 * (lo + hi)
+            if half_tooth - involute(base_r, mid) >= least { lo = mid } else { hi = mid }
+        }
+        tip_r = lo
+    }
+    let has_step = root_r < base_r - 1e-6 * size
+    let count: u64 = if teeth <= 64 { 4 } else { 3 }
+    let flank = Vec.with_capacity<(f64, f64)>(count)
+    for j in 0..count {
+        let r = start_r + j.to_f64() / (count - 1).to_f64() * (tip_r - start_r)
+        flank.push((r, (half_tooth - involute(base_r, r)).max(least).min(half_pitch * 0.92)))
+    }
+    let root_angle = flank[0].1
+    let has_tip = flank[count - 1].1 > 0.015
+    let has_valley = half_pitch - root_angle > 0.015
+    let out = Vec.new<P2>()
+    for k in 0..teeth {
+        let a = 2.0 * PI * k.to_f64() / z
+        if has_valley { out.push(on_circle(root_r, a - half_pitch)) }
+        if has_step { out.push(on_circle(root_r, a - root_angle)) }
+        for f in flank { out.push(on_circle(f.0, a - f.1)) }
+        if has_tip { out.push(on_circle(tip_r, a)) }
+        for j in 0..count { out.push(on_circle(flank[count - 1 - j].0, a + flank[count - 1 - j].1)) }
+        if has_step { out.push(on_circle(root_r, a + root_angle)) }
+    }
+    out
+}
+
+fn on_circle(r: f64, a: f64) -> P2 needs { Libm } { P2 { x: r * Libm.cos(a), y: r * Libm.sin(a) } }
+
+/// The angle that an involute from a circle of radius `base` has turned at radius `r`.
+fn involute(base: f64, r: f64) -> f64 needs { Libm } {
+    if r <= base { return 0.0 }
+    let phi = Libm.acos((base / r).max(-1.0).min(1.0))
+    Libm.tan(phi) - phi
+}
+
+/// A spur gear around Z, or a helical one when `helix` degrees are given.
+pub fn make_gear(teeth: u64, size: f64, height: f64, pressure_angle: f64, bore: f64, helix: f64, steps_in: Option<u64>, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+    if !helix.is_finite() || helix.abs() > 60.0 { fail BadShape { why: "gear: helix angle must be finite and in -60..=60 degrees (got ${num(helix)})" } }
+    if teeth < 4 || teeth > 200 { fail BadShape { why: "gear: teeth must be in 4..=200 (got $teeth)" } }
+    if !size.is_finite() || size <= 1e-6 { fail BadShape { why: "gear: module must be finite and > 0 (got ${num(size)})" } }
+    if !height.is_finite() || height <= 1e-6 { fail BadShape { why: "gear: height must be finite and > 0 (got ${num(height)})" } }
+    if !pressure_angle.is_finite() || pressure_angle < 5.0 || pressure_angle > 45.0 { fail BadShape { why: "gear: pressure_angle must be in 5..=45 degrees (got ${num(pressure_angle)})" } }
+    if !bore.is_finite() || bore < 0.0 { fail BadShape { why: "gear: bore radius must be finite and >= 0 (got ${num(bore)})" } }
+    let outline = gear_outline(teeth, size, pressure_angle, bore)?
+    let half = height * 0.5
+    let holes = Vec.new<Vec<P2>>()
+    if bore > 0.0 { holes.push(circle(32).map({ a => P2 { x: bore * a.1, y: bore * a.0 } })) }
+    if helix.abs() <= 1e-9 {
+        return if holes.is_empty() { make_extrusion(outline, -half, half, op)? } else { make_extrusion_with_holes(outline, holes, -half, half, op)? }
+    }
+    let twist = height * Libm.tan(to_radians(helix)) / (size * teeth.to_f64() * 0.5)
+    let steps = std.num.clamp(steps_in ?? std.num.clamp((to_degrees(twist.abs()) / 4.0).ceil().to_u64(), 4, 32), 2, 64)
+    let m = Mesh.new()
+    let side = m.tag_set(["side"])
+    let inside = m.tag_set(["bore"])
+    let n = outline.len().to_u32()
+    m.add_twisted(outline, half, height, twist, steps)
+    for f in 0..steps.to_u32() {
+        for i in 0..n {
+            let a = f * n + i
+            let b = f * n + (i + 1) % n
+            m.add_face([a, b, b + n], side, op, NO_SURFACE)
+            m.add_face([a, b + n, a + n], side, op, NO_SURFACE)
+        }
+    }
+    let first = m.verts.len().to_u32()
+    if !holes.is_empty() {
+        m.add_twisted(holes[0], half, height, twist, steps)
+        for f in 0..steps.to_u32() {
+            for i in 0..32u32 {
+                let a = first + f * 32 + i
+                let b = first + f * 32 + (i + 1) % 32
+                m.add_face([a, b + 32, b], inside, op, NO_SURFACE)
+                m.add_face([a, a + 32, b + 32], inside, op, NO_SURFACE)
+            }
+        }
+        holes[0].reverse()
+    }
+    // The hole runs clockwise, so its vertices are taken from the last to the first.
+    for ring in [0u32, steps.to_u32()] {
+        let set = m.tag_set([if ring == 0 { "bottom" } else { "top" }])
+        for t in stitch(outline, holes, [ring * n, 0x8000_0000], 1).triangles() {
+            let v: [u32; 3] = [t.a, t.b, t.c]
+            for i in 0..3 {
+                if v[i] >= 0x8000_0000 { v[i] = first + ring * 32 + 31 - (v[i] - 0x8000_0000) }
+            }
+            if ring == 0 { m.add_face([v[0], v[2], v[1]], set, op, NO_SURFACE) } else { m.add_face(v, set, op, NO_SURFACE) }
+        }
+    }
+    m.ensure_outward()
+    m
+}
+
+/// Add copies of an outline from the bottom to the top, each turned a little further.
+fn Mesh.add_twisted(mut m: Mesh, p: [P2], half: f64, height: f64, twist: f64, steps: u64) needs { Libm } {
+    for k in 0..=steps {
+        let u = k.to_f64() / steps.to_f64()
+        let a = twist * (u - 0.5)
+        let s = Libm.sin(a)
+        let c = Libm.cos(a)
+        for q in p { m.verts.push(v3(q.x * c - q.y * s, q.x * s + q.y * c, -half + height * u)) }
+    }
+}
