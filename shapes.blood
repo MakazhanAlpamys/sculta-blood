@@ -95,7 +95,7 @@ fn Args.taper(a: Args, move s: Sweep) -> Sweep fails { Fault } {
     }
     if a.key(["cap"]) is .Some(v) {
         let word = v.as_text(ctx)?
-        s.cap = match std.text.ascii_lower_str(word.trim()) {
+        s.cap = match std.text.ascii_lower_str(bare(word)) {
             "flat" => .Flat
             "round" => .Round
             "round_tip" | "roundtip" => .RoundTip
@@ -110,7 +110,7 @@ fn Val.as_direction(v: Val, ctx: str) -> V3 fails { Fault } {
     let given: Option<V3> = try { .Some(v.as_point(ctx)?) } catch { Fault { .. } => .None }
     if given is .Some(p) { return p }
     let word = v.as_text(ctx)?
-    match std.text.ascii_lower_str(word.trim()) {
+    match std.text.ascii_lower_str(bare(word)) {
         "x" | "+x" | "right" => X_AXIS
         "-x" | "left" => X_AXIS.neg()
         "y" | "+y" | "back" => Y_AXIS

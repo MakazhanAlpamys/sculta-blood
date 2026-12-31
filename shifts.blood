@@ -156,6 +156,6 @@ fn Eval.operand_text(e: Eval, at: u64) -> str {
             break
         }
     }
-    let label = out.trim()
+    let label = bare(out)
     if label.is_empty() { "tool" } else { label }
 }

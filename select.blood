@@ -28,7 +28,7 @@ pub enum FaceSel {
 }
 
 pub fn FaceSel.parse(s: str) -> FaceSel fails { Fault } {
-    let text = s.trim()
+    let text = bare(s)
     let low = std.text.ascii_lower_str(text)
     match low {
         "all" | "*" => return .All
@@ -49,7 +49,7 @@ pub fn FaceSel.parse(s: str) -> FaceSel fails { Fault } {
     }
     if text.starts_with("tag:") { return .Tag(text[4..].clone()) }
     if low.len() > 1 && low.byte(0) >= 'x' && low.byte(0) <= 'z' && (low.byte(1) == '>' || low.byte(1) == '<') {
-        let v = std.num.parse_f64(low[2..].trim()) catch { std.Malformed { .. } => fail fault("invalid float literal") }
+        let v = std.num.parse_f64(bare(low[2..])) catch { std.Malformed { .. } => fail fault("invalid float literal") }
         let axis = low.byte(0) - 'x'
         return if low.byte(1) == '>' { .Above(axis, v) } else { .Below(axis, v) }
     }
@@ -57,8 +57,8 @@ pub fn FaceSel.parse(s: str) -> FaceSel fails { Fault } {
         let inner = low[6..low.len() - 1].clone()
         let ends = inner.split(",")
         if ends.len() != 2 { fail fault("slope selector expects slope(min_deg, max_deg), got '$text'") }
-        let lo = std.num.parse_f64(ends[0].trim()) catch { std.Malformed { .. } => fail fault("invalid slope min_deg in '$text'") }
-        let hi = std.num.parse_f64(ends[1].trim()) catch { std.Malformed { .. } => fail fault("invalid slope max_deg in '$text'") }
+        let lo = std.num.parse_f64(bare(ends[0])) catch { std.Malformed { .. } => fail fault("invalid slope min_deg in '$text'") }
+        let hi = std.num.parse_f64(bare(ends[1])) catch { std.Malformed { .. } => fail fault("invalid slope max_deg in '$text'") }
         if !lo.is_finite() || !hi.is_finite() || lo < 0.0 || hi > 180.0 || lo > hi {
             fail fault("slope(min_deg, max_deg) requires 0 <= min_deg <= max_deg <= 180 (got ${num(lo)}, ${num(hi)})")
         }

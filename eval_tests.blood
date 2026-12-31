@@ -4,7 +4,7 @@ namespace sculta
 fn outcome(src: str) -> str needs { Libm } {
     let e = Eval.new()
     e.run(src) catch { Fault { msg, .. } => return msg }
-    let text = e.scene.observe(0.0, []).text
+    let text = e.scene.observe(0.0, .Some([])).text
     text[text.find("parts=") ?? 0..].clone()
 }
 

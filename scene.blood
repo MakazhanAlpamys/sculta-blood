@@ -11,7 +11,7 @@ pub enum Unit {
 }
 
 pub fn Unit.parse(s: str) -> Unit fails { Fault } {
-    let name = std.text.ascii_lower_str(s.trim())
+    let name = std.text.ascii_lower_str(bare(s))
     match name {
         "um" | "micron" | "microns" | "micrometer" | "micrometers" | "micrometre" | "micrometres" => .Micrometer
         "mm" | "millimeter" | "millimeters" | "millimetre" | "millimetres" => .Millimeter
@@ -87,6 +87,8 @@ pub struct Part {
     pub name: str
     pub mesh: u32
     pub stats: Stats
+    /// It passed the checks of strict mode.
+    pub is_proven: bool
 }
 
 /// What a checkpoint saves.
@@ -99,9 +101,6 @@ pub struct State {
     pub order: Vec<str>
     pub scalars: Map<str, f64>
     pub unit: Unit
-    pub chord_tol: Option<f64>
-    /// A round shape needed more sides than allowed to meet `chord_tol`.
-    pub chord_capped: bool
     pub groups: Map<str, str>
     pub group_pivots: Map<str, Pivot>
     pub pivot: Pivot
@@ -110,6 +109,8 @@ pub struct State {
     pub consumed: Vec<str>
     /// A boolean needed a shifted tool, so shapes may be slightly off.
     pub is_shifted: bool
+    /// How many operations ran.
+    pub ops: u32
 }
 
 pub struct Scene {
@@ -121,7 +122,17 @@ pub struct Scene {
     pub warnings: Vec<str>
     pub notes: Vec<str>
     pub sections: Vec<Section>
-    pub ops: u32
+    /// Of these the last evaluation made sharp ridges with `subsurf`.
+    pub ridges: Vec<str>
+    /// The radial error that round shapes may have. Rolling back does not change it.
+    pub chord_tol: Option<f64>
+    /// A round shape needed more sides than allowed to meet `chord_tol`.
+    pub chord_capped: bool
+    /// Counts the changes. An evaluation counts as one.
+    pub revision: u64
+    /// The revisions that were drawn and exported last.
+    pub drawn: Option<u64>
+    pub exported: Option<u64>
 }
 
 pub const MAX_FACES: u64 = 200_000
@@ -134,14 +145,13 @@ pub fn Scene.new() -> Scene {
         order: []
         scalars: Map.new()
         unit: .Meter
-        chord_tol: .None
-        chord_capped: false
         groups: Map.new()
         group_pivots: Map.new()
         pivot: .Origin
         smooth_deg: .None
         consumed: []
         is_shifted: false
+        ops: 0
     }
     Scene {
         state
@@ -152,13 +162,18 @@ pub fn Scene.new() -> Scene {
         warnings: []
         notes: []
         sections: []
-        ops: 0
+        ridges: []
+        chord_tol: .None
+        chord_capped: false
+        revision: 0
+        drawn: .None
+        exported: .None
     }
 }
 
 pub fn Scene.next_op(mut s: Scene) -> u32 {
-    s.ops += 1
-    s.ops
+    s.state.ops += 1
+    s.state.ops
 }
 
 pub fn Scene.warn(mut s: Scene, text: str) { s.warnings.push(text.clone()) }
@@ -167,7 +182,9 @@ pub fn Scene.warn(mut s: Scene, text: str) { s.warnings.push(text.clone()) }
 fn Scene.forget_messages(mut s: Scene) {
     s.warnings.clear()
     s.notes.clear()
+    // The report and `lint` need these after the evaluation.
     s.sections.clear()
+    s.ridges.clear()
 }
 
 /// Where `name` is in the sorted parts, or where it would go.
@@ -210,10 +227,11 @@ pub fn Scene.set_part(mut s: Scene, name: str, id: u32) needs { Libm } fails { F
     s.state.order.push(name.clone())
     let (i, found) = s.slot(name)
     if found {
-        s.state.parts[i] = Part { name: name.clone(), mesh: place, stats: move stats }
+        s.state.parts[i] = Part { name: name.clone(), mesh: place, stats: move stats, is_proven: s.strict }
     } else {
-        s.state.parts.insert(i, Part { name: name.clone(), mesh: place, stats: move stats }) ?? ()
+        s.state.parts.insert(i, Part { name: name.clone(), mesh: place, stats: move stats, is_proven: s.strict }) ?? ()
     }
+    s.revision += 1
 }
 
 /// Turn a mesh right side out, check it, and keep it. `what` names it in messages.
@@ -300,13 +318,14 @@ pub fn Scene.remove_part(mut s: Scene, name: str) fails { Fault } {
     if found { let _ = s.state.parts.remove(i) catch { NotFound => fail unknown_part(s, name) } }
     drop_name(mut s.state.consumed, name)
     drop_name(mut s.state.order, name)
+    s.revision += 1
 }
 
 /// A slash-separated path without empty steps.
 fn clean_path(path: str) -> str {
     let steps = Vec.new<str>()
     for step in path.split("/") {
-        if !step.trim().is_empty() { steps.push(step.trim().clone()) }
+        if !bare(step).is_empty() { steps.push(bare(step)) }
     }
     std.text.join(steps, "/")
 }
@@ -319,10 +338,10 @@ pub fn Scene.set_group(mut s: Scene, name: str, path: str) fails { Fault } {
         s.state.sets[i].group = clean.clone()
         is_set = true
     }
-    if s.find(name) is .None {
-        if is_set { return }
-        fail unknown_part(s, name)
-    }
+    let is_part = s.find(name) is .Some(_)
+    if !is_set && !is_part { fail unknown_part(s, name) }
+    s.revision += 1
+    if !is_part { return }
     drop_name(mut s.state.consumed, name)
     if clean.is_empty() {
         let _ = s.state.groups.shift_remove(name)
@@ -339,6 +358,7 @@ pub fn Scene.set_group_pivot(mut s: Scene, path: str, pivot: Pivot) fails { Faul
     } else {
         s.state.group_pivots.insert(clean, pivot)
     }
+    s.revision += 1
 }
 
 pub fn Scene.checkpoint(mut s: Scene, tag: str) {
@@ -357,6 +377,7 @@ pub fn Scene.rollback(mut s: Scene, tag: str) fails { Fault } {
         fail fault("unknown checkpoint '$tag'${if tags.is_empty() { "" } else { " (existing checkpoints: ${std.text.join(tags, ", ")})" }}")
     }
     s.undo.push(std.mem.replace(mut s.state, move saved))
+    s.revision += 1
     s.forget_messages()
 }
 
@@ -364,6 +385,7 @@ pub fn Scene.rollback(mut s: Scene, tag: str) fails { Fault } {
 pub fn Scene.undo_last(mut s: Scene) -> bool {
     let saved = s.undo.pop() catch { NotFound => return false }
     s.state = move saved
+    s.revision += 1
     s.forget_messages()
     true
 }
@@ -479,11 +501,16 @@ fn Mesh.doubt(m: Mesh, s: Stats) -> Option<Doubt> needs { Libm } {
     }
 }
 
-/// Describe the scene, against the parts it had before.
-pub fn Scene.observe(s: Scene, elapsed_ms: f64, before: [Mark]) -> Report needs { Libm } {
+/// Describe the scene, against the parts it had before if they are given.
+pub fn Scene.observe(s: Scene, elapsed_ms: f64, since: Option<Vec<Mark>>) -> Report needs { Libm } {
     let parts = s.state.parts.len()
-    let brief = before.is_empty() && parts > 6
+    let compares = since is .Some(_)
+    let before = since ?? []
+    let brief = compares && before.is_empty() && parts > 6
     let warnings = s.warnings.clone()
+    if s.state.is_shifted && !warnings.any({ w => w.contains("SCULTA_BOOLEAN_APPROXIMATE") }) {
+        warnings.push("SCULTA_BOOLEAN_APPROXIMATE: scene history includes a Boolean with a shifted tool. Individual affected parts are unknown.")
+    }
     let body = ""
     let diff = ""
     let same = Vec.new<str>()
@@ -503,8 +530,7 @@ pub fn Scene.observe(s: Scene, elapsed_ms: f64, before: [Mark]) -> Report needs 
             if st.has_bad_edges() && s.meshes.at(p.mesh).describe_flaws() is .Some(text) { where = " $text" }
             warnings.push("part '${p.name}' invalid solid (WT=${st.watertight} CW=${st.consistent_winding} NM=${st.non_manifold_edges} B=${st.boundary_edges} vol=${sci(st.signed_volume.abs(), 3)})$where")
         }
-        // Strict mode has refused all of these already.
-        if !s.strict && s.meshes.at(p.mesh).doubt(st) is .Some(d) {
+        if !p.is_proven && s.meshes.at(p.mesh).doubt(st) is .Some(d) {
             issue = true
             if d.is_broken { sound = false }
             warnings.push("part '${p.name}'${d.text}")
@@ -517,10 +543,10 @@ pub fn Scene.observe(s: Scene, elapsed_ms: f64, before: [Mark]) -> Report needs 
         let changed = true
         if next < before.len() && before[next].name == p.name {
             changed = change(before[next], st, mut diff)
-        } else if !brief {
+        } else if compares && !brief {
             join_diff(mut diff, "+${p.name} (vol=${volume_text(st.signed_volume.abs())})")
         }
-        if parts > 2 && !changed && !issue {
+        if compares && parts > 2 && !changed && !issue {
             same.push(p.name.clone())
         } else {
             body.push("\n${st.line(p.name)}")
@@ -544,7 +570,7 @@ pub fn Scene.observe(s: Scene, elapsed_ms: f64, before: [Mark]) -> Report needs 
     text.push(body)
     if !diff.is_empty() { text.push("\ndiff: $diff") }
     let chords = s.chords()
-    let is_smooth = !s.state.chord_capped
+    let is_smooth = !s.chord_capped
     for c in chords {
         if c.is_met() { continue }
         is_smooth = false
@@ -552,6 +578,7 @@ pub fn Scene.observe(s: Scene, elapsed_ms: f64, before: [Mark]) -> Report needs 
     }
     if !warnings.is_empty() { text.push("\nWARN: ${std.text.join(warnings, " | ")}") }
     for note in s.notes { text.push("\nquery: $note") }
+    if s.is_behind(s.drawn) || s.is_behind(s.exported) { text.push("\n${s.sync_text()}") }
     Report { ok: sound && (is_smooth || !s.strict), elapsed_ms, diff, warnings: move warnings, text, chords: move chords }
 }
 

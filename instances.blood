@@ -108,6 +108,7 @@ fn Scene.put_instances(mut s: Scene, name: str, id: u32, move places: Vec<Placem
     let at: u64 = 0
     while at < s.state.sets.len() && s.state.sets[at].name < name { at += 1 }
     s.state.sets.insert(at, move set) ?? ()
+    s.revision += 1
 }
 
 fn as_scale(v: Val, ctx: str) -> V3 fails { Fault } {

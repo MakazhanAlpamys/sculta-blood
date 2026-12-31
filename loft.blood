@@ -10,7 +10,7 @@ pub enum Between {
 }
 
 pub fn Between.parse(s: str) -> Between fails { BadShape } {
-    let word = std.text.ascii_lower_str(s.trim())
+    let word = std.text.ascii_lower_str(bare(s))
     match word {
         "linear" | "none" => .Straight
         "pchip" | "hermite" | "monotone" => .Pchip

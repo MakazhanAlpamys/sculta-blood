@@ -1,0 +1,182 @@
+namespace sculta
+
+// What the MCP server tells an agent about itself, word for word as in Sculta 0.6.0.
+
+/// A ready instruction for an agent, with one optional argument in the middle.
+struct Prompt {
+    name: str
+    description: str
+    argument: str
+    about_argument: str
+    /// Stands in for a missing argument.
+    fallback: str
+    before: str
+    after: str
+}
+
+fn prompts() -> Vec<Prompt> {
+    [
+        Prompt {
+            name: "print-ready-part"
+            description: "Model a part in millimetres, prove it is printable, and write a preview and a 3MF file."
+            argument: "part"
+            about_argument: "Part to prepare; the whole scene if omitted."
+            fallback: "the whole scene"
+            before: "Get "
+            after: " ready for 3D printing with Sculta. Begin the script with units(\"mm\") and send it to eval with strict=true, so a broken solid is rolled back. Next call inspect with part set to each part's name: the solid must be closed (WT=ok NM=0 B=0), its bbox should start at z=0 so that it rests on the print bed, and wall_min and wall_p01 should be at least 1.2 mm, or the minimum the user gave for their printer. Call inspect with lint=true for loose shells and other faults, correct them with eval, and measure again. Once everything passes, call export once with paths=[\"preview.png\", \"print.3mf\"], plus part for a single part or scene=true for all parts. Look at the preview, then report the size, the thinnest wall and the files written."
+        }
+        Prompt {
+            name: "visual-review"
+            description: "Judge the shape and proportions of a part from its measurements, several views and a section."
+            argument: "part"
+            about_argument: "Part to review; the whole scene if omitted."
+            fallback: "the whole scene"
+            before: "Review how "
+            after: " looks before it is exported from Sculta. Start with the numbers: call inspect with part set to the part's name for size, symmetry and walls (no arguments for the whole scene), then inspect with lint=true for its findings. Then look at it: call export with a .png path and view=\"quad\", again with view=\"iso\" and size=1024, and once more with mode=\"section\" to see the inside; add part for a single part or scene=true for all parts. Compare the pictures with what was asked for: outline, proportions, edge softness, how details sit on the surface, and hollow or solid areas. Name the most visible problem first, change only the lines that cause it with eval, and render the same views again. Export the final model only when both the numbers and the pictures are right."
+        }
+        Prompt {
+            name: "assembly-check"
+            description: "Check that the parts of a scene rest, touch and clear each other as intended, then export it."
+            argument: "parts"
+            about_argument: "Parts to check, separated by commas; every part in the scene if omitted."
+            fallback: "every part in the scene"
+            before: "Check the fit of "
+            after: " in Sculta. Call inspect without arguments to list the parts with their positions, and inspect with topic=\"scene\" for the assert syntax. Decide for each pair whether it should touch, be joined or keep a gap. Call inspect with lint=true and compare its contacts line and findings with that plan: look for floating parts, overlaps and gaps too small to be meant. State the plan as checks in an eval call, using assert with grounded(part) for what stands on the floor, connected() when all parts must hang together, connected(part) for a part that must be one piece, and clearance(a, b) compared with the gap you want, or with 0.001 for parts that touch. Move or resize the parts that fail and repeat until all checks pass. Finish with export using scene=true and paths=[\"assembly.png\", \"assembly.glb\"], confirm in the picture that no part is missing, and list any contact you left on purpose."
+        }
+    ]
+}
+
+/// The pieces of the language description that an agent can read, as address, name and content.
+const RESOURCES: [(str, str, str); 8] = [
+    ("sculta://spec", "Sculta-Pipe specification", "Short specification of the modeling language.")
+    ("sculta://spec/patterns", "Modeling patterns", "Ways to build detailed props from several parts.")
+    ("sculta://spec/deform", "Deforming and blending", "Hollowing, bending, surface mapping and smooth blends.")
+    ("sculta://spec/curves", "Sketches and curves", "2D profiles, splines, extrusions and sweeps.")
+    ("sculta://spec/uv", "UVs and vertex colors", "Unwrapping, tangents, vertex colors and decimation.")
+    ("sculta://spec/normals", "Normals and shading", "Smooth and flat shading, normals and tangents.")
+    ("sculta://spec/remesh", "Repair and import", "Mesh repair, remeshing, plane cuts and file import.")
+    ("sculta://spec/scene", "Scenes and assertions", "Groups, instances and checks between parts.")
+]
+
+fn Prompt.listing(p: Prompt) -> Json {
+    let argument = json_object([("name", json_str(p.argument)), ("description", json_str(p.about_argument)), ("required", .Bool(false))])
+    json_object([("name", json_str(p.name)), ("description", json_str(p.description)), ("arguments", json_list([argument]))])
+}
+
+fn Prompt.filled(p: Prompt, params: Json) -> Json {
+    let given = if params.get("arguments") is .Some(a) { a.text_at(p.argument) ?? "" } else { "" }
+    let target = bare(given)
+    let text = "${p.before}${if target.is_empty() { p.fallback.clone() } else { target.clone() }}${p.after}"
+    let content = json_object([("type", json_str("text")), ("text", json_str(text))])
+    let message = json_object([("role", json_str("user")), ("content", content)])
+    json_object([("description", json_str(p.description)), ("messages", json_list([message]))])
+}
+
+fn list_prompts() -> Json {
+    let out = Vec.new<Json>()
+    for p in prompts() { out.push(p.listing()) }
+    json_object([("prompts", .List(move out))])
+}
+
+fn get_prompt(params: Json) -> Json fails { Fault } {
+    let names = Vec.new<str>()
+    for p in prompts() {
+        if params.says("name", p.name) { return p.filled(params) }
+        names.push(p.name.clone())
+    }
+    fail fault("unknown prompt; use one of: ${std.text.join(names, ", ")}")
+}
+
+fn list_resources() -> Json {
+    let out = Vec.new<Json>()
+    for r in RESOURCES { out.push(json_object([("uri", json_str(r.0)), ("name", json_str(r.1)), ("description", json_str(r.2)), ("mimeType", json_str("text/plain"))])) }
+    json_object([("resources", .List(move out))])
+}
+
+fn read_resource(params: Json) -> Json fails { Fault } {
+    let known = Vec.new<str>()
+    for r in RESOURCES {
+        if params.says("uri", r.0) {
+            let at = r.0.find("spec/") catch { NotFound => r.0.len() }
+            let text = if at < r.0.len() { spec_topic(r.0[at + 5..])? } else { SPEC.clone() }
+            return json_object([("contents", json_list([json_object([("uri", json_str(r.0)), ("mimeType", json_str("text/plain")), ("text", json_str(text))])]))])
+        }
+        known.push(r.0.clone())
+    }
+    fail fault("unknown resource; use one of: ${std.text.join(known, ", ")}")
+}
+
+/// The tools without the language description, which goes to the end of the first one.
+const TOOLS: str = """
+[
+  {"name": "eval", "description": "Run Sculta-Pipe (strict=true auto-rolls back; auto-lints; out[] exports; inline=false skips .png embed).", "inputSchema": {
+    "type": "object",
+    "properties": {
+      "code": {"type": "string"},
+      "inline": {"type": "boolean"},
+      "mode": {"enum": ["shaded", "section", "wire", "scale"], "type": "string"},
+      "out": {"description": "Export/render paths (.png return inline).", "items": {"type": "string"}, "type": "array"},
+      "part": {"type": "string"},
+      "scene": {"description": "All parts.", "type": "boolean"},
+      "size": {"type": "integer"},
+      "strict": {"type": "boolean"},
+      "view": {"enum": ["quad", "front", "back", "right", "left", "top", "iso"], "type": "string"}
+    },
+    "required": ["code"]
+  }},
+  {"name": "inspect", "description": "Scene invariants, single-part features, full lint/contacts, or topic spec.", "inputSchema": {
+    "type": "object",
+    "properties": {
+      "lint": {"type": "boolean"},
+      "part": {"type": "string"},
+      "topic": {"description": "Spec topic.", "enum": ["patterns", "deform", "curves", "uv", "normals", "remesh", "scene", "stdlib", "limits"], "type": "string"}
+    }
+  }},
+  {"name": "tx", "description": "CoW snapshot (eval strict=true auto-rolls back errors).", "inputSchema": {
+    "type": "object",
+    "properties": {
+      "action": {"enum": ["checkpoint", "rollback", "undo", "reset"], "type": "string"},
+      "tag": {"type": "string"}
+    },
+    "required": ["action"]
+  }},
+  {"name": "export", "description": "Export .glb/.stl/.obj/.png (inline=false skips image embed).", "inputSchema": {
+    "type": "object",
+    "properties": {
+      "inline": {"type": "boolean"},
+      "mode": {"enum": ["shaded", "section", "wire", "scale"], "type": "string"},
+      "part": {"type": "string"},
+      "path": {"type": "string"},
+      "paths": {"items": {"type": "string"}, "type": "array"},
+      "scene": {"description": "All parts.", "type": "boolean"},
+      "size": {"description": "Preview px.", "type": "integer"},
+      "view": {"description": "quad|front|back|right|left|top|iso", "type": "string"}
+    }
+  }}
+]
+"""
+
+fn list_tools() -> Json {
+    let tools = parse_json(TOOLS) catch { Fault { .. } => return .Null }
+    let out = Vec.new<Json>()
+    for t in tools.items() {
+        if t.says("name", "eval") {
+            out.push(t.clone().with("description", json_str("${t.text_at("description") ?? ""}\n$SPEC")))
+        } else {
+            out.push(t.clone())
+        }
+    }
+    json_object([("tools", .List(move out))])
+}
+
+/// The arguments a tool takes, in order, or `None` for an unknown tool.
+fn tool_arguments(tool: str) -> Option<Vec<str>> {
+    let tools = parse_json(TOOLS) catch { Fault { .. } => return .None }
+    for t in tools.items() {
+        if !t.says("name", tool) { continue }
+        let .Some(schema) = t.get("inputSchema") else { return .None }
+        let .Some(known) = schema.get("properties") else { return .None }
+        return .Some(known.keys())
+    }
+    .None
+}

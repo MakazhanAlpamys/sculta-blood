@@ -9,14 +9,14 @@ fn Eval.held(mut e: Eval, op: str, what: str, asked: u64, lo: u64, hi: u64) -> u
 
 /// How many sides a round shape gets: as asked within `lo..=hi`, or enough for `chord_tol`.
 fn Eval.sides(mut e: Eval, op: str, radius: f64, asked: u64, lo: u64, hi: u64) -> u64 needs { Libm } {
-    let .Some(tol) = e.scene.state.chord_tol else { return e.held(op, "segs", asked, lo, hi) }
+    let .Some(tol) = e.scene.chord_tol else { return e.held(op, "segs", asked, lo, hi) }
     let n = std.num.clamp(asked, 3, MAX_CHORD_SEGS)
     if radius.is_finite() && radius > 1e-12 && tol < radius {
         let half = Libm.acos((1.0 - tol / radius).max(-1.0).min(1.0 - 1e-15))
         let wanted = if half <= 1e-12 { INF } else { (PI / half).ceil() }
         if wanted > MAX_CHORD_SEGS.to_f64() {
             let left = radius * (1.0 - Libm.cos(PI / MAX_CHORD_SEGS.to_f64()))
-            e.scene.state.chord_capped = true
+            e.scene.chord_capped = true
             e.scene.warn("$op: chord_tol=${num(tol)} on r=${fixed(radius, 4)} requires > $MAX_CHORD_SEGS segs (capped at $MAX_CHORD_SEGS, achieved deviation ${fixed(left, 6)})")
             n = MAX_CHORD_SEGS
         } else {
@@ -28,7 +28,7 @@ fn Eval.sides(mut e: Eval, op: str, radius: f64, asked: u64, lo: u64, hi: u64) -
 
 /// The `rings=` of a sphere or torus with `around` segments.
 fn Eval.rings(mut e: Eval, op: str, a: Args, around: u64) -> u64 fails { Fault } {
-    let most: u64 = if e.scene.state.chord_tol is .Some(_) { MAX_CHORD_SEGS / 2 } else { 48 }
+    let most: u64 = if e.scene.chord_tol is .Some(_) { MAX_CHORD_SEGS / 2 } else { 48 }
     let .Some(v) = a.key(["rings"]) else { return std.num.clamp(std.num.max(around / 2, 12), 3, most) }
     let asked = count_of(v.as_num(a.ctx)?, a.ctx)?
     let _ = e.held(op, "rings", asked, 3, 48)
@@ -226,7 +226,7 @@ fn Eval.placed(mut e: Eval, move m: Mesh, at: [V3], a: Args, op: u32) -> Mesh ne
 }
 
 fn SketchPlane.parse(s: str, ctx: str) -> SketchPlane fails { Fault } {
-    let name = std.text.ascii_lower_str(s.trim())
+    let name = std.text.ascii_lower_str(bare(s))
     match name {
         "xy" => .Xy
         "xz" => .Xz

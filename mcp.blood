@@ -1,0 +1,264 @@
+namespace sculta
+
+/// Serves one scene to a coding agent with the Model Context Protocol: one JSON message per line.
+struct Server {
+    scene: Scene
+    /// Folders the agent may write to; anywhere if there are none.
+    roots: Vec<str>
+    /// The folder relative paths start from, if not the current one.
+    folder: Option<str>
+    /// A file that gets a line for every tool call.
+    journal: Option<str>
+    calls: u64
+    failed_last: bool
+    has_warned: bool
+}
+
+fn new_server() -> Server { Server { scene: Scene.new(), roots: [], folder: .None, journal: .None, calls: 0, failed_last: false, has_warned: false } }
+
+/// The values of the option `flag`, written as `--flag VALUE` or `--flag=VALUE`. One without a value
+/// answers `None`.
+fn values_of(args: [str], flag: str) -> Vec<Option<str>> {
+    let out = Vec.new<Option<str>>()
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i]
+        if a == flag {
+            i += 1
+            out.push(if i < args.len() { .Some(args[i].clone()) } else { .None })
+        } else if a.starts_with("$flag=") {
+            out.push(.Some(a[flag.len() + 1..].clone()))
+        }
+        i += 1
+    }
+    out
+}
+
+/// Read the options of `sculta mcp`. Like the original it ignores options that it does not know.
+fn Server.new(args: [str]) -> Server needs { std.sys.Fs, std.sys.Env } fails { Misuse } {
+    for flag in ["--max-faces", "--max-import-bytes"] {
+        for v in values_of(args, flag) {
+            let .Some(text) = v else { fail Misuse { why: "$flag requires a positive integer" } }
+            check_limit(flag, text)?
+        }
+    }
+    let out = new_server()
+    let journals = values_of(args, "--log")
+    journals.push(std.sys.Env.var("SCULTA_MCP_LOG"))
+    for v in journals {
+        let path = bare(v ?? "")
+        if out.journal is .None && !path.is_empty() { out.journal = .Some(path) }
+    }
+    // A blank or missing folder stops the server: without it there would be no limit at all.
+    let folders = Vec.new<str>()
+    for v in values_of(args, "--root") {
+        let .Some(dir) = v else { fail Misuse { why: "--root needs a folder" } }
+        folders.push(dir.clone())
+    }
+    let more = std.sys.Env.var("SCULTA_MCP_ROOT") ?? ""
+    if !more.is_empty() { folders.append_move(std.path.split_paths(more)) }
+    for x in folders {
+        let dir = bare(x)
+        if !is_folder(dir) { fail Misuse { why: "--root '$dir' is not a folder" } }
+        out.roots.push(std.sys.Fs.resolve(dir) catch { std.sys.IoError { kind, .. } => fail Misuse { why: "--root '$dir' cannot be resolved: ${kind.message()}" } })
+    }
+    // Clients may start the server in another folder than that of the project.
+    if !out.roots.is_empty() && out.is_outside(".") { out.folder = .Some(out.roots[0].clone()) }
+    out
+}
+
+fn is_folder(path: str) -> bool needs { std.sys.Fs } {
+    if path.is_empty() { return false }
+    let st = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => return false }
+    st.kind == .Dir
+}
+
+/// Whether a path leads out of the allowed folders, also through links.
+fn Server.is_outside(v: Server, path: str) -> bool needs { std.sys.Fs } {
+    if v.roots.is_empty() { return false }
+    let real = std.sys.Fs.resolve(v.full_path(path)) catch { std.sys.IoError { .. } => return true }
+    !v.roots.any({ root => real == root || std.path.is_under_in(std.path.host_flavor(), real, root) })
+}
+
+fn Server.check_paths(v: Server, paths: [str]) needs { std.sys.Fs } fails { Refused } {
+    for path in paths {
+        if v.is_outside(path) { fail refuse("output path '$path' is outside the allowed --root folder(s): ${std.text.join(v.roots, ", ")}") }
+    }
+}
+
+/// The largest message, as in the original.
+const MAX_FRAME: u64 = 16_777_216
+
+enum Incoming {
+    Line(str)
+    TooLong
+    End
+}
+
+/// Cuts the input into lines.
+struct Frames {
+    bytes: std.bytes.Bytes
+    /// Where the next line starts, and up to where there is no line end.
+    start: u64
+    seen: u64
+    /// The start of the line was dropped because it is too long.
+    is_over: bool
+}
+
+fn Frames.new() -> Frames { Frames { bytes: std.bytes.Bytes.new(), start: 0, seen: 0, is_over: false } }
+
+/// The next line. Text that is not UTF-8 ends the session.
+fn Frames.next(mut r: Frames) -> Incoming needs { std.sys.Stdio } {
+    let is_done = false
+    loop {
+        let all = r.bytes.view_of()
+        let end = std.bytes.find_byte(all, r.seen, all.len(), '\n')
+        let has_end = end < all.len()
+        if has_end || is_done {
+            let from = r.start
+            let is_over = r.is_over || end + 1 - from > MAX_FRAME
+            r.start = if has_end { end + 1 } else { end }
+            r.seen = r.start
+            r.is_over = false
+            if is_over { return .TooLong }
+            if from == end && !has_end { return .End }
+            let text = std.text.from_utf8_slice(all[from..end]) catch { std.Malformed { .. } => return .End }
+            return .Line(text)
+        }
+        r.seen = all.len()
+        // Forget what is read, and the start of a line that is too long already.
+        if r.seen - r.start >= MAX_FRAME {
+            r.is_over = true
+            r.start = r.seen
+        }
+        if r.start > 0 {
+            let rest = all[r.start..].to_vec()
+            r.seen -= r.start
+            r.start = 0
+            r.bytes = std.bytes.Bytes.from_vec(move rest)
+        }
+        let count = std.sys.Stdio.read_in(mut r.bytes) catch { std.sys.IoError { .. } => return .End }
+        is_done = count == 0
+    }
+}
+
+/// Answer messages until the input ends.
+fn Server.serve(mut v: Server) needs { std.sys.Fs, std.sys.Stdio, Libm } {
+    let input = Frames.new()
+    loop {
+        let reply: Option<str> = match input.next() {
+            .End => return
+            .TooLong => .Some(rpc_error(.Null, INVALID_REQUEST, "request exceeds $MAX_FRAME-byte frame limit"))
+            .Line(text) => v.reply_to(text)
+        }
+        // The reader of the answers may be gone.
+        if reply is .Some(text) { std.sys.Stdio.write_out("$text\n") catch { std.sys.IoError { .. } => return } }
+    }
+}
+
+// Error codes of JSON-RPC 2.0.
+const PARSE_ERROR: i64 = -32700
+const INVALID_REQUEST: i64 = -32600
+const METHOD_NOT_FOUND: i64 = -32601
+const INVALID_PARAMS: i64 = -32602
+
+fn rpc_error(move id: Json, code: i64, message: str) -> str {
+    let number = Json.Num(JsonNum { value: code.to_f64(), text: "$code" })
+    json_object([("jsonrpc", json_str("2.0")), ("id", move id), ("error", json_object([("code", move number), ("message", json_str(message))]))]).print()
+}
+
+/// The answer to one message; none for an empty line or a notification.
+fn Server.reply_to(mut v: Server, line: str) -> Option<str> needs { std.sys.Fs, std.sys.Stdio, Libm } {
+    if bare(line).is_empty() { return .None }
+    let message = parse_json(bare(line)) catch { Fault { msg, .. } => return .Some(rpc_error(.Null, PARSE_ERROR, "parse error: $msg")) }
+    let .Some(asked) = message.get("id") else { return .None }
+    let id = asked.to_owned()
+    let method = message.text_at("method") ?? ""
+    let params = message.field("params")
+    let done: Result<Json, Fault> = match method {
+        "initialize" => .Ok(about_server())
+        "ping" => .Ok(json_object([]))
+        "tools/list" => .Ok(list_tools())
+        "tools/call" => .Ok(v.call(params))
+        "prompts/list" => .Ok(list_prompts())
+        "prompts/get" => try get_prompt(params)
+        "resources/list" => .Ok(list_resources())
+        "resources/read" => try read_resource(params)
+        _ => return .Some(rpc_error(move id, METHOD_NOT_FOUND, "method not found: $method"))
+    }
+    match move done {
+        .Ok(result) => .Some(json_object([("jsonrpc", json_str("2.0")), ("id", move id), ("result", move result)]).print())
+        .Err(problem) => .Some(rpc_error(move id, INVALID_PARAMS, problem.msg))
+    }
+}
+
+fn about_server() -> Json {
+    let can = json_object([("tools", json_object([])), ("prompts", json_object([])), ("resources", json_object([]))])
+    let who = json_object([("name", json_str(NAME)), ("version", json_str(VERSION))])
+    json_object([("protocolVersion", json_str("2024-11-05")), ("capabilities", move can), ("serverInfo", move who)])
+}
+
+/// Run the tool that `params` name.
+fn Server.call(mut v: Server, params: Json) -> Json needs { std.sys.Fs, std.sys.Stdio, Libm } {
+    let tool = params.text_at("name") ?? ""
+    let args = if params.get("arguments") is .Some(given) { given.to_owned() } else { json_object([]) }
+    let start = std.perf.now_ns()
+    let answer = v.run_tool(tool, args) catch { Refused { text } => Answer { is_error: true, text, images: [] } }
+    v.scene.sweep()
+    v.calls += 1
+    if v.journal is .Some(path) {
+        let entry = v.journal_entry(tool, args, answer, (std.perf.now_ns() - start).to_f64() / 1e6)
+        append_line(path, entry.print()) catch {
+            std.sys.IoError { kind, .. } => {
+                if !v.has_warned { std.sys.Stdio.eprintln("WARN: Sculta could not write the MCP journal '$path': ${kind.message()}") }
+                v.has_warned = true
+            }
+        }
+    }
+    v.failed_last = answer.is_error
+    let content = [json_object([("type", json_str("text")), ("text", json_str(answer.text))])].to_vec()
+    for bytes in answer.images {
+        content.push(json_object([("type", json_str("image")), ("data", .Text(std.enc.base64_str(bytes, .Standard))), ("mimeType", json_str("image/png"))]))
+    }
+    json_object([("content", .List(move content)), ("isError", .Bool(answer.is_error))])
+}
+
+/// What the journal keeps about a call.
+fn Server.journal_entry(v: Server, tool: str, args: Json, answer: Answer, elapsed_ms: f64) -> Json {
+    let image_bytes: u64 = 0
+    let sizes = Vec.new<Json>()
+    for bytes in answer.images {
+        let b = bytes.view_of()
+        image_bytes += b.len()
+        // A PNG file has its width and height at a fixed place.
+        sizes.push(json_list([json_int(big_endian(b[16..20])), json_int(big_endian(b[20..24]))]))
+    }
+    let telemetry = json_object([
+        ("args_bytes", json_int(args.print().len()))
+        ("code_bytes", json_int((args.text_at("code") ?? "").len()))
+        ("resp_text_bytes", json_int(answer.text.len()))
+        ("image_bytes", json_int(image_bytes))
+        ("image_dims", .List(move sizes))
+        ("is_retry", .Bool(v.failed_last && !answer.is_error))
+    ])
+    json_object([
+        ("rec", json_str("r${v.calls}"))
+        ("tool", json_str(tool))
+        ("rev", json_int(v.scene.revision))
+        ("ms", json_real((elapsed_ms * 100.0).round() / 100.0))
+        ("ok", .Bool(!answer.is_error))
+        ("stale_render", .Bool(v.scene.is_behind(v.scene.drawn)))
+        ("stale_export", .Bool(v.scene.is_behind(v.scene.exported)))
+        ("images", json_int(answer.images.len()))
+        ("args", args.clone())
+        ("summary", json_str(answer.text.lines().get_cloned(0) ?? ""))
+        ("text", json_str(answer.text))
+        ("telemetry", move telemetry)
+    ])
+}
+
+fn big_endian(b: [u8]) -> u64 {
+    let n: u64 = 0
+    for x in b { n = n * 256 + x.to_u64() }
+    n
+}

@@ -1,0 +1,252 @@
+namespace sculta
+
+const NAME: str = "sculta-blood"
+const VERSION: str = "0.1.0"
+
+/// What a verb that runs a script does with it.
+@derive(Copy, Eq)
+enum Verb {
+    Eval
+    Lint
+    Render
+}
+
+/// What the command line asked for.
+struct Options {
+    verb: Verb
+    /// The script; `-` or nothing reads standard input.
+    file: str
+    strict: bool
+    json: bool
+    unit: Option<Unit>
+    chord_tol: Option<f64>
+    /// The files to export to.
+    outs: Vec<str>
+    /// Export everything instead of the part that was changed last.
+    whole_scene: bool
+    pivot: Pivot
+    smooth_deg: Option<f64>
+    /// The previews to draw, besides the PNG files in `outs`.
+    renders: Vec<str>
+    shot: Shot
+    /// Look for probable mistakes in the finished scene.
+    critique: bool
+    lint: LintOptions
+}
+
+const USAGE: str = """
+sculta (Blood) - headless 3D modelling
+
+  sculta eval [OPTIONS] [FILE]           run a Sculta-Pipe script; without FILE it is read from stdin
+  sculta lint [OPTIONS] [FILE]           the same, and look for probable mistakes
+  sculta render [OPTIONS] -o PNG [FILE]  the same, and draw a preview
+  sculta spec [TOPIC] [--gbnf]           describe the language: in short, one topic or as a grammar
+  sculta mcp [OPTIONS]                   serve the engine to a coding agent over stdin and stdout
+  sculta version
+
+  --json                 print the full report as JSON
+  --strict, --no-strict  refuse parts that are not closed solids (default: refuse)
+  -o, --out FILE[,FILE]  export the part that was changed last as .glb, .stl, .obj or .png
+  --scene                export and draw every part and instance
+  --pivot NAME           put the origin of exported parts at origin, center or base
+  --smooth DEGREES       smooth exported edges up to this angle (default 35; 0 = flat)
+  --render PNG           draw a preview of the part that was changed last
+  --view NAME            quad (default), front, back, right, left, top or iso
+  --mode NAME            shaded (default), section, wire or scale
+  --size PIXELS          width and height of previews, 128 to 2048 (default 512)
+  --aa                   smooth previews
+  -u, --unit UNIT        m, cm, mm, um, in or ft
+  --chord-tol X          give round shapes enough sides to stay within X of the true surface
+  --critique             let eval and render print the findings of lint as well
+  --profile NAME         limits for lint: general (default), mechanical, print or visual
+  --contact-tolerance X  report gaps between parts below X (default: a share of their size)
+  --report-disjoint      list the distance between separate parts too
+  --raw-box              report plain boxes without rounded edges
+
+Exit codes: 0 done, 1 script or file error, 2 wrong usage, 3 a part broke a promise of strict mode.
+
+"""
+
+/// A usage error.
+struct Misuse { why: str }
+
+fn value_of(args: [str], i: u64, need: str) -> str fails { Misuse } {
+    let v = if i + 1 < args.len() { args[i + 1].clone() } else { "--" }
+    if v.starts_with("--") || (v.len() == 2 && v.byte(0) == '-' && !is_digit(v.byte(1)) && is_word_byte(v.byte(1))) {
+        fail Misuse { why: "${args[i]} requires $need" }
+    }
+    v
+}
+
+/// Every kind of file that belongs to a later phase says so instead of being ignored.
+fn not_yet(what: str) -> Misuse { Misuse { why: "$what is not implemented in sculta-blood yet" } }
+
+fn parse_dialect(args: [str], i: u64) fails { Misuse } {
+    let name = std.text.ascii_lower_str(value_of(args, i, "value (pipe|compact)") catch { Misuse { .. } => fail Misuse { why: "--dialect requires value (pipe|compact)" } })
+    match name {
+        "pipe" | "sculta-pipe" | "a" | "default" => {}
+        "compact" | "dsl" | "sculta-dsl" | "b" => fail not_yet("the compact dialect")
+        _ => fail Misuse { why: "unknown dialect '$name' (use 'pipe' or 'compact')" }
+    }
+}
+
+/// Check a limit for imported files. No operation imports files yet.
+fn check_limit(flag: str, text: str) fails { Misuse } {
+    let digits = if text.starts_with("+") { text[1..].clone() } else { text.clone() }
+    let n = std.num.parse_u64(digits) catch { std.Malformed { .. } | std.Overflow { .. } => 0 }
+    if n == 0 { fail Misuse { why: "$flag must be a positive integer (got '$text')" } }
+}
+
+fn parse_options(args: [str], verb: Verb) -> Options needs { std.sys.Stdio } fails { Misuse } {
+    let is_render = verb == .Render
+    let o = Options { file: "-", strict: true, json: false, unit: .None, chord_tol: .None, outs: [], whole_scene: false, pivot: .Origin, smooth_deg: .None, renders: [], shot: Shot {}, verb, critique: verb == .Lint, lint: LintOptions {} }
+    let has_raw_box = false
+    let lists_apart = false
+    let tolerance = Option<f64>.None
+    let ended = false
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i]
+        i += 1
+        if ended || a == "-" || !a.starts_with("-") {
+            if o.file != "-" { fail Misuse { why: "unexpected extra input file '$a' (only one script file is accepted)" } }
+            o.file = a.clone()
+            continue
+        }
+        match a {
+            "--" => { ended = true }
+            "--json" => { o.json = true }
+            "--strict" => { o.strict = true }
+            "--no-strict" => { o.strict = false }
+            "--scene" => { o.whole_scene = true }
+            "--out" | "-o" => {
+                let list = value_of(args, i - 1, "path") catch { Misuse { .. } => fail Misuse { why: "--out requires path" } }
+                i += 1
+                if is_render {
+                    o.renders.push(list)
+                    continue
+                }
+                for path in list.split(",") {
+                    if bare(path).is_empty() { fail Misuse { why: "--out list contains an empty path ('$list')" } }
+                    o.outs.push(bare(path))
+                }
+            }
+            "--render" => {
+                o.renders.push(value_of(args, i - 1, "PNG path")?)
+                i += 1
+            }
+            "--view" => {
+                o.shot.view = value_of(args, i - 1, "value (quad|front|back|right|left|top|iso)")?
+                i += 1
+            }
+            "--mode" => {
+                let name = value_of(args, i - 1, "value (shaded|section|wire|scale)")?
+                o.shot.look = Look.parse(name) catch { Fault { msg, .. } => fail Misuse { why: msg } }
+                i += 1
+            }
+            "--size" => {
+                let text = value_of(args, i - 1, "pixel integer")?
+                let n = std.num.parse_u64(text) catch { std.Malformed { .. } | std.Overflow { .. } => std.u64.MAX }
+                if n > std.u32.MAX.to_u64() { fail Misuse { why: "invalid --size '$text': expected positive integer up to 4294967295" } }
+                if n == 0 { fail Misuse { why: "invalid --size '0': expected positive integer" } }
+                if preview_size(n) != n { std.sys.Stdio.eprintln("WARN: --size $n is outside 128 to 2048; previews are rendered at ${preview_size(n)} px") }
+                o.shot.size = n
+                i += 1
+            }
+            "--aa" => { o.shot.is_fine = true }
+            "--camera" | "--turntable" if is_render => fail not_yet(a)
+            "--draw" | "--callouts" | "--fit" => fail not_yet(a)
+            "--no-fs" => {}
+            "--allow-import-dir" | "--fs-root" => {
+                let _ = value_of(args, i - 1, "a directory path")?
+                i += 1
+            }
+            "--max-faces" | "--max-import-bytes" => {
+                check_limit(a, value_of(args, i - 1, "a positive integer")?)?
+                i += 1
+            }
+            "--critique" => { o.critique = true }
+            "--profile" => {
+                let name = value_of(args, i - 1, "value (general|mechanical|print|visual)")?
+                o.lint = LintOptions.of(name) catch { Fault { msg, .. } => fail Misuse { why: msg } }
+                o.critique = true
+                i += 1
+            }
+            "--raw-box" => { has_raw_box = true }
+            "--report-disjoint" => { lists_apart = true }
+            "--contact-tolerance" => {
+                let text = value_of(args, i - 1, "a length in model units")?
+                let x = std.num.parse_f64(text) catch { std.Malformed { .. } => 0.0 }
+                if !(x.is_finite() && x > 0.0) { fail Misuse { why: "--contact-tolerance must be positive and finite (got '$text')" } }
+                tolerance = .Some(x)
+                i += 1
+            }
+            "--pivot" => {
+                let name = value_of(args, i - 1, "value (origin|center|base)")?
+                o.pivot = Pivot.parse(name) catch { Fault { msg, .. } => fail Misuse { why: msg } }
+                i += 1
+            }
+            "--smooth" => {
+                let text = if i < args.len() { args[i].clone() } else { "" }
+                let deg = std.num.parse_f64(text) catch { std.Malformed { .. } => -1.0 }
+                if !(deg.is_finite() && deg >= 0.0) { fail Misuse { why: "--smooth requires an angle in degrees (e.g. 35; 0 = flat)" } }
+                o.smooth_deg = .Some(deg.min(180.0))
+                i += 1
+            }
+            "--unit" | "-u" => {
+                let name = value_of(args, i - 1, "value (m|cm|mm|um|in|ft)")?
+                o.unit = .Some(Unit.parse(name) catch { Fault { msg, .. } => fail Misuse { why: msg } })
+                i += 1
+            }
+            "--chord-tol" => {
+                let text = value_of(args, i - 1, "a positive finite number")?
+                let tol = std.num.parse_f64(text) catch { std.Malformed { .. } => 0.0 }
+                if !(tol.is_finite() && tol > 0.0) { fail Misuse { why: "--chord-tol must be positive and finite (got '$text')" } }
+                o.chord_tol = .Some(tol)
+                i += 1
+            }
+            "--dialect" | "-d" => {
+                parse_dialect(args, i - 1)?
+                i += 1
+            }
+            _ => fail Misuse { why: "unknown flag '$a'. Run `sculta --help`." }
+        }
+    }
+    if is_render && o.renders.is_empty() { fail Misuse { why: "`sculta render` requires `--out preview.png` or `--turntable N`" } }
+    for path in o.renders {
+        if extension_of(path) != "png" { fail Misuse { why: "${if is_render { "--out" } else { "--render" }} expects a .png path (got '$path')" } }
+    }
+    o.lint.has_raw_box = has_raw_box
+    o.lint.lists_apart = lists_apart
+    o.lint.tolerance = tolerance
+    o
+}
+
+/// The text that `sculta spec` prints.
+fn spec_text(args: [str]) -> str fails { Misuse } {
+    let topic = Option<str>.None
+    let is_grammar = false
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i]
+        match a {
+            "--dialect" | "-d" => {
+                parse_dialect(args, i)?
+                i += 1
+            }
+            "--topic" | "-t" => {
+                topic = .Some(value_of(args, i, "") catch { Misuse { .. } => fail Misuse { why: "--topic requires value (${TOPICS.replace(", ", "|")})" } })
+                i += 1
+            }
+            "--gbnf" => { is_grammar = true }
+            _ => {
+                if a.starts_with("-") { fail Misuse { why: "unknown flag '$a' for `sculta spec`. Run `sculta --help`." } }
+                if topic is .Some(_) { fail Misuse { why: "unexpected argument '$a' for `sculta spec`. Run `sculta --help`." } }
+                topic = .Some(a.clone())
+            }
+        }
+        i += 1
+    }
+    if topic is .Some(name) { return spec_topic(name) catch { Fault { msg, .. } => fail Misuse { why: msg } } }
+    if is_grammar { SPEC_GBNF } else { SPEC }
+}

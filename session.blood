@@ -1,0 +1,134 @@
+namespace sculta
+
+/// Everything an evaluation can change except the meshes, which nothing overwrites.
+struct Savepoint {
+    state: State
+    checkpoints: Map<str, State>
+    undo: Vec<State>
+    revision: u64
+}
+
+fn Scene.savepoint(s: Scene) -> Savepoint {
+    Savepoint { state: s.state.clone(), checkpoints: s.checkpoints.clone(), undo: s.undo.clone(), revision: s.revision }
+}
+
+fn Scene.restore(mut s: Scene, move p: Savepoint) {
+    s.state = move p.state
+    s.checkpoints = move p.checkpoints
+    s.undo = move p.undo
+    s.revision = p.revision
+    s.forget_messages()
+}
+
+const MAX_UNDO: u64 = 64
+
+fn has_same_numbers(a: Map<str, f64>, b: Map<str, f64>) -> bool {
+    if a.len() != b.len() { return false }
+    for name in a.keys_view() {
+        if b.lookup(name) != a.lookup(name) { return false }
+    }
+    true
+}
+
+/// Make a finished evaluation one step for `undo`, however many steps it took itself.
+fn Scene.commit(mut s: Scene, move p: Savepoint) {
+    let left = s.undo.len()
+    let popped = p.undo.len() - std.num.min(p.undo.len(), left)
+    // A script that ran `undo` changed something only if it went on from there.
+    let from = if left < p.undo.len() { p.undo[left].clone() } else { p.state.clone() }
+    let is_reset = s.state.unit != from.unit || s.state.pivot != from.pivot || s.state.smooth_deg != from.smooth_deg
+    let is_edited = s.revision - p.revision > popped || is_reset || !has_same_numbers(s.state.scalars, from.scalars)
+    if s.revision > p.revision || is_reset { s.revision = p.revision + 1 }
+    if !is_edited { return }
+    s.undo = move p.undo
+    s.undo.push(move p.state)
+    if s.undo.len() > MAX_UNDO { let _ = s.undo.remove(0) ?? return }
+}
+
+const SHIFTED_HISTORY: str = "SCULTA_BOOLEAN_APPROXIMATE: scene history contains a shifted Boolean. Undo it, restore a clean checkpoint or reset the scene."
+
+/// Run a script on the scene, which stays half changed after an error.
+fn Scene.run(mut s: Scene, src: str) needs { Libm } fails { Fault } {
+    if s.strict && s.state.is_shifted { fail Fault { msg: "eval: ${broken_promise("scene", SHIFTED_HISTORY)}", strict: true } }
+    s.forget_messages()
+    let e = Eval.new()
+    e.scene = std.mem.replace(mut s, Scene.new())
+    e.restore_vars()
+    let done = try e.run(src)
+    s = move e.scene
+    done?
+}
+
+/// How long a failed script may be tried out with corrections.
+const REPAIR_NS: u64 = 400_000_000
+
+/// Run a script on the scene and describe what it did. After an error the scene is as it was, and
+/// the message ends with a corrected line if one works.
+pub fn Scene.eval(mut s: Scene, script: str) -> Report needs { Libm } fails { Fault } {
+    let start = std.perf.now_ns()
+    let src = if script.starts_with("\u{FEFF}") { script[3..].clone() } else { script.clone() }
+    let before = s.marks()
+    let saved = s.savepoint()
+    let done = try s.run(src)
+    if done is .Err(problem) {
+        s.restore(move saved)
+        if problem.strict { fail problem }
+        let deadline = std.perf.now_ns() + REPAIR_NS
+        fail fault(corrected(src, problem.msg, { text => s.why_not(text, deadline) }))
+    }
+    s.commit(move saved)
+    let report = s.observe((std.perf.now_ns() - start).to_f64() / 1e6, .Some(before))
+    s.warnings.clear()
+    s.notes.clear()
+    report
+}
+
+/// The error a script would give, or `None` when it runs. The scene stays as it is.
+fn Scene.why_not(mut s: Scene, src: str, deadline: u64) -> Option<str> needs { Libm } {
+    if std.perf.now_ns() > deadline { return .Some("repair budget spent") }
+    let saved = s.savepoint()
+    let tol = s.chord_tol
+    let is_capped = s.chord_capped
+    let done = try s.run(src)
+    s.restore(move saved)
+    s.chord_tol = tol
+    s.chord_capped = is_capped
+    if done is .Err(problem) { .Some(problem.msg) } else { .None }
+}
+
+/// The checkpoint that was saved last.
+fn Scene.latest_tag(s: Scene) -> str fails { Fault } {
+    let tags = s.checkpoints.keys_view()
+    if tags.is_empty() { fail fault("no checkpoints saved (save one with tx checkpoint, or use undo)") }
+    tags[tags.len() - 1].clone()
+}
+
+/// Free the meshes that no state of the scene uses any more.
+fn Scene.sweep(mut s: Scene) {
+    let is_used = Vec.filled<bool>(s.meshes.items.len(), false)
+    s.state.mark_meshes(mut is_used)
+    for x in s.undo { x.mark_meshes(mut is_used) }
+    for tag in s.checkpoints.keys_view() {
+        if s.checkpoints.get_view(tag) is .Some(x) { x.mark_meshes(mut is_used) }
+    }
+    for i in 0..is_used.len() {
+        if !is_used[i] && !s.meshes.items[i].verts.is_empty() { s.meshes.items[i] = Mesh.new() }
+    }
+}
+
+fn State.mark_meshes(s: State, mut is_used: Vec<bool>) {
+    for p in s.parts { is_used[p.mesh.to_u64()] = true }
+    for x in s.sets { is_used[x.mesh.to_u64()] = true }
+}
+
+/// Which revision was drawn and exported last, for a scene that changes over several calls.
+fn Scene.sync_text(s: Scene) -> str { "sync: rev=r${s.revision} ${s.sync_slot("render", s.drawn)} ${s.sync_slot("export", s.exported)}" }
+
+fn Scene.sync_slot(s: Scene, name: str, at: Option<u64>) -> str {
+    let .Some(r) = at else { return "$name=none" }
+    "$name=r$r(${if r == s.revision { "ok" } else { "stale" }})"
+}
+
+fn Scene.is_behind(s: Scene, at: Option<u64>) -> bool {
+    if at is .Some(r) { r < s.revision } else { false }
+}

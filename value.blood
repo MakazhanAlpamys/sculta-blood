@@ -157,7 +157,7 @@ pub fn Val.as_pivot(v: Val, ctx: str) -> Pivot fails { Fault } {
 }
 
 fn Pivot.parse(text: str) -> Pivot fails { Fault } {
-    let name = std.text.ascii_lower_str(text.trim())
+    let name = std.text.ascii_lower_str(bare(text))
     match name {
         "origin" | "world" => .Origin
         "center" | "centre" => .Center

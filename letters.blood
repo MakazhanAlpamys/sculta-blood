@@ -92,7 +92,7 @@ fn plain_letters(c: str) -> str {
 
 /// Raised letters: a bar for every run of pixels, centred on the origin and standing on z = 0.
 pub fn make_text(text: str, height: f64, depth: f64, op: u32) -> Mesh needs { Libm } fails { BadShape } {
-    if text.trim().is_empty() { fail BadShape { why: "text3d requires non-empty text" } }
+    if bare(text).is_empty() { fail BadShape { why: "text3d requires non-empty text" } }
     let given = chars_of(text)
     if given.len() > 64 { fail BadShape { why: "text3d exceeds maximum of 64 characters" } }
     if !height.is_finite() || !depth.is_finite() || height <= 1e-5 || depth <= 1e-5 { fail BadShape { why: "text3d height and depth must be positive" } }

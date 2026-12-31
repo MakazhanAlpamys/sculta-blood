@@ -62,7 +62,8 @@ fn Eval.subsurf(mut e: Eval, id: u32, a: Args, op_id: u32) -> Mesh needs { Libm 
         if before.1 >= 4 {
             let after = out.count_sharp(limit).0
             if after >= before.0 + 12 && after > 2 * before.0 {
-                e.scene.warn("subsurf: smooth subdivision creased/wrinkled a seam (${after - before.0} new sharp convex edges >15°); pass crease=true or crease=20 to keep boolean seams clean")
+                e.scene.ridges.push("subsurf: smooth subdivision creased/wrinkled a seam (${after - before.0} new sharp convex edges >15°); pass crease=true or crease=20 to keep boolean seams clean")
+                e.scene.warn(e.scene.ridges[e.scene.ridges.len() - 1].clone())
             }
         }
     }

@@ -98,7 +98,7 @@ pub fn num32(x: f32) -> str {
     Decimal.of32(x).plain()
 }
 
-/// A number the way upstream's JSON writer prints it: `1.0`, `0.001`, `1e-7`, `1.5e33`.
+/// A number the way upstream's JSON writer prints it: `1.0`, `0.001`, `1e-7`, `1.5e+33`.
 fn json_num(x: f64) -> str {
     let d = Decimal.of(x)
     let digits = "${d.digits}"
@@ -115,28 +115,54 @@ fn json_num(x: f64) -> str {
         out.push(".")
         out.push(digits[1..])
     }
-    out.push("e${point - 1}")
+    out.push(if point > 0 { "e+${point - 1}" } else { "e${point - 1}" })
     out
 }
 
 fn power_of_ten(n: u64) -> f64 { std.num.parse_f64("1e$n") ?? std.f64.INFINITY }
 
-/// A number of a JSON text after upstream's JSON library has read and written it. The reader takes
-/// the digits for an integer and scales that once, so the last digit can change.
+/// The value of a number in a JSON text as upstream's JSON library reads it: it takes the digits for
+/// an integer, as many as fit 64 bits, and scales that once. So the last digit can be another one.
+fn read_json_number(text: str) -> f64 {
+    let digits: u64 = 0
+    let exp: i64 = 0
+    let is_full = false
+    let after_point = false
+    let last = std.u64.MAX / 10
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c == '.' { after_point = true }
+        if c is 'e' | 'E' {
+            let tail = if i + 1 < text.len() && text.byte(i + 1) == '+' { text[i + 2..].clone() } else { text[i + 1..].clone() }
+            exp += std.num.parse_i64(tail) ?? (if tail.starts_with("-") { -1_000_000_000 } else { 1_000_000_000 })
+            break
+        }
+        if !is_digit(c) { continue }
+        let d = (c - '0').to_u64()
+        is_full = is_full || digits > last || (digits == last && d > std.u64.MAX % 10)
+        if !is_full { digits = digits * 10 + d }
+        if is_full && !after_point { exp += 1 }
+        if !is_full && after_point { exp -= 1 }
+    }
+    let x = digits.to_f64()
+    while exp < -308 && x != 0.0 {
+        x /= 1e308
+        exp += 308
+    }
+    if x != 0.0 { x = if exp >= 0 { x * power_of_ten(exp.to_u64()) } else { x / power_of_ten((-exp).to_u64()) } }
+    if text.starts_with("-") { -x } else { x }
+}
+
+/// A number of a JSON text after upstream's JSON library has read and written it.
 fn reprinted(text: str) -> str {
     if text == "-0" { return "-0.0" }
-    if !text.contains(".") && !text.contains("e") { return text.clone() }
-    let d = Decimal.read(text)
-    // The reader also counts the zero in `12.0`.
-    if text.ends_with(".0") { d = Decimal { digits: d.digits * power_of_ten(d.exp.to_u64() + 1).to_u64(), exp: -1, ..d } }
-    let x = d.digits.to_f64()
-    let left = d.exp.abs().to_u64()
-    while d.exp < 0 && left > 308 && x != 0.0 {
-        x /= 1e308
-        left -= 308
+    if !text.contains(".") && !text.contains("e") && !text.contains("E") {
+        // Whole numbers that fit 64 bits stay as they are.
+        let as_signed: Option<i64> = try std.num.parse_i64(text)
+        let as_unsigned: Option<u64> = if text.starts_with("-") { .None } else { try std.num.parse_u64(text) }
+        if as_signed is .Some(_) || as_unsigned is .Some(_) { return text.clone() }
     }
-    x = if d.exp >= 0 { x * power_of_ten(left) } else { x / power_of_ten(left) }
-    json_num(if d.is_negative { -x } else { x })
+    json_num(read_json_number(text))
 }
 
 /// `reprinted` for every number in a JSON text.
@@ -153,7 +179,7 @@ fn reprint_json(json: [u8]) -> std.bytes.Bytes {
         } else if c == '"' {
             in_text = !in_text
         } else if !in_text && (c == '-' || is_digit(c)) {
-            while i < json.len() && (is_digit(json[i]) || json[i] is '.' | 'e' | '-') { i += 1 }
+            while i < json.len() && (is_digit(json[i]) || json[i] is '.' | 'e' | '-' | '+') { i += 1 }
             let text = std.text.from_utf8_slice(json[from..i]) ?? "0"
             out.push_str(reprinted(text))
             continue
@@ -165,6 +191,22 @@ fn reprint_json(json: [u8]) -> std.bytes.Bytes {
 
 /// `[1.0,2.0,3.0]`.
 fn json_triple(p: V3) -> str { "[${json_num(p.x)},${json_num(p.y)},${json_num(p.z)}]" }
+
+/// Text without the white space around it. `str.trim` knows only that of ASCII.
+fn bare(s: str) -> str {
+    let from = s.len()
+    let to: u64 = 0
+    let at: u64 = 0
+    while at < s.len() {
+        let next = std.text.decode_char(s, at)
+        if !std.text.is_whitespace(next.c) {
+            from = std.num.min(from, at)
+            to = at + next.len
+        }
+        at += next.len
+    }
+    if from < to { s[from..to].clone() } else { "" }
+}
 
 fn json_text(s: str) -> str {
     let out = std.bytes.Bytes.new()
@@ -192,13 +234,17 @@ test "numbers in exported files print like upstream's" {
     assert json_num(0.0001) == "0.0001"
     assert json_num(0.00001) == "0.00001"
     assert json_num(0.000001) == "1e-6"
-    assert json_num(1.5e33) == "1.5e33"
+    assert json_num(1.5e33) == "1.5e+33"
     assert json_num(1e15) == "1000000000000000.0"
-    assert json_num(1e16) == "1e16"
+    assert json_num(1e16) == "1e+16"
     assert json_num(123.25) == "123.25"
     assert json_num(1.35f32.to_f64()) == "1.350000023841858"
     assert reprinted("-2") == "-2"
     assert reprinted("-0") == "-0.0"
     assert reprinted("120.0") == "120.0"
+    assert reprinted("1.5E+33") == "1.5000000000000002e+33"
+    assert reprinted("18446744073709551615") == "18446744073709551615"
+    assert reprinted("18446744073709551616") == "1.8446744073709552e+19"
+    assert reprinted("1e-400") == "0.0"
     assert (reprint_json(std.bytes.of_str("{\"a-1.50\":[1.50,-0,7]}")).to_str() ?? "") == "{\"a-1.50\":[1.5,-0.0,7]}"
 }

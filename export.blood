@@ -140,7 +140,7 @@ fn Scene.glb(mut s: Scene) -> std.bytes.Bytes needs { Libm } fails { Fault } {
 }
 
 /// One mesh as a glTF file with one node.
-fn Scene.single_glb(mut s: Scene, id: u32, name: str) -> std.bytes.Bytes needs { Libm } fails { Fault } {
+fn Scene.single_glb(mut s: Scene, id: u32, name: str, is_named: bool) -> std.bytes.Bytes needs { Libm } fails { Fault } {
     let (ready, pivot) = s.prepare(id)
     let g = Gltf.new()
     let k = s.state.unit.meters()
@@ -156,7 +156,7 @@ fn Scene.single_glb(mut s: Scene, id: u32, name: str) -> std.bytes.Bytes needs {
     // Adding zero turns -0 into 0, as upstream does here.
     let place = Placement.moved(pivot.add(ZERO)).to_gltf(k)
     let _ = g.attach(GltfNode { name: name.clone(), mesh, children: [], place, extras: "" }, .None)
-    g.finish(s.state.unit, s.state.is_shifted && s.last_part() is .Some(_))
+    g.finish(s.state.unit, s.state.is_shifted && is_named)
 }
 
 /// All parts and instances as one mesh.
@@ -245,18 +245,45 @@ fn check_format(path: str, whole_scene: bool) fails { Fault } {
 
 fn not_written_yet(ext: str) -> Fault { fault("operation failed: export to .$ext is not implemented in sculta-blood yet (only .glb, .stl and .obj)") }
 
-/// The contents of `path` for the whole scene, or else for the part that was changed last.
-fn Scene.preview(s: Scene, shot: Shot, whole_scene: bool) -> std.bytes.Bytes needs { Libm } fails { Fault } {
-    if !whole_scene && s.last_part() is .Some(last) {
-        let .Some(id) = s.find(last) else { fail unknown_part(s, last) }
-        return s.meshes.at(id).picture(shot)?.png()
-    }
-    let all = s.merged()?
-    let c = all.picture(shot) catch { Fault { msg, .. } => fail fault(if whole_scene { "operation failed: $msg" } else { msg }) }
-    c.png()
+/// Strict mode gives nothing away that a shifted Boolean went into.
+fn Scene.require_exact(s: Scene) fails { Fault } {
+    if s.strict && s.state.is_shifted { fail Fault { msg: broken_promise("scene", SHIFTED_HISTORY), strict: true } }
 }
 
-fn Scene.file_for(mut s: Scene, path: str, whole_scene: bool) -> std.bytes.Bytes needs { Libm } fails { Fault } {
+/// The mesh and name of a part or a copy, or of the part that was changed last if none is named.
+/// A scene without parts answers all its copies together.
+fn Scene.single(mut s: Scene, part: Option<str>) -> (u32, str) fails { Fault } {
+    let wanted = if part is .Some(_) { part } else { s.last_part() }
+    let .Some(name) = wanted else {
+        let all = s.merged()?
+        return (s.meshes.put(move all), "sculta_mesh")
+    }
+    if s.find(name) is .Some(id) { return (id, name) }
+    for x in s.state.sets {
+        for i in 0..x.places.len() {
+            if x.node(i) != name { continue }
+            let copy = s.meshes.at(x.mesh).placed(x.places[i])
+            return (s.meshes.put(move copy), name)
+        }
+    }
+    fail unknown_part(s, name)
+}
+
+/// A preview of the whole scene, or else of one object as `Scene.single` finds it.
+fn Scene.preview(mut s: Scene, shot: Shot, part: Option<str>, whole_scene: bool) -> std.bytes.Bytes needs { Libm } fails { Fault } {
+    s.require_exact()?
+    if whole_scene {
+        let all = s.merged()?
+        let c = all.picture(shot) catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
+        return c.png()
+    }
+    let (id, _) = s.single(part)?
+    s.meshes.at(id).picture(shot)?.png()
+}
+
+/// The contents of `path` for the whole scene, or else for one object as `Scene.single` finds it.
+fn Scene.file_for(mut s: Scene, path: str, part: Option<str>, whole_scene: bool) -> std.bytes.Bytes needs { Libm } fails { Fault } {
+    s.require_exact()?
     let ext = extension_of(path)
     if whole_scene {
         return match ext {
@@ -269,18 +296,10 @@ fn Scene.file_for(mut s: Scene, path: str, whole_scene: bool) -> std.bytes.Bytes
             }
         }
     }
-    let name = "sculta_mesh"
-    let id: u32 = 0
-    if s.last_part() is .Some(last) {
-        name = last
-        let .Some(known) = s.find(name) else { fail unknown_part(s, name) }
-        id = known
-    } else {
-        let all = s.merged()?
-        id = s.meshes.put(move all)
-    }
+    let is_named = part is .Some(_) || s.last_part() is .Some(_)
+    let (id, name) = s.single(part)?
     match ext {
-        "glb" => s.single_glb(id, name)?
+        "glb" => s.single_glb(id, name, is_named)?
         "obj" => s.smoothed(s.meshes.at(id).to_owned()).obj()
         "stl" => s.meshes.at(id).stl()
         _ => {
@@ -290,8 +309,15 @@ fn Scene.file_for(mut s: Scene, path: str, whole_scene: bool) -> std.bytes.Bytes
     }
 }
 
-/// What to tell someone whose file leaves out a part of the scene.
-fn Scene.left_out_text(s: Scene) -> Option<str> {
+/// The objects that a file of only the last part leaves out.
+struct LeftOut {
+    last: str
+    /// The first names, separated by commas.
+    list: str
+    count: u64
+}
+
+fn Scene.left_out(s: Scene) -> Option<LeftOut> {
     let .Some(last) = s.last_part() else { return .None }
     let names = Vec.new<str>()
     let count: u64 = 0
@@ -303,16 +329,15 @@ fn Scene.left_out_text(s: Scene) -> Option<str> {
     if count == 0 { return .None }
     let list = std.text.join(names, ", ")
     if count > names.len() { list.push(", ... (+${count - names.len()} more)") }
-    .Some("scene has ${count + 1} objects, but exported/rendered only the last part ('$last') because --scene was not set (omitted: $list). Pass --scene to export/render all ${count + 1} objects together.")
+    .Some(LeftOut { last, list, count })
 }
 
-/// What to tell someone whose file has parts that only served to make others.
-fn Scene.helpers_text(s: Scene) -> Option<str> {
+/// The parts that only served to make others.
+fn Scene.helpers(s: Scene) -> Vec<str> {
     let names = Vec.new<str>()
     for x in s.state.consumed {
         if s.find(x) is .Some(_) { names.push(x.clone()) }
     }
-    if names.is_empty() { return .None }
     names.sort()
-    .Some("--scene includes ${names.len()} consumed helper part(s) [${std.text.join(names, ", ")}]; prefix helpers with '_' or call del() to omit them from multi-part exports.")
+    names
 }

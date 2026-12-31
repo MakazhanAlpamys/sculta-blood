@@ -46,7 +46,7 @@ fn Mesh.inner_radius(m: Mesh, w: RoundWall, level: f64) -> f64 {
 /// Every round wall of the scene, or nothing without a `chord_tol`.
 fn Scene.chords(s: Scene) -> Vec<Chord> {
     let out = Vec.new<Chord>()
-    let .Some(tol) = s.state.chord_tol else { return out }
+    let .Some(tol) = s.chord_tol else { return out }
     for p in s.state.parts {
         let m = s.meshes.at(p.mesh)
         let diag = m.bounds().size().length().max(1e-9)

@@ -227,6 +227,23 @@ fn Eval.change(mut e: Eval, op: str, id: u32, a: Args, op_id: u32) -> Mesh needs
             m.smooth_spans.clear()
             m
         }
+        "intent" => {
+            let names = Vec.new<str>()
+            let given = Vec.new<Val>()
+            for v in a.pos { given.push(v.clone()) }
+            if a.key(["kind", "tag", "intent"]) is .Some(v) { given.push(v.to_owned()) }
+            for v in given {
+                if v is .List(xs) {
+                    for x in xs { names.push(x.as_text(ctx)?) }
+                } else {
+                    names.push(v.as_text(ctx)?)
+                }
+            }
+            if names.is_empty() { fail fault("$ctx: missing intent (\"seated\", \"reveal\", \"display\", or \"sheet\")") }
+            let m = e.scene.meshes.take(id)
+            for name in names { m.add_intent(name) catch { Fault { msg, .. } => fail fault("$ctx: $msg") } }
+            m
+        }
         "pivot" => {
             let .Some(v) = a.arg(0, ["at", "mode"]) else {
                 fail fault("$ctx: missing pivot (\"origin\", \"center\", \"base\" or (x, y, z))")

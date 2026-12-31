@@ -1,156 +1,10 @@
 namespace sculta
 
-/// What the command line asked `eval` for.
-struct Options {
-    /// The script; `-` or nothing reads standard input.
-    file: str
-    strict: bool
-    json: bool
-    unit: Option<Unit>
-    chord_tol: Option<f64>
-    /// The files to export to.
-    outs: Vec<str>
-    /// Export everything instead of the part that was changed last.
-    whole_scene: bool
-    pivot: Pivot
-    smooth_deg: Option<f64>
-    /// The previews to draw, besides the PNG files in `outs`.
-    renders: Vec<str>
-    shot: Shot
-}
-
-const USAGE: str = """
-sculta (Blood) - headless 3D modelling
-
-  sculta eval [OPTIONS] [FILE]    run a Sculta-Pipe script; without FILE it is read from stdin
-  sculta render [OPTIONS] -o PNG [FILE]    the same, and draw a preview
-
-  --json                 print the full report as JSON
-  --strict, --no-strict  refuse parts that are not closed solids (default: refuse)
-  -o, --out FILE[,FILE]  export the part that was changed last as .glb, .stl, .obj or .png
-  --scene                export and draw every part and instance
-  --pivot NAME           put the origin of exported parts at origin, center or base
-  --smooth DEGREES       smooth exported edges up to this angle (default 35; 0 = flat)
-  --render PNG           draw a preview of the part that was changed last
-  --view NAME            quad (default), front, back, right, left, top or iso
-  --mode NAME            shaded (default), section, wire or scale
-  --size PIXELS          width and height of previews, 128 to 2048 (default 512)
-  --aa                   smooth previews
-  -u, --unit UNIT        m, cm, mm, um, in or ft
-  --chord-tol X          give round shapes enough sides to stay within X of the true surface
-
-Exit codes: 0 done, 1 script or file error, 2 wrong usage, 3 a part broke a promise of strict mode.
-
-"""
-
-/// A usage error.
-struct Misuse { why: str }
-
-fn value_of(args: [str], i: u64, need: str) -> str fails { Misuse } {
-    let v = if i + 1 < args.len() { args[i + 1].clone() } else { "--" }
-    if v.starts_with("--") || (v.len() == 2 && v.byte(0) == '-' && !is_digit(v.byte(1)) && is_word_byte(v.byte(1))) {
-        fail Misuse { why: "${args[i]} requires $need" }
-    }
-    v
-}
-
-fn parse_options(args: [str], is_render: bool) -> Options fails { Misuse } {
-    let o = Options { file: "-", strict: true, json: false, unit: .None, chord_tol: .None, outs: [], whole_scene: false, pivot: .Origin, smooth_deg: .None, renders: [], shot: Shot {} }
-    let ended = false
-    let i: u64 = 0
-    while i < args.len() {
-        let a = args[i]
-        i += 1
-        if ended || a == "-" || !a.starts_with("-") {
-            if o.file != "-" { fail Misuse { why: "unexpected extra input file '$a' (only one script file is accepted)" } }
-            o.file = a.clone()
-            continue
-        }
-        match a {
-            "--" => { ended = true }
-            "--json" => { o.json = true }
-            "--strict" => { o.strict = true }
-            "--no-strict" => { o.strict = false }
-            "--scene" => { o.whole_scene = true }
-            "--out" | "-o" => {
-                let list = value_of(args, i - 1, "path") catch { Misuse { .. } => fail Misuse { why: "--out requires path" } }
-                i += 1
-                if is_render {
-                    o.renders.push(list)
-                    continue
-                }
-                for path in list.split(",") {
-                    if path.trim().is_empty() { fail Misuse { why: "--out list contains an empty path ('$list')" } }
-                    o.outs.push(path.trim().clone())
-                }
-            }
-            "--render" => {
-                o.renders.push(value_of(args, i - 1, "PNG path")?)
-                i += 1
-            }
-            "--view" => {
-                o.shot.view = value_of(args, i - 1, "value (quad|front|back|right|left|top|iso)")?
-                i += 1
-            }
-            "--mode" => {
-                let name = value_of(args, i - 1, "value (shaded|section|wire|scale)")?
-                o.shot.look = Look.parse(name) catch { Fault { msg, .. } => fail Misuse { why: msg } }
-                i += 1
-            }
-            "--size" => {
-                let text = value_of(args, i - 1, "pixel integer")?
-                let n = std.num.parse_u64(text) catch { std.Malformed { .. } | std.Overflow { .. } => std.u64.MAX }
-                if n > std.u32.MAX.to_u64() { fail Misuse { why: "invalid --size '$text': expected positive integer up to 4294967295" } }
-                if n == 0 { fail Misuse { why: "invalid --size '0': expected positive integer" } }
-                o.shot.size = n
-                i += 1
-            }
-            "--aa" => { o.shot.is_fine = true }
-            "--camera" | "--turntable" if is_render => fail Misuse { why: "$a is not implemented in sculta-blood yet" }
-            "--pivot" => {
-                let name = value_of(args, i - 1, "value (origin|center|base)")?
-                o.pivot = Pivot.parse(name) catch { Fault { msg, .. } => fail Misuse { why: msg } }
-                i += 1
-            }
-            "--smooth" => {
-                let text = if i < args.len() { args[i].clone() } else { "" }
-                let deg = std.num.parse_f64(text) catch { std.Malformed { .. } => -1.0 }
-                if !(deg.is_finite() && deg >= 0.0) { fail Misuse { why: "--smooth requires an angle in degrees (e.g. 35; 0 = flat)" } }
-                o.smooth_deg = .Some(deg.min(180.0))
-                i += 1
-            }
-            "--unit" | "-u" => {
-                let name = value_of(args, i - 1, "value (m|cm|mm|um|in|ft)")?
-                o.unit = .Some(Unit.parse(name) catch { Fault { msg, .. } => fail Misuse { why: msg } })
-                i += 1
-            }
-            "--chord-tol" => {
-                let text = value_of(args, i - 1, "a positive finite number")?
-                let tol = std.num.parse_f64(text) catch { std.Malformed { .. } => 0.0 }
-                if !(tol.is_finite() && tol > 0.0) { fail Misuse { why: "--chord-tol must be positive and finite (got '$text')" } }
-                o.chord_tol = .Some(tol)
-                i += 1
-            }
-            "--dialect" | "-d" => {
-                let name = value_of(args, i - 1, "value (pipe|compact)")?
-                if name != "pipe" { fail Misuse { why: "dialect '$name' is not implemented in sculta-blood yet (only pipe)" } }
-                i += 1
-            }
-            _ => fail Misuse { why: "unknown flag '$a'. Run `sculta --help`." }
-        }
-    }
-    if is_render && o.renders.is_empty() { fail Misuse { why: "`sculta render` requires `--out preview.png` or `--turntable N`" } }
-    for path in o.renders {
-        if extension_of(path) != "png" { fail Misuse { why: "${if is_render { "--out" } else { "--render" }} expects a .png path (got '$path')" } }
-    }
-    o
-}
-
 fn read_script(file: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
     let bytes = if file == "-" {
-        std.sys.Stdio.read_all_bytes(std.u64.MAX) catch { std.sys.IoError { .. } => fail fault("cannot read stdin") }
+        std.sys.Stdio.read_all_bytes(std.u64.MAX) catch { std.sys.IoError { kind, .. } => fail fault("stdin read failed: ${kind.message()}") }
     } else {
-        std.bytes.Bytes.from_vec(std.sys.Fs.read(file) catch { std.sys.IoError { .. } => fail fault("cannot read '$file'") })
+        std.bytes.Bytes.from_vec(std.sys.Fs.read(file) catch { std.sys.IoError { kind, .. } => fail fault("cannot read '$file': ${kind.message()}") })
     }
     let b = bytes.view_of()
     let start: u64 = if b.len() >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF { 3 } else { 0 }
@@ -177,14 +31,6 @@ fn report_failure(msg: str, warnings: [str], json: bool) needs { std.sys.Stdio }
     std.sys.Stdio.write_out("${w.finish()}\n")?
 }
 
-/// Much faster than `std.sys.Fs.write` for large files.
-fn write_file(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let fd = std.sys.Fs.open(path, .Truncate)?
-    let done = try std.sys.Fs.write_all(fd, bytes)
-    std.sys.Fs.close(move fd)?
-    done?
-}
-
 /// Write the files that were asked for.
 fn export_files(mut s: Scene, o: Options) needs { std.sys.Fs, Libm } fails { Fault } {
     // Refuse an unknown format before replacing any file.
@@ -196,19 +42,19 @@ fn export_files(mut s: Scene, o: Options) needs { std.sys.Fs, Libm } fails { Fau
     let shot = Shot { unit: s.state.unit.symbol(), ..o.shot.clone() }
     for path in o.outs {
         if extension_of(path) == "png" {
-            draw_preview(s, shot, path, o.whole_scene)?
+            draw_preview(mut s, shot, path, o.whole_scene)?
             continue
         }
         let what = if o.whole_scene { "scene export" } else { "export" }
-        let bytes = s.file_for(path, o.whole_scene) catch { Fault { msg, .. } => fail fault("$what failed: $msg") }
-        write_file(path, bytes) catch { std.sys.IoError { .. } => fail fault("$what failed: operation failed: create $path: cannot write the file") }
+        let bytes = s.file_for(path, .None, o.whole_scene) catch { Fault { msg, .. } => fail fault("$what failed: $msg") }
+        write_file(path, bytes) catch { std.sys.IoError { kind, .. } => fail fault("$what failed: operation failed: ${if o.whole_scene { "" } else { "create $path: " }}${kind.message()}") }
     }
-    for path in o.renders { draw_preview(s, shot, path, o.whole_scene)? }
+    for path in o.renders { draw_preview(mut s, shot, path, o.whole_scene)? }
 }
 
-fn draw_preview(s: Scene, shot: Shot, path: str, whole_scene: bool) needs { std.sys.Fs, Libm } fails { Fault } {
-    let bytes = s.preview(shot, whole_scene) catch { Fault { msg, .. } => fail fault("render failed: $msg") }
-    write_file(path, bytes) catch { std.sys.IoError { .. } => fail fault("render failed: write $path: cannot write the file") }
+fn draw_preview(mut s: Scene, shot: Shot, path: str, whole_scene: bool) needs { std.sys.Fs, Libm } fails { Fault } {
+    let bytes = s.preview(shot, .None, whole_scene) catch { Fault { msg, .. } => fail fault("render failed: $msg") }
+    write_file(path, bytes) catch { std.sys.IoError { kind, .. } => fail fault("render failed: write $path: ${kind.message()}") }
 }
 
 fn evaluate(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, Libm } fails { std.sys.IoError } {
@@ -218,62 +64,112 @@ fn evaluate(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, Libm } fails { 
             return 1
         }
     }
-    let start = std.perf.now_ns()
-    let e = Eval.new()
-    e.scene.strict = o.strict
-    e.scene.state.chord_tol = o.chord_tol
-    e.scene.state.pivot = o.pivot
-    e.scene.state.smooth_deg = o.smooth_deg
-    if o.unit is .Some(u) { e.scene.state.unit = u }
-    e.run(src) catch {
+    let s = Scene.new()
+    s.strict = o.strict
+    s.chord_tol = o.chord_tol
+    s.state.pivot = o.pivot
+    s.state.smooth_deg = o.smooth_deg
+    if o.unit is .Some(u) { s.state.unit = u }
+    let report = s.eval(src) catch {
         Fault { msg, strict } => {
             report_failure(msg, [], o.json)?
             return if o.strict && strict { 3 } else { 1 }
         }
     }
-    let report = e.scene.observe((std.perf.now_ns() - start).to_f64() / 1e6, [])
     if !o.outs.is_empty() || !o.renders.is_empty() {
-        if (if o.whole_scene { e.scene.helpers_text() } else { e.scene.left_out_text() }) is .Some(note) {
+        if o.whole_scene {
+            let names = s.helpers()
+            if !names.is_empty() { std.sys.Stdio.eprintln("NOTE: --scene includes ${names.len()} consumed helper part(s) [${std.text.join(names, ", ")}]; prefix helpers with '_' or call del() to omit them from multi-part exports.") }
+        } else if s.left_out() is .Some(x) {
+            let all = x.count + 1
+            let note = "scene has $all objects, but exported/rendered only the last part ('${x.last}') because --scene was not set (omitted: ${x.list}). Pass --scene to export/render all $all objects together."
             std.sys.Stdio.eprintln("NOTE: $note")
-            if o.json && !o.whole_scene { report.warnings.push(note) }
+            if o.json { report.warnings.push(note) }
         }
-        export_files(mut e.scene, o) catch {
+        export_files(mut s, o) catch {
             Fault { msg, .. } => {
                 report_failure(msg, report.warnings, o.json)?
                 return 1
             }
         }
     }
-    std.sys.Stdio.write_out(if o.json { "${e.scene.json(report)}\n" } else { "${report.text}\n" })?
+    std.sys.Stdio.write_out("${s.answer(report, o)}\n")?
+    if o.verb == .Lint && !o.json {
+        for w in report.warnings { std.sys.Stdio.eprintln("WARN: $w") }
+    }
     if o.strict && !report.ok { 3 } else { 0 }
+}
+
+/// What a finished script prints.
+fn Scene.answer(s: Scene, r: Report, o: Options) -> str needs { Libm } {
+    if !o.critique { return if o.json { s.json(r) } else { r.text.clone() } }
+    let findings = s.lint(o.lint)
+    if o.verb == .Lint {
+        if !o.json { return findings.text() }
+        return findings.json().with("warnings", json_strs(r.warnings)).with("boolean_approximate", .Bool(s.state.is_shifted)).print()
+    }
+    if o.json {
+        let all = parse_json(s.json(r)) catch { Fault { .. } => Json.Null }
+        return all.with("lint", findings.json()).print()
+    }
+    if findings.critique() is .Some(text) { "${r.text}\n$text" } else { r.text.clone() }
+}
+
+fn is_help_flag(a: str) -> bool { a == "-h" || a == "--help" }
+
+fn needs_help(args: [str]) -> bool {
+    for a in args {
+        if a == "--" { return false }
+        if is_help_flag(a) { return true }
+    }
+    false
+}
+
+const VERBS: [str; 6] = ["eval", "lint", "render", "spec", "mcp", "version"]
+
+/// Commands of the original that a later phase brings.
+const LATER_VERBS: [str; 5] = ["draw", "inspect", "convert", "ledger", "doctor"]
+
+fn is_in(name: str, names: [str]) -> bool { names.any({ x => x == name }) }
+
+fn unknown_verb(name: str) -> Misuse {
+    if is_in(name, LATER_VERBS) { return not_yet("`sculta $name`") }
+    Misuse { why: "unknown subcommand '$name'. Run ${if name == "docs" { "`sculta spec` for the language reference or " } else { "" }}`sculta --help`${if name == "docs" { " for usage" } else { "" }}." }
+}
+
+/// Run one command. Answers the exit code.
+fn dispatch(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, Libm } fails { std.sys.IoError, Misuse } {
+    let verb = if args.is_empty() { "help" } else { args[0].clone() }
+    let rest = args[std.num.min(args.len(), 1)..]
+    if verb == "help" || is_help_flag(verb) || (needs_help(rest) && !verb.starts_with("-")) {
+        let topic = if verb == "help" && !rest.is_empty() { rest[0].clone() } else { verb.clone() }
+        if topic != "help" && !is_help_flag(topic) && !is_in(topic, VERBS) { fail unknown_verb(topic) }
+        std.sys.Stdio.write_out(USAGE)?
+        return 0
+    }
+    match verb {
+        "version" | "--version" | "-V" => std.sys.Stdio.write_out("$NAME $VERSION (behaves as sculta 0.6.0)\n")?
+        "spec" => std.sys.Stdio.write_out("${spec_text(rest)?}\n")?
+        "eval" => return evaluate(parse_options(rest, .Eval)?)?
+        "lint" => return evaluate(parse_options(rest, .Lint)?)?
+        "render" => return evaluate(parse_options(rest, .Render)?)?
+        "mcp" => {
+            let server = Server.new(rest)?
+            server.serve()
+        }
+        _ => fail unknown_verb(verb)
+    }
+    0
 }
 
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, Libm } {
-        let args = std.os.args()
-        let verb = args.get_cloned(0) ?? "help"
-        if verb is "help" | "--help" | "-h" {
-            std.sys.Stdio.write_out(USAGE)?
-            return 0
-        }
-        if verb is "--version" | "-V" {
-            std.sys.Stdio.write_out("sculta-blood 0.1.0 (behaves as sculta 0.6.0)\n")?
-            return 0
-        }
-        if verb != "eval" && verb != "render" {
-            std.sys.Stdio.eprintln("ERR: unknown subcommand '$verb'. Run `sculta --help`.")
-            return 2
-        }
-        let options = parse_options(args.view_of()[1..], verb == "render") catch {
+        dispatch(std.os.args()) catch {
             Misuse { why } => {
                 std.sys.Stdio.eprintln("ERR: $why")
-                return 2
+                2
             }
+            _ => ?
         }
-        let size = options.shot.size
-        if preview_size(size) != size {
-            std.sys.Stdio.eprintln("WARN: --size $size is outside 128 to 2048; previews are rendered at ${preview_size(size)} px")
-        }
-        evaluate(options)?
     }
 }

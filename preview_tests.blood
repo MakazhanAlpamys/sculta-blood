@@ -17,7 +17,7 @@ fn Canvas.count(c: Canvas, color: [u8; 3]) -> u64 {
 
 fn why_not_drawn(src: str, shot: Shot) -> str needs { Libm } {
     let s = scene_of(src)
-    let _ = s.preview(shot, true) catch { Fault { msg, .. } => return msg }
+    let _ = s.preview(shot, .None, true) catch { Fault { msg, .. } => return msg }
     ""
 }
 

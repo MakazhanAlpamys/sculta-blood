@@ -268,8 +268,8 @@ fn Eval.scene_call(mut e: Eval, name: str, a: Args) -> Option<Val> needs { Libm 
             let .Some(v) = a.pos_first(0, ["tol", "tolerance", "error"]) else { fail fault("$ctx: missing chord error budget") }
             let tol = v.as_num(ctx)?
             if !(tol.is_finite() && tol > 0.0) { fail fault("$ctx: chord_tol requires a positive finite tolerance (got ${num(tol)})") }
-            e.scene.state.chord_tol = .Some(tol)
-            e.scene.state.chord_capped = false
+            e.scene.chord_tol = .Some(tol)
+            e.scene.chord_capped = false
         }
         "del" | "remove" => {
             let part = a.required_text(["name", "tag"], "part name")?

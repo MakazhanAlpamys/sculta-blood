@@ -9,7 +9,7 @@ fn scene_of(src: str) -> Scene needs { Libm } {
 
 fn exported(src: str, path: str, whole_scene: bool) -> std.bytes.Bytes needs { Libm } {
     let s = scene_of(src)
-    s.file_for(path, whole_scene) catch { Fault { .. } => std.bytes.Bytes.new() }
+    s.file_for(path, .None, whole_scene) catch { Fault { .. } => std.bytes.Bytes.new() }
 }
 
 /// The JSON of an exported GLB file.

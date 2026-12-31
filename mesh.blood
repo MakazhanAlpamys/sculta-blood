@@ -73,6 +73,8 @@ pub struct Mesh {
     pub pivot: Option<Pivot>
     /// Copies that were placed apart on purpose; lint reads it.
     pub placements: u64
+    /// What the script says is meant to be so: `SEATED`, `REVEAL`, `DISPLAY` and `SHEET`.
+    pub intents: u8
     /// Known to have no faces that pass through each other. Whatever moves a vertex or changes a
     /// face has to clear this.
     pub is_clear: bool
@@ -94,6 +96,7 @@ pub fn Mesh.new() -> Mesh {
         smooth_spans: []
         pivot: .None
         placements: 1
+        intents: 0
         is_clear: false
         shift: .None
     }

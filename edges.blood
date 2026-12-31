@@ -18,7 +18,7 @@ pub enum EdgeSel {
 }
 
 pub fn EdgeSel.parse(s: str) -> EdgeSel fails { Fault } {
-    let text = s.trim()
+    let text = bare(s)
     match std.text.ascii_lower_str(text) {
         "all" | "*" => return .All
         "vertical" | "vert" => return .Vertical

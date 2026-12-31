@@ -1,0 +1,434 @@
+namespace sculta
+
+/// Limits for `lint`, and what it reports besides. The defaults are the profile `general`.
+@derive(Copy)
+struct LintOptions {
+    /// Walls thinner than this share of the diagonal are thin.
+    thinnest: f64 = 0.005
+    /// How much longer than thick a rod and a sheet may be.
+    longest_rod: f64 = 45.0
+    longest_sheet: f64 = 200.0
+    /// Gaps below this share of the diagonal of both parts are too small to be meant.
+    small_gap: f64 = 3e-4
+    /// The same as a length.
+    tolerance: Option<f64> = .None
+    lists_apart: bool = false
+    has_raw_box: bool = false
+    /// Small parts may sit in large ones.
+    allows_seated: bool = false
+}
+
+fn LintOptions.of(profile: str) -> LintOptions fails { Fault } {
+    let name = std.text.ascii_lower_str(bare(profile))
+    match name {
+        "general" | "default" => LintOptions {}
+        "mechanical" | "mech" => LintOptions { longest_rod: 25.0, longest_sheet: 100.0, small_gap: 5e-4 }
+        "print" | "dfm" => LintOptions { thinnest: 0.01, longest_rod: 20.0, longest_sheet: 80.0, small_gap: 5e-4 }
+        "visual" | "prop" | "asset" => LintOptions { thinnest: 0.003, longest_rod: 80.0, longest_sheet: 300.0, allows_seated: true }
+        _ => fail fault("unknown lint profile '$name' (valid: general, mechanical, print, visual)")
+    }
+}
+
+/// How the surfaces may be meant to be, as the script says with `intent(...)`.
+const SEATED: u8 = 1
+const REVEAL: u8 = 2
+const DISPLAY: u8 = 4
+const SHEET: u8 = 8
+
+fn Mesh.add_intent(mut m: Mesh, name: str) fails { Fault } {
+    m.intents |= match std.text.ascii_lower_str(bare(name)) {
+        "seated" => SEATED
+        "reveal" => REVEAL
+        "display" => DISPLAY
+        "sheet" => SHEET
+        _ => fail fault("intent: unknown intent '$name' (accepted: seated, reveal, display, sheet)")
+    }
+}
+
+struct Finding {
+    is_warning: bool
+    code: str
+    part: str
+    message: str
+}
+
+fn warning(code: str, part: str, message: str) -> Finding { Finding { is_warning: true, code: code.clone(), part: part.clone(), message: message.clone() } }
+
+/// The finding when the script says that it is `intended`; an empty text means that it does not.
+fn Finding.unless(move f: Finding, intended: str) -> Finding {
+    if intended.is_empty() { return f }
+    f.is_warning = false
+    // The hint goes into the parentheses that end the message, if there are any.
+    f.message = if f.message.ends_with(")") { "${f.message[..f.message.len() - 1]}; intended: $intended)" } else { "${f.message} (intended: $intended)" }
+    f
+}
+
+@derive(Copy, Eq)
+enum Meeting {
+    Crossing
+    Touching
+    Near
+    Apart
+}
+
+/// How two parts or instances are placed to each other.
+struct Relation {
+    a: str
+    b: str
+    meeting: Meeting
+    distance: f64
+}
+
+struct LintReport {
+    is_clean: bool
+    findings: Vec<Finding>
+    relations: Vec<Relation>
+}
+
+/// Whether a part is a sound solid.
+fn Stats.is_solid(s: Stats) -> bool {
+    s.watertight && s.consistent_winding && s.non_manifold_edges == 0 && s.non_manifold_verts == 0 && s.nan_verts == 0 && !s.has_no_volume()
+}
+
+/// How many shells of a mesh are the walls of a closed hollow inside its own material.
+fn Mesh.count_hollows(m: Mesh) -> u64 needs { Libm } {
+    let islands = m.islands()
+    if islands.len() < 2 { return 0 }
+    let shells = Vec.new<(Vec<[V3; 3]>, Bounds)>()
+    let tris = Vec.new<Tri>()
+    for i in islands {
+        let shell = Vec.new<[V3; 3]>()
+        let box = Bounds.empty()
+        for f in i.faces {
+            tris.clear()
+            m.triangulate(f.to_u64(), mut tris)
+            for t in tris {
+                let v = [m.at(t.a), m.at(t.b), m.at(t.c)]
+                for p in v { box.include(p) }
+                shell.push(v)
+            }
+        }
+        shells.push((move shell, box))
+    }
+    let count: u64 = 0
+    for i in 0..shells.len() {
+        if shells[i].0.is_empty() { continue }
+        let p = shells[i].0[0][0]
+        let vol6: f64 = 0.0
+        for t in shells[i].0 { vol6 += t[0].sub(p).dot(t[1].sub(p).cross(t[2].sub(p))) }
+        if vol6 >= 0.0 { continue }
+        let angle: f64 = 0.0
+        for k in 0..shells.len() {
+            if k == i || !shells[k].1.overlaps(Bounds { min: p, max: p }, 0.0) { continue }
+            for t in shells[k].0 { angle += half_angle(t, p) }
+        }
+        if angle / (2.0 * PI) > 0.5 { count += 1 }
+    }
+    count
+}
+
+/// Half the solid angle of a triangle seen from `p`.
+fn half_angle(t: [V3; 3], p: V3) -> f64 needs { Libm } {
+    let a = t[0].sub(p)
+    let b = t[1].sub(p)
+    let c = t[2].sub(p)
+    let la = a.length()
+    let lb = b.length()
+    let lc = c.length()
+    Libm.atan2(a.dot(b.cross(c)), la * lb * lc + a.dot(b) * lc + b.dot(c) * la + c.dot(a) * lb)
+}
+
+/// Check the shape of one part. `objects` is how many parts and instance sets there are.
+fn lint_shape(name: str, m: Mesh, s: Stats, objects: u64, o: LintOptions, mut out: Vec<Finding>) needs { Libm } {
+    if !s.is_solid() {
+        out.push(warning("INVALID_SOLID", name, "non-manifold/open solid (WT=${s.watertight} CW=${s.consistent_winding} NM=${s.non_manifold_edges} NMV=${s.non_manifold_verts} B=${s.boundary_edges})"))
+        return
+    }
+    let is_text = s.faces > 0 && s.tags.any({ t => t.0 == "text" && t.1 == s.faces })
+    let expected = std.num.max(m.placements, 1)
+    if s.components > expected && !is_text {
+        let bodies = s.components - std.num.min(m.count_hollows(), s.components)
+        if bodies > expected { out.push(warning("FLOATING_SHELL", name, "$bodies disconnected shells in one part (overlap/union or split into named parts)")) }
+    }
+    let share = s.degenerate_faces.to_f64() / std.num.max(s.faces, 1).to_f64()
+    if share > 0.005 {
+        out.push(warning("DEGENERATE_FACES", name, "${s.degenerate_faces}/${s.faces} micro-sliver faces (${fixed(share * 100.0, 2)}% > ${fixed(0.005f64 * 100.0, 2)}%)"))
+    }
+    let size = s.bounds.size()
+    let dims = [size.x, size.y, size.z]
+    dims.sort_by({ a, b => if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal } })
+    let diagonal = (dims[0] * dims[0] + dims[1] * dims[1] + dims[2] * dims[2]).sqrt()
+    if diagonal > 1e-12 && s.surface_area > 1e-18 {
+        let wall = 2.0 * s.signed_volume.abs() / s.surface_area / diagonal
+        if wall < o.thinnest {
+            let meant = if m.intents & DISPLAY != 0 { "display" } else if m.intents & SHEET != 0 { "sheet" } else { "" }
+            out.push(warning("THIN_WALL", name, "paper-thin geometry (wall_proxy=${fixed(wall, 4)} < ${fixed(o.thinnest, 4)})").unless(meant))
+        }
+    }
+    if dims[0] > 1e-12 {
+        let ratio = dims[2] / dims[0]
+        let limit = if dims[1] >= 3.0 * dims[0] { o.longest_sheet } else { o.longest_rod }
+        if ratio > limit {
+            out.push(warning("EXTREME_ASPECT", name, "extreme aspect ratio (${fixed(ratio, 1)}:1 > ${fixed(limit, 1)}:1)").unless(if m.intents & DISPLAY != 0 { "display" } else { "" }))
+        }
+    }
+    if o.has_raw_box && objects == 1 && s.faces == 6 && s.verts == 8 {
+        out.push(Finding { is_warning: false, code: "RAW_BOX", part: name.clone(), message: "un-beveled raw 6-face CAD box (consider bevel() or feature detail)" })
+    }
+}
+
+/// A part or an instance on its place.
+struct PlacedPart {
+    name: str
+    mesh: u32
+    place: Placement
+    box: Bounds
+    /// The placed mesh and its triangles, made when they are needed.
+    solid: Option<Solid>
+}
+
+struct Solid {
+    mesh: Mesh
+    block: Block
+}
+
+fn Scene.solid_of(s: Scene, b: PlacedPart) -> Solid {
+    let mesh = s.meshes.at(b.mesh).placed(b.place)
+    let panels = mesh.panels()
+    Solid { mesh: move mesh, block: Block.new(move panels, b.box) }
+}
+
+/// How `a` and `b` meet, where gaps below `small` count as near.
+fn meeting_of(mut a: Solid, mut b: Solid, small: f64, scale: f64) -> (Meeting, f64) needs { Libm } {
+    let box_a = a.block.box
+    let box_b = b.block.box
+    let touch = (1e-5 * box_a.size().length().max(box_b.size().length()).max(1e-12)).min(1e-5)
+    let has_index = b.block.panels.len() > 24 && a.block.panels.len() > 8
+    let sq = smallest_gap(a.block.panels, b.block.panels, if has_index { .Some(b.block.tree.clone()) } else { .None }, box_b).sq
+    let meets = sq < touch * touch
+    if !meets && sq.is_finite() && box_a.overlaps(box_b, 0.0) {
+        meets = a.mesh.has_piece_within(b.block.panels, box_b) || b.mesh.has_piece_within(a.block.panels, box_a)
+    }
+    if !meets {
+        let distance = sq.sqrt()
+        return (if distance > 0.0 && distance < small { .Near } else { .Apart }, distance)
+    }
+    let least = 1e-4 * scale
+    let x = box_a.max.x.min(box_b.max.x) - box_a.min.x.max(box_b.min.x)
+    let y = box_a.max.y.min(box_b.max.y) - box_a.min.y.max(box_b.min.y)
+    let z = box_a.max.z.min(box_b.max.z) - box_a.min.z.max(box_b.min.z)
+    if x <= least || y <= least || z <= least { return (.Touching, 0.0) }
+    (if is_deep(mut a.block, mut b.block, scale) { .Crossing } else { .Touching }, 0.0)
+}
+
+fn Scene.meeting(s: Scene, mut bodies: Vec<PlacedPart>, i: u64, k: u64, o: LintOptions) -> (Meeting, f64) needs { Libm } {
+    let box_a = bodies[i].box
+    let box_b = bodies[k].box
+    if !box_a.is_valid() || !box_b.is_valid() { return (.Apart, INF) }
+    let both = box_a
+    both.join(box_b)
+    let scale = both.size().length().max(1e-9)
+    let small = if o.tolerance is .Some(t) { t.max(1e-12) } else { o.small_gap * scale }
+    let apart = box_a.gap_sq(box_b)
+    if apart > small * small { return (.Apart, apart.sqrt()) }
+    let a = bodies[i].solid.take() ?? s.solid_of(bodies[i])
+    let b = bodies[k].solid.take() ?? s.solid_of(bodies[k])
+    let found = meeting_of(mut a, mut b, small, scale)
+    bodies[i].solid = .Some(move a)
+    bodies[k].solid = .Some(move b)
+    found
+}
+
+/// More pairs than this are not looked at, and as many more are counted at least.
+const MAX_PAIRS: u64 = 4096
+const MAX_COUNTED: u64 = 65536
+
+/// Which pairs of bodies may touch, how many more there are, and whether that number is complete.
+struct Pairs {
+    list: Vec<(u64, u64)>
+    skipped: u64 = 0
+    is_counted: bool = true
+}
+
+fn close_pairs(bodies: [PlacedPart], o: LintOptions) -> Pairs {
+    let all = Bounds.empty()
+    for b in bodies { all.join(b.box) }
+    // No pair counts as near over a longer distance.
+    let margin = if o.lists_apart { INF } else if o.tolerance is .Some(t) { t.max(1e-12) } else { o.small_gap * all.size().length().max(1e-9) }
+    let out = Pairs { list: [] }
+    let left = MAX_COUNTED
+    let n = bodies.len()
+    for i in 0..n {
+        for k in i + 1..n {
+            if out.skipped > 0 {
+                if left == 0 {
+                    out.is_counted = false
+                    return out
+                }
+                left -= 1
+            }
+            if bodies[k].box.min.x > bodies[i].box.max.x + margin { break }
+            if !o.lists_apart && !bodies[i].box.overlaps(bodies[k].box, margin) { continue }
+            if out.list.len() == MAX_PAIRS {
+                if o.lists_apart {
+                    out.skipped = n * (n - 1) / 2 - MAX_PAIRS
+                    return out
+                }
+                out.skipped += 1
+                continue
+            }
+            out.list.push(if bodies[i].name <= bodies[k].name { (i, k) } else { (k, i) })
+        }
+    }
+    out
+}
+
+fn text_order(a: str, b: str) -> std.Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+
+/// Everything that can be placed, from the lowest x on.
+fn Scene.bodies(s: Scene) -> Vec<PlacedPart> {
+    let out = Vec.new<PlacedPart>()
+    for p in s.state.parts {
+        if s.state.consumed.contains(p.name) { continue }
+        out.push(PlacedPart { name: p.name.clone(), mesh: p.mesh, place: AT_ORIGIN, box: p.stats.bounds, solid: .None })
+    }
+    for x in s.state.sets {
+        let own = s.meshes.at(x.mesh).bounds()
+        for i in 0..x.places.len() {
+            let box = own
+            if own.is_valid() {
+                box = Bounds.empty()
+                for a in [own.min.x, own.max.x] {
+                    for b in [own.min.y, own.max.y] {
+                        for c in [own.min.z, own.max.z] { box.include(if x.places[i].is_nothing() { v3(a, b, c) } else { x.places[i].apply(v3(a, b, c)) }) }
+                    }
+                }
+            }
+            out.push(PlacedPart { name: x.node(i), mesh: x.mesh, place: x.places[i], box, solid: .None })
+        }
+    }
+    out.sort_by({ a, b => if a.box.min.x < b.box.min.x { Ordering.Less } else if a.box.min.x > b.box.min.x { Ordering.Greater } else { text_order(a.name, b.name) } })
+    out
+}
+
+/// Look for shapes that are probably mistakes, and for parts that overlap or almost touch.
+fn Scene.lint(s: Scene, o: LintOptions) -> LintReport needs { Libm } {
+    let out = Vec.new<Finding>()
+    if s.state.is_shifted { out.push(warning("SCULTA_BOOLEAN_APPROXIMATE", "scene", "A Boolean used a shifted tool. Its displacement does not bound the output error.")) }
+    for text in s.ridges { out.push(warning("SUBSURF_SEAM_WRINKLE", "scene", text)) }
+    let objects = s.state.sets.len()
+    for p in s.state.parts {
+        if !s.state.consumed.contains(p.name) { objects += 1 }
+    }
+    if objects == 0 { out.push(warning("EMPTY_SCENE", "scene", "no parts or instances to check")) }
+    for p in s.state.parts {
+        if s.state.consumed.contains(p.name) { continue }
+        let m = s.meshes.at(p.mesh)
+        lint_shape(p.name, m, p.stats, objects, o, mut out)
+        if p.is_proven || !p.stats.is_solid() { continue }
+        if p.stats.components > 1 && m.find_overlap() == .Overlap {
+            out.push(warning("OVERLAPPING_SHELLS", p.name, "overlapping multi-shell mesh (${p.stats.components} components overlap; boolean-union or split)"))
+        } else if m.find_crossing(FULL_BUDGET).0 == .Overlap {
+            out.push(warning("SELF_INTERSECTION", p.name, "self-intersecting surface (faces of one shell pass through each other)"))
+        }
+    }
+    for x in s.state.sets {
+        let m = s.meshes.at(x.mesh)
+        let stats = m.stats()
+        lint_shape(x.name, m, stats, objects, o, mut out)
+        if !stats.is_solid() { continue }
+        if stats.components > 1 && m.find_overlap() == .Overlap {
+            out.push(warning("OVERLAPPING_SHELLS", x.name, "instance prototype has overlapping shells (${stats.components} components)"))
+        } else if m.find_crossing(FULL_BUDGET).0 == .Overlap {
+            out.push(warning("SELF_INTERSECTION", x.name, "self-intersecting instance prototype"))
+        }
+    }
+
+    let bodies = s.bodies()
+    let pairs = close_pairs(bodies, o)
+    pairs.list.sort_by({ p, q =>
+        let first = text_order(bodies[p.0].name, bodies[q.0].name)
+        if first == Ordering.Equal { text_order(bodies[p.1].name, bodies[q.1].name) } else { first }
+    })
+    let relations = Vec.new<Relation>()
+    for (i, k) in pairs.list {
+        let (meeting, distance) = s.meeting(mut bodies, i, k, o)
+        let a = bodies[i].name.clone()
+        let b = bodies[k].name.clone()
+        let intents = s.meshes.at(bodies[i].mesh).intents | s.meshes.at(bodies[k].mesh).intents
+        let both = "$a<->$b"
+        if meeting == .Crossing {
+            if intents & SEATED != 0 {
+                out.push(warning("PART_INTERSECTION", both, "parts volumetrically interpenetrate").unless("seated"))
+            } else if !(o.allows_seated && is_much_smaller(bodies[i], bodies[k])) {
+                out.push(warning("PART_INTERSECTION", both, "parts volumetrically interpenetrate (add clearance or boolean-union)"))
+            }
+        }
+        if meeting == .Near {
+            let gap = "micro-gap (min_dist=${fixed(distance, 5)})"
+            out.push(if intents & REVEAL != 0 { warning("GRAZING_GAP", both, gap).unless("reveal") } else { warning("GRAZING_GAP", both, "unintended $gap; seat flush with on()/align() or widen clearance") })
+        }
+        if meeting != .Apart || o.lists_apart { relations.push(Relation { a, b, meeting, distance }) }
+    }
+    if pairs.skipped > 0 {
+        let counts = if pairs.is_counted { "$MAX_PAIRS of ${MAX_PAIRS + pairs.skipped} candidate pairs checked, ${pairs.skipped} skipped" } else { "$MAX_PAIRS candidate pairs checked, at least ${pairs.skipped} skipped" }
+        out.push(warning("CONTACT_CHECK_INCOMPLETE", "scene", "$counts. Contacts may be missing; lint fewer parts at a time"))
+    }
+    let is_clean = !out.any({ f => f.is_warning || !f.message.contains("intended:") })
+    LintReport { is_clean, findings: move out, relations: move relations }
+}
+
+/// Whether one body has less than 15% of the volume of the other.
+fn is_much_smaller(a: PlacedPart, b: PlacedPart) -> bool {
+    let va = if a.solid is .Some(x) { x.mesh.signed_volume().abs() } else { 0.0 }
+    let vb = if b.solid is .Some(x) { x.mesh.signed_volume().abs() } else { 0.0 }
+    va.max(vb) > 1e-12 && va.min(vb) < 0.15 * va.max(vb)
+}
+
+fn Finding.level(f: Finding) -> str { if f.is_warning { "WARN" } else { "INFO" } }
+
+/// The findings as `eval --critique` prints them; nothing for a scene without any.
+fn LintReport.critique(r: LintReport) -> Option<str> {
+    let lines = Vec.new<str>()
+    // `eval` has already said that the scene has no parts.
+    for f in r.findings {
+        if f.code != "EMPTY_SCENE" { lines.push("lint[${f.level()}|${f.code}]: ${f.part}: ${f.message}") }
+    }
+    if lines.is_empty() { .None } else { .Some(std.text.join(lines, "\n")) }
+}
+
+fn LintReport.json(r: LintReport) -> Json {
+    let findings = Vec.new<Json>()
+    for f in r.findings {
+        findings.push(json_object([("severity", json_str(if f.is_warning { "warn" } else { "info" })), ("code", json_str(f.code)), ("part", json_str(f.part)), ("message", json_str(f.message))]))
+    }
+    let contacts = Vec.new<Json>()
+    for x in r.relations {
+        let kind = match x.meeting {
+            .Crossing => "Intersecting"
+            .Touching => "FlushContact"
+            .Near => "NearGap"
+            .Apart => "Disjoint"
+        }
+        contacts.push(json_object([("a", json_str(x.a)), ("b", json_str(x.b)), ("kind", json_str(kind)), ("min_distance", json_real(x.distance))]))
+    }
+    json_object([("clean", .Bool(r.is_clean)), ("findings", .List(move findings)), ("contacts", .List(move contacts))])
+}
+
+fn LintReport.text(r: LintReport) -> str {
+    let out = if r.findings.is_empty() { "OK lint: 0 findings" } else { "LINT: ${r.findings.len()} finding(s)" }
+    for f in r.findings { out.push("\n- [${f.level()}|${f.code}] ${f.part}: ${f.message}") }
+    if r.relations.is_empty() { return out }
+    let all = Vec.new<str>()
+    for x in r.relations {
+        let kind = match x.meeting {
+            .Crossing => "INTERSECTING"
+            .Touching => "CONTACT"
+            .Near => "NEAR_GAP"
+            .Apart => "DISJOINT"
+        }
+        all.push("${x.a}<->${x.b}=$kind${if x.distance > 0.0 { "(${fixed(x.distance, 4)})" } else { "" }}")
+    }
+    out.push("\ncontacts: ${std.text.join(all, ", ")}")
+    out
+}

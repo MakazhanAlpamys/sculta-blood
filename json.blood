@@ -1,0 +1,385 @@
+namespace sculta
+
+/// A JSON value. Objects are sorted by key, as the reference prints them.
+enum Json {
+    Null
+    Bool(bool)
+    Num(JsonNum)
+    Text(str)
+    List(Vec<Json>)
+    Object(Map<str, Json>)
+}
+
+struct JsonNum {
+    value: f64
+    /// How the reference prints the number.
+    text: str
+}
+
+fn json_int(n: u64) -> Json { .Num(JsonNum { value: n.to_f64(), text: "$n" }) }
+
+/// Numbers that JSON cannot express become `null`.
+fn json_real(x: f64) -> Json { if x.is_finite() { .Num(JsonNum { value: x, text: json_num(x) }) } else { .Null } }
+
+fn json_str(s: str) -> Json { .Text(s.clone()) }
+
+fn json_strs(items: [str]) -> Json {
+    let out = Vec.new<Json>()
+    for x in items { out.push(json_str(x)) }
+    .List(move out)
+}
+
+fn json_list(move items: Vec<Json>) -> Json { .List(move items) }
+
+fn json_object(move fields: Vec<(str, Json)>) -> Json {
+    let m = Map.new<str, Json>()
+    for (key, value) in move fields { m.insert(key, value) }
+    .Object(move m)
+}
+
+/// An object with one more field.
+fn Json.with(move j: Json, key: str, move value: Json) -> Json {
+    match move j {
+        .Object(m) => {
+            let all = move m
+            all.insert(key.clone(), move value)
+            .Object(move all)
+        }
+        other => other
+    }
+}
+
+/// The field `key` of an object.
+fn Json.get(j: Json, key: str) -> Option<view Json> {
+    let .Object(m) = j else { return .None }
+    m.get_view(key)
+}
+
+/// The field `key`, or null without it.
+fn Json.field(j: Json, key: str) -> Json { if j.get(key) is .Some(v) { v.to_owned() } else { .Null } }
+
+/// Whether the field `key` is this text.
+fn Json.says(j: Json, key: str, text: str) -> bool { if j.text_at(key) is .Some(s) { s == text } else { false } }
+
+/// The text in the field `key`, if there is one and it is a text.
+fn Json.text_at(j: Json, key: str) -> Option<str> { if j.get(key) is .Some(v) { v.as_text() } else { .None } }
+
+/// The elements of a list, or none for anything else.
+fn Json.items(j: Json) -> Vec<Json> { if j is .List(xs) { xs.clone() } else { [] } }
+
+/// The names of the fields of an object in order.
+fn Json.keys(j: Json) -> Vec<str> {
+    let .Object(m) = j else { return [] }
+    let out = m.keys()
+    out.sort()
+    out
+}
+
+fn Json.as_text(j: Json) -> Option<str> { if j is .Text(s) { .Some(s.clone()) } else { .None } }
+
+fn Json.put(j: Json, mut out: std.bytes.Bytes) {
+    match j {
+        .Null => out.push_str("null")
+        .Bool(b) => out.push_str(if b { "true" } else { "false" })
+        .Num(n) => out.push_str(n.text)
+        .Text(s) => std.json.push_str(mut out, s)
+        .List(xs) => {
+            out.push_byte('[')
+            for i in 0..xs.len() {
+                if i > 0 { out.push_byte(',') }
+                xs[i].put(mut out)
+            }
+            out.push_byte(']')
+        }
+        .Object(m) => {
+            let keys = j.keys()
+            out.push_byte('{')
+            for i in 0..keys.len() {
+                if i > 0 { out.push_byte(',') }
+                std.json.push_str(mut out, keys[i])
+                out.push_byte(':')
+                if m.get_view(keys[i]) is .Some(v) { v.put(mut out) }
+            }
+            out.push_byte('}')
+        }
+    }
+}
+
+fn Json.print(j: Json) -> str {
+    let out = std.bytes.Bytes.new()
+    j.put(mut out)
+    out.into_str_lossy()
+}
+
+/// Reads JSON and explains mistakes in the words of the Rust library `serde_json`.
+struct JsonReader {
+    src: Vec<u8>
+    at: u64
+    depth: u64
+}
+
+fn parse_json(text: str) -> Json fails { Fault } {
+    let r = JsonReader { src: std.bytes.of_str(text), at: 0, depth: 0 }
+    let v = r.value()?
+    if r.next_byte() is .Some(_) { fail r.wrong_here("trailing characters") }
+    v
+}
+
+/// The message with the position after `end` bytes.
+fn JsonReader.wrong(r: JsonReader, why: str, end: u64) -> Fault {
+    let line: u64 = 1
+    let start: u64 = 0
+    for i in 0..std.num.min(end, r.src.len()) {
+        if r.src[i] == '\n' {
+            line += 1
+            start = i + 1
+        }
+    }
+    fault("$why at line $line column ${end - start}")
+}
+
+/// A mistake in the byte that was read last.
+fn JsonReader.wrong_last(r: JsonReader, why: str) -> Fault { r.wrong(why, r.at) }
+
+/// A mistake in the byte that would be read next.
+fn JsonReader.wrong_here(r: JsonReader, why: str) -> Fault { r.wrong(why, std.num.min(r.at + 1, r.src.len())) }
+
+fn JsonReader.peek(r: JsonReader) -> u8 { if r.at < r.src.len() { r.src[r.at] } else { 0 } }
+
+/// Skip space and answer the byte after it without reading it.
+fn JsonReader.next_byte(mut r: JsonReader) -> Option<u8> {
+    while r.at < r.src.len() {
+        let c = r.src[r.at]
+        if !(c == ' ' || c == '\n' || c == '\t' || c == '\r') { return .Some(c) }
+        r.at += 1
+    }
+    .None
+}
+
+fn JsonReader.value(mut r: JsonReader) -> Json fails { Fault } {
+    let .Some(c) = r.next_byte() else { fail r.wrong_here("EOF while parsing a value") }
+    match c {
+        'n' => {
+            r.word("null")?
+            .Null
+        }
+        't' => {
+            r.word("true")?
+            .Bool(true)
+        }
+        'f' => {
+            r.word("false")?
+            .Bool(false)
+        }
+        '"' => {
+            r.at += 1
+            .Text(r.string()?)
+        }
+        '[' => r.list()?
+        '{' => r.object()?
+        _ => {
+            if c != '-' && !is_digit(c) { fail r.wrong_here("expected value") }
+            .Num(r.number()?)
+        }
+    }
+}
+
+fn JsonReader.word(mut r: JsonReader, word: str) fails { Fault } {
+    r.at += 1
+    for i in 1..word.len() {
+        if r.at == r.src.len() { fail r.wrong_last("EOF while parsing a value") }
+        r.at += 1
+        if r.src[r.at - 1] != word.byte(i) { fail r.wrong_last("expected ident") }
+    }
+}
+
+fn JsonReader.digits(mut r: JsonReader) -> u64 {
+    let from = r.at
+    while is_digit(r.peek()) { r.at += 1 }
+    r.at - from
+}
+
+/// Whether a number is not zero.
+fn has_digit(b: [u8]) -> bool { b.any({ c => c >= '1' && c <= '9' }) }
+
+fn JsonReader.number(mut r: JsonReader) -> JsonNum fails { Fault } {
+    let from = r.at
+    if r.peek() == '-' { r.at += 1 }
+    let first = r.at
+    if r.digits() == 0 {
+        if r.at == r.src.len() { fail r.wrong_last("EOF while parsing a value") }
+        r.at += 1
+        fail r.wrong_last("invalid number")
+    }
+    if r.src[first] == '0' && r.at > first + 1 {
+        r.at = first + 1
+        fail r.wrong_here("invalid number")
+    }
+    if r.peek() == '.' {
+        r.at += 1
+        if r.digits() == 0 { fail r.wrong_here(if r.at < r.src.len() { "invalid number" } else { "EOF while parsing a value" }) }
+    }
+    if r.peek() == 'e' || r.peek() == 'E' {
+        r.at += 1
+        let is_small = r.peek() == '-'
+        if r.peek() == '+' || is_small { r.at += 1 }
+        let start = r.at
+        if r.digits() == 0 {
+            if r.at == r.src.len() { fail r.wrong_last("EOF while parsing a value") }
+            r.at += 1
+            fail r.wrong_last("invalid number")
+        }
+        // Too large an exponent is noticed at the digit that makes it so.
+        let exp: u64 = 0
+        for i in start..r.at {
+            exp = std.num.min(exp * 10 + (r.src[i] - '0').to_u64(), 10_000_000_000)
+            if exp <= std.i32.MAX.to_u64() || is_small || !has_digit(r.src.view_of()[first..start]) { continue }
+            r.at = i + 1
+            fail r.wrong_last("number out of range")
+        }
+    }
+    let text = std.text.from_utf8_slice(r.src.view_of()[from..r.at]) catch { std.Malformed { .. } => fail r.wrong_last("invalid number") }
+    let value = read_json_number(text)
+    if !value.is_finite() { fail r.wrong_last("number out of range") }
+    JsonNum { value, text: reprinted(text) }
+}
+
+fn JsonReader.list(mut r: JsonReader) -> Json fails { Fault } {
+    r.enter()?
+    let out = Vec.new<Json>()
+    loop {
+        let .Some(c) = r.next_byte() else { fail r.wrong_here("EOF while parsing a list") }
+        if c == ']' { break }
+        if !out.is_empty() {
+            if c != ',' { fail r.wrong_here("expected `,` or `]`") }
+            r.at += 1
+            let .Some(next) = r.next_byte() else { fail r.wrong_here("EOF while parsing a value") }
+            if next == ']' { fail r.wrong_here("trailing comma") }
+        }
+        out.push(r.value()?)
+    }
+    r.at += 1
+    r.depth -= 1
+    .List(move out)
+}
+
+/// Lists and objects may be nested 127 deep.
+fn JsonReader.enter(mut r: JsonReader) fails { Fault } {
+    r.depth += 1
+    if r.depth == 128 { fail r.wrong_here("recursion limit exceeded") }
+    r.at += 1
+}
+
+fn JsonReader.object(mut r: JsonReader) -> Json fails { Fault } {
+    r.enter()?
+    let out = Map.new<str, Json>()
+    let is_first = true
+    loop {
+        let .Some(c) = r.next_byte() else { fail r.wrong_here("EOF while parsing an object") }
+        if c == '}' { break }
+        if !is_first {
+            if c != ',' { fail r.wrong_here("expected `,` or `}`") }
+            r.at += 1
+            let .Some(next) = r.next_byte() else { fail r.wrong_here("EOF while parsing a value") }
+            if next == '}' { fail r.wrong_here("trailing comma") }
+            c = next
+        }
+        is_first = false
+        if c != '"' { fail r.wrong_here("key must be a string") }
+        r.at += 1
+        let key = r.string()?
+        let .Some(colon) = r.next_byte() else { fail r.wrong_here("EOF while parsing an object") }
+        if colon != ':' { fail r.wrong_here("expected `:`") }
+        r.at += 1
+        let value = r.value()?
+        out.insert(key, move value)
+    }
+    r.at += 1
+    r.depth -= 1
+    .Object(move out)
+}
+
+/// The rest of a string after its first quote.
+fn JsonReader.string(mut r: JsonReader) -> str fails { Fault } {
+    let out = std.bytes.Bytes.new()
+    loop {
+        if r.at == r.src.len() { fail r.wrong_last("EOF while parsing a string") }
+        let c = r.src[r.at]
+        r.at += 1
+        if c == '"' { break }
+        if c < 32 { fail r.wrong_last("control character (\\u0000-\\u001F) found while parsing a string") }
+        if c != '\\' {
+            out.push_byte(c)
+            continue
+        }
+        if r.at == r.src.len() { fail r.wrong_last("EOF while parsing a string") }
+        let e = r.src[r.at]
+        r.at += 1
+        match e {
+            '"' | '\\' | '/' => out.push_byte(e)
+            'b' => out.push_byte(8)
+            'f' => out.push_byte(12)
+            'n' => out.push_byte('\n')
+            'r' => out.push_byte('\r')
+            't' => out.push_byte('\t')
+            'u' => push_utf8(mut out, r.unicode()?)
+            _ => fail r.wrong_last("invalid escape")
+        }
+    }
+    out.to_str() catch { std.Malformed { .. } => fail r.wrong_last("invalid unicode code point") }
+}
+
+fn JsonReader.hex4(mut r: JsonReader) -> u32 fails { Fault } {
+    if r.at + 4 > r.src.len() {
+        r.at = r.src.len()
+        fail r.wrong_last("EOF while parsing a string")
+    }
+    r.at += 4
+    let n: u32 = 0
+    for i in r.at - 4..r.at {
+        let c = std.text.ascii_lower(r.src[i])
+        if is_digit(c) {
+            n = n * 16 + (c - '0').to_u32()
+        } else if c >= 'a' && c <= 'f' {
+            n = n * 16 + (c - 'a').to_u32() + 10
+        } else {
+            fail r.wrong_last("invalid escape")
+        }
+    }
+    n
+}
+
+/// The character of an escape after `\u`. Characters above U+FFFF take two escapes.
+fn JsonReader.unicode(mut r: JsonReader) -> u32 fails { Fault } {
+    let high = r.hex4()?
+    if high >= 0xDC00 && high <= 0xDFFF { fail r.wrong_last("lone leading surrogate in hex escape") }
+    if high < 0xD800 || high > 0xDBFF { return high }
+    let rest: [u8; 2] = ['\\', 'u']
+    for want in rest {
+        if r.at == r.src.len() { fail r.wrong_last("EOF while parsing a string") }
+        r.at += 1
+        if r.src[r.at - 1] != want { fail r.wrong_last("unexpected end of hex escape") }
+    }
+    let low = r.hex4()?
+    if low < 0xDC00 || low > 0xDFFF { fail r.wrong_last("lone leading surrogate in hex escape") }
+    0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00)
+}
+
+fn push_utf8(mut out: std.bytes.Bytes, c: u32) {
+    if c < 0x80 {
+        out.push_byte(c.to_u8())
+        return
+    }
+    if c < 0x800 {
+        out.push_byte((0xC0 | c >> 6).to_u8())
+    } else {
+        if c < 0x10000 {
+            out.push_byte((0xE0 | c >> 12).to_u8())
+        } else {
+            out.push_byte((0xF0 | c >> 18).to_u8())
+            out.push_byte((0x80 | (c >> 12 & 0x3F)).to_u8())
+        }
+        out.push_byte((0x80 | (c >> 6 & 0x3F)).to_u8())
+    }
+    out.push_byte((0x80 | (c & 0x3F)).to_u8())
+}

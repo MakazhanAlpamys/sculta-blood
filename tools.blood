@@ -1,0 +1,290 @@
+namespace sculta
+
+/// What a tool answers to an agent.
+struct Answer {
+    is_error: bool
+    text: str
+    /// PNG files to show.
+    images: Vec<std.bytes.Bytes>
+}
+
+fn answer_of(text: str) -> Answer { Answer { is_error: false, text: text.clone(), images: [] } }
+
+/// Why a tool did nothing, or not everything, in the words the agent reads.
+struct Refused { text: str }
+
+fn refuse(why: str) -> Refused { Refused { text: "ERR: $why" } }
+
+// The arguments of a tool. One that is missing or `null` counts as not given, but one of the wrong
+// kind is an error instead of quietly meaning the default.
+
+fn wrong_kind(key: str, kind: str, given: Json) -> Refused { refuse("'$key' must be $kind, got ${given.print()}") }
+
+fn Json.flag(j: Json, key: str) -> Option<bool> fails { Refused } {
+    let .Some(v) = j.get(key) else { return .None }
+    match v {
+        .Null => .None
+        .Bool(b) => .Some(b)
+        _ => fail wrong_kind(key, "a boolean", v)
+    }
+}
+
+fn Json.words(j: Json, key: str) -> Option<str> fails { Refused } {
+    let .Some(v) = j.get(key) else { return .None }
+    match v {
+        .Null => .None
+        .Text(s) => .Some(s.clone())
+        _ => fail wrong_kind(key, "a string", v)
+    }
+}
+
+/// A name, without the space around it. An empty one counts as not given.
+fn Json.name_at(j: Json, key: str) -> Option<str> fails { Refused } {
+    let name = bare(j.words(key)? ?? "")
+    if name.is_empty() { .None } else { .Some(name) }
+}
+
+/// Add the paths in a list to `out`, each once.
+fn push_paths(list: Json, key: str, mut out: Vec<str>) fails { Refused } {
+    for x in list.items() {
+        let path = bare(x.as_text() ?? "")
+        if path.is_empty() { fail refuse("every entry in '$key' must be a non-empty string") }
+        if !out.contains(path) { out.push(path) }
+    }
+}
+
+/// The files that `eval` writes when it is done.
+fn paths_after_eval(args: Json) -> Vec<str> fails { Refused } {
+    let out = Vec.new<str>()
+    let .Some(given) = args.get("out") else { return out }
+    match given {
+        .Null => {}
+        .Text(s) => {
+            if bare(s).is_empty() { fail refuse("'out' path must be non-empty") }
+            out.push(bare(s))
+        }
+        .List(_) => push_paths(given, "out", mut out)?
+        _ => fail refuse("'out' must be a path string or array of path strings")
+    }
+    out
+}
+
+fn paths_to_export(args: Json) -> Vec<str> fails { Refused } {
+    let out = Vec.new<str>()
+    if args.get("path") is .Some(given) {
+        let path = bare(given.as_text() ?? "")
+        if path.is_empty() { fail refuse("'path' must be a non-empty string") }
+        out.push(path)
+    }
+    if args.get("paths") is .Some(given) {
+        if !(given is .List(_)) { fail refuse("'paths' must be an array of non-empty strings") }
+        push_paths(given, "paths", mut out)?
+    }
+    if out.is_empty() { fail refuse("missing 'path' or non-empty 'paths'") }
+    out
+}
+
+/// What to export and how to draw it.
+struct Order {
+    part: Option<str>
+    whole_scene: bool
+    shot: Shot
+    /// Show previews to the agent besides writing them.
+    is_inline: bool
+}
+
+/// Read the options of an export. `eval` does this before it changes the scene.
+fn Order.of(args: Json, paths: [str]) -> Order fails { Refused } {
+    let part = args.name_at("part")?
+    let whole_scene = args.flag("scene")? ?? false
+    let is_inline = args.flag("inline")? ?? true
+    if !paths.is_empty() && part is .Some(_) && whole_scene { fail refuse("Choose 'part' or 'scene=true' for export, not both") }
+    let size: f64 = 512.0
+    if args.get("size") is .Some(v) {
+        match v {
+            .Null => {}
+            .Num(n) => {
+                if n.value != n.value.floor() { fail wrong_kind("size", "an integer", v) }
+                size = n.value
+            }
+            _ => fail wrong_kind("size", "an integer", v)
+        }
+    }
+    let view = bare(args.words("view")? ?? "quad")
+    let mode = args.words("mode")? ?? "shaded"
+    let look = Look.parse(bare(mode)) catch { Fault { msg, .. } => fail refuse(msg) }
+    for path in paths {
+        if extension_of(path) is "jpg" | "jpeg" { fail refuse("JPEG previews require a native build with --features jpeg") }
+    }
+    if paths.any({ path => extension_of(path) == "png" }) {
+        if !(size >= 0.0 && size <= std.u32.MAX.to_f64()) { fail refuse("'size' must be a non-negative 32-bit integer, got ${num(size)}") }
+        let is_known = match std.text.ascii_lower_str(view) {
+            "quad" | "all" | "front" | "f" | "back" | "b" | "right" | "r" | "left" | "l" | "top" | "t" | "iso" | "hero" => true
+            _ => false
+        }
+        if !is_known { fail refuse("'view' must name a preview angle: quad, front, back, right, left, top, or iso") }
+    }
+    let pixels = size.max(0.0).min(std.u32.MAX.to_f64()).to_u64()
+    Order { part, whole_scene, shot: Shot { size: pixels, view, look }, is_inline }
+}
+
+fn Look.name(k: Look) -> str {
+    match k {
+        .Shaded => "shaded"
+        .Section => "section"
+        .Wire => "wire"
+        .Scale => "scale"
+    }
+}
+
+/// Milliseconds since `start`, with two digits.
+fn since_text(start: u64) -> str { "${fixed((std.perf.now_ns() - start).to_f64() / 1e6, 2)}ms" }
+
+/// Where a path that an agent names is, as seen from the folder the server works in.
+fn Server.full_path(v: Server, path: str) -> str {
+    if v.roots.is_empty() { return path.clone() }
+    let flavor = std.path.host_flavor()
+    let full = if v.folder is .Some(dir) { std.path.anchor_in(flavor, dir, path) } else { path.clone() }
+    // Windows resolves `..` before it follows links, so the check of the folders must do the same.
+    if flavor is .Windows { std.path.normalize_in(flavor, full) } else { full }
+}
+
+fn Server.write(v: Server, path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } { write_file(v.full_path(path), bytes)? }
+
+/// Write one file. Answers a line about it, and the picture if it is one.
+fn Server.export_one(mut v: Server, path: str, o: Order) -> (str, Option<std.bytes.Bytes>) needs { std.sys.Fs, Libm } fails { Fault } {
+    make_folder_of(v.full_path(path)) catch { std.sys.IoError { kind, .. } => fail fault(kind.message()) }
+    let parts = v.scene.state.parts.len()
+    if extension_of(path) == "png" {
+        let start = std.perf.now_ns()
+        let shot = Shot { unit: v.scene.state.unit.symbol(), ..o.shot.clone() }
+        let bytes = v.scene.preview(shot, o.part, o.whole_scene)?
+        v.write(path, bytes) catch { std.sys.IoError { kind, .. } => fail fault(kind.message()) }
+        v.scene.drawn = .Some(v.scene.revision)
+        let side = preview_size(shot.size)
+        let look = if shot.look == Look.Shaded { "" } else { " [${shot.look.name()}]" }
+        let line = "OK rendered ${side}x$side ${if o.whole_scene { "scene " } else { "" }}${shot.view}$look preview '$path'${if o.whole_scene { " (parts=$parts)" } else { "" }} [${since_text(start)}]"
+        return (line, .Some(bytes))
+    }
+    let bytes = v.scene.file_for(path, o.part, o.whole_scene)?
+    v.write(path, bytes) catch { std.sys.IoError { kind, .. } => fail fault("operation failed: ${if o.whole_scene { "" } else { "create $path: " }}${kind.message()}") }
+    v.scene.exported = .Some(v.scene.revision)
+    if o.whole_scene { return ("OK exported multi-node scene '$path' (${bytes.len()} bytes, parts=$parts)", .None) }
+    let (id, name) = v.scene.single(o.part)?
+    let st = v.scene.stats_of(name, id)
+    ("OK exported '$path' V=${st.verts} F=${st.faces} WT=${if st.watertight { "ok" } else { "BAD" }} NM=${st.non_manifold_edges} vol=${volume_text(st.signed_volume.abs())}", .None)
+}
+
+/// The measurements of a mesh that `Scene.single` found.
+fn Scene.stats_of(s: Scene, name: str, id: u32) -> Stats {
+    let (at, is_part) = s.slot(name)
+    if is_part { s.state.parts[at].stats.clone() } else { s.meshes.at(id).stats() }
+}
+
+/// Write files, after the lines that an evaluation has answered already.
+fn Server.export_all(mut v: Server, paths: [str], o: Order, move lines: Vec<str>) -> Answer needs { std.sys.Fs, Libm } fails { Refused } {
+    let context = if lines.is_empty() { "" } else { " after eval succeeded (scene at r${v.scene.revision})" }
+    let images = Vec.new<std.bytes.Bytes>()
+    for path in paths {
+        let (line, picture) = v.export_one(path, o) catch {
+            Fault { msg, .. } => {
+                lines.push("ERR: export '$path' failed$context: $msg")
+                fail Refused { text: std.text.join(lines, "\n") }
+            }
+        }
+        lines.push(line)
+        if o.is_inline && picture is .Some(bytes) { images.push(bytes) }
+    }
+    if o.whole_scene {
+        let names = v.scene.helpers()
+        if !names.is_empty() { lines.push("note: scene includes ${names.len()} consumed helper(s) [${std.text.join(names, ", ")}]; prefix with '_' or del() to omit") }
+    } else if o.part is .None && v.scene.left_out() is .Some(x) {
+        let copies = v.scene.count_instances()
+        lines.push("NOTE: exported last part '${x.last}' only (parts=${v.scene.state.parts.len()}${if copies > 0 { ", instances=$copies" } else { "" }}); pass scene=true for all parts [omitted: ${x.list}]")
+    }
+    Answer { is_error: false, text: std.text.join(lines, "\n"), images: move images }
+}
+
+/// Run a script, look for mistakes in the result, and export it.
+fn Server.run_eval(mut v: Server, args: Json) -> Answer needs { std.sys.Fs, Libm } fails { Refused } {
+    let .Some(code) = args.text_at("code") else { fail refuse("missing 'code' string") }
+    let paths = paths_after_eval(args)?
+    v.check_paths(paths)?
+    let order = Order.of(args, paths)?
+    v.scene.strict = args.flag("strict")? ?? true
+    let report = v.scene.eval(code) catch { Fault { msg, .. } => fail refuse(msg) }
+    let lines = [report.text.clone()].to_vec()
+    if v.scene.lint(LintOptions {}).critique() is .Some(text) { lines.push(text) }
+    if paths.is_empty() { return answer_of(std.text.join(lines, "\n")) }
+    v.export_all(paths, order, move lines)?
+}
+
+/// Describe the scene, one object, the findings of lint or a topic of the language.
+fn Server.inspect(mut v: Server, args: Json) -> Answer needs { Libm } fails { Refused } {
+    let topic = args.name_at("topic")?
+    let lints = args.flag("lint")? ?? false
+    let part = args.name_at("part")?
+    if topic is .Some(name) { return answer_of(spec_topic(name) catch { Fault { msg, .. } => fail refuse(msg) }) }
+    if lints { return answer_of(v.scene.lint(LintOptions {}).text()) }
+    if part is .None {
+        let text = v.scene.look().text
+        if !text.contains("\nsync: ") { text.push("\n${v.scene.sync_text()}") }
+        return answer_of(text)
+    }
+    let (id, name) = v.scene.single(part) catch { Fault { msg, .. } => fail refuse(msg) }
+    let unit = v.scene.state.unit
+    let out = v.scene.stats_of(name, id).line(name)
+    if unit != Unit.Meter { out.push("\nunit=${unit.symbol()}") }
+    out.push("\n${v.scene.sync_text()}\n${v.scene.meshes.at(id).features().text(name, unit)}")
+    answer_of(out)
+}
+
+/// The scene as it is, without a comparison.
+fn Scene.look(s: Scene) -> Report needs { Libm } { s.observe(0.0, .None) }
+
+/// Save the scene or return to an earlier one.
+fn Server.travel(mut v: Server, args: Json) -> Answer needs { Libm } fails { Refused } {
+    let action = args.words("action")? ?? ""
+    let tag = args.name_at("tag")?
+    match action {
+        "checkpoint" => {
+            let name = tag ?? "default"
+            v.scene.checkpoint(name)
+            answer_of("OK checkpoint '$name' saved (parts=${v.scene.state.parts.len()}, rev=r${v.scene.revision})")
+        }
+        "rollback" => {
+            let name = tag ?? (v.scene.latest_tag() catch { Fault { msg, .. } => fail refuse(msg) })
+            v.scene.rollback(name) catch { Fault { msg, .. } => fail refuse(msg) }
+            answer_of("OK rolled back to '$name'\n${v.scene.look().text}")
+        }
+        "undo" => {
+            if !v.scene.undo_last() { fail refuse("nothing to undo") }
+            answer_of("OK undo\n${v.scene.look().text}")
+        }
+        "reset" => {
+            v.scene = Scene.new()
+            answer_of("OK scene reset")
+        }
+        _ => fail refuse("unknown tx action '$action' (valid: checkpoint, rollback, undo, reset)")
+    }
+}
+
+/// Run a tool. Refuse an argument that it does not have, so that a typo is not ignored.
+fn Server.run_tool(mut v: Server, tool: str, args: Json) -> Answer needs { std.sys.Fs, Libm } fails { Refused } {
+    if !(args is .Object(_)) && !(args is .Null) { fail refuse("tool arguments must be an object") }
+    let .Some(known) = tool_arguments(tool) else { fail refuse("unknown tool '$tool' (valid: eval, inspect, tx, export)") }
+    for key in args.keys() {
+        if !known.contains(key) { fail refuse("$tool: unknown argument '$key' (valid: ${std.text.join(known, ", ")})") }
+    }
+    match tool {
+        "eval" => v.run_eval(args)?
+        "inspect" => v.inspect(args)?
+        "tx" => v.travel(args)?
+        _ => {
+            let paths = paths_to_export(args)?
+            v.check_paths(paths)?
+            let order = Order.of(args, paths)?
+            v.export_all(paths, order, [])?
+        }
+    }
+}
