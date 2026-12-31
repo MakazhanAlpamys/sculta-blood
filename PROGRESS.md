@@ -59,7 +59,7 @@ Everything that the core part of `oracle/sculta.exe spec` lists works. 146 of 14
 | `hollow` (shell, solidify) | 6500, 1100 with `--exact` | none |
 | `bevel` | 3000, 1100 with `--exact` | none |
 | `forms` (tube, sweep, loft, sheet, gear, thread, text) | 1700, 1100 with `--exact` | none |
-| `queries` (inst, section, clearance, features) | 7900, 4500 with `--exact` | 12 with `--text`, see below |
+| `queries` (inst, section, clearance, features) | 8500, 5100 with `--exact` | 17 with `--text`, see below |
 
 Only a volume, which is a long sum, may differ in its last digits; `--exact` allows 1e-13.
 
@@ -74,7 +74,7 @@ How the code is laid out:
 - Queries: `queries` dispatches; `instances`, `section`, `gap` + `search` (clearance), `features` + `facts`, `chords`.
 
 Known differences:
-- `clearance` prints other closest points than upstream for about 1 script in 400, when several pairs are equally
+- `clearance` prints other closest points than upstream for about 1 random script in 200, when several pairs are equally
   close. Upstream orders equal candidates by an unstable sort of the Rust library. The distance is the same.
 - Not there, and refused with a message: `bevel(shape=)` on edges other than rims and uprights, `gear(internal=true)`,
   `text3d(font=)`, `clearance(analytic=true)`. None is in the core `spec`.
