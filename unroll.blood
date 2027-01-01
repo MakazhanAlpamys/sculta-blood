@@ -1,0 +1,573 @@
+namespace sculta
+
+/// The angle from -pi to pi that `a` is on a circle.
+fn half_turn(a: f64) -> f64 { (a + PI).rem_euclid(std.f64.TAU) - PI }
+
+/// A chart from the position of every corner of `faces`, unless some triangle folds. Corners at one
+/// vertex that lie apart are at a seam and become points of their own.
+fn Chart.from_corners(m: Mesh, g: Ground, faces: [u64], move at: Vec<P2>) -> Option<Chart> {
+    let area: f64 = 0.0
+    let sum: f64 = 0.0
+    let reach: f64 = 1e-6
+    let from: u64 = 0
+    for f in faces {
+        area += g.areas[f]
+        let n = m.corners(f).len()
+        for i in from..from + n {
+            if !at[i].x.is_finite() || !at[i].y.is_finite() { return .None }
+            reach = reach.max(at[i].x.abs()).max(at[i].y.abs())
+        }
+        for t in m.corner_tris(f) { sum += 0.5 * turn(at[from + t.a.to_u64()], at[from + t.b.to_u64()], at[from + t.c.to_u64()]) }
+        from += n
+    }
+    if faces.is_empty() || sum.abs() <= 1e-16 { return .None }
+    if sum < 0.0 {
+        for p in mut at { p.x = -p.x }
+    }
+    let fine = 1e8 / reach
+    let c = Chart.new()
+    let known = Map.new<(u32, i64, i64), u64>()
+    for f in faces {
+        for v in m.corners(f) {
+            let p = at[c.spots.len()]
+            let key = (v, (p.x * fine).round().to_i64(), (p.y * fine).round().to_i64())
+            let spot = known.lookup(key) ?? std.u64.MAX
+            if spot == std.u64.MAX {
+                spot = c.points.len()
+                c.points.push(p)
+                known.insert(key, spot)
+            }
+            c.spots.push(spot)
+        }
+        c.faces.push(f)
+        c.ends.push(c.spots.len())
+    }
+    let cut = c.cuttings(m)
+    if cut.folds(c.points, area) > 0 { return .None }
+    c.settle(cut.tris, area)
+    c.is_rolled = true
+    .Some(c)
+}
+
+/// Charts of the faces on exact cylinders, cones, spheres and rings. Marks their faces in `taken`.
+fn Mesh.round_charts(m: Mesh, g: Ground, mut taken: [bool]) -> Vec<Chart> needs { Libm } {
+    let out = Vec.new<Chart>()
+    if m.surfaces.is_empty() || m.verts.is_empty() { return out }
+    let size = m.bounds().size().length().max(1e-6)
+    let seen = Vec.filled(m.faces.len(), false)
+    for start in 0..m.faces.len() {
+        let id = m.faces[start].surf
+        if seen[start] || g.areas[start] <= 1e-14 || id == NO_SURFACE || id.to_u64() >= m.surfaces.len() { continue }
+        let surf = m.surfaces[id.to_u64()]
+        if !surf.is_valid() || surf.kind == .Plane { continue }
+        seen[start] = true
+        let faces: Vec<u64> = [start]
+        let at: u64 = 0
+        while at < faces.len() {
+            for x in g.next[faces[at]] {
+                if seen[x] || !(g.areas[x] > 1e-14) || m.faces[x].surf != id || m.faces[x].same_sense != m.faces[start].same_sense { continue }
+                seen[x] = true
+                faces.push(x)
+            }
+            at += 1
+        }
+        if faces.len() < 2 { continue }
+        faces.sort()
+        let made: Option<Vec<Chart>> = match surf.kind {
+            .Cylinder | .Cone => m.rolled_off(g, surf, faces, size)
+            .Sphere => m.ball_charts(g, surf, faces, size)
+            .Torus => m.ring_charts(g, surf, faces)
+            .Plane => .None
+        }
+        let .Some(charts) = made else { continue }
+        let count: u64 = 0
+        for c in charts { count += c.faces.len() }
+        if count != faces.len() || charts.any({ c => c.folded > 0 }) { continue }
+        for f in faces { taken[f] = true }
+        for c in charts { out.push(c.clone()) }
+    }
+    out
+}
+
+/// A cylinder or a cone that is rolled off onto a plane.
+@derive(Copy)
+struct Roller {
+    surf: Surface
+    /// Its directions: along the axis, where the angle is 0, and a quarter turn further.
+    axis: V3
+    side: V3
+    ahead: V3
+    is_cone: bool
+    tip: V3
+    /// The sine of the angle between the axis and the side of a cone.
+    lean: f64
+    /// The size of the whole mesh.
+    size: f64
+}
+
+fn Roller.of(s: Surface, size: f64) -> Option<Roller> needs { Libm } {
+    let axis = s.axis.normalized()
+    let side = ortho_dir(axis, s.ref_dir)
+    let r = Roller { surf: s, axis, side, ahead: axis.cross(side).normalized(), is_cone: s.kind == .Cone, tip: ZERO, lean: 0.0, size }
+    if r.is_cone {
+        let slope = Libm.tan(s.extra)
+        if slope.abs() <= 1e-7 { return .None }
+        r.tip = s.origin.sub(axis.mul(s.radius / slope))
+        r.lean = Libm.sin(s.extra)
+    }
+    .Some(r)
+}
+
+fn Roller.is_tip(r: Roller, p: V3) -> bool { r.is_cone && p.sub(r.tip).length() <= 1e-4 * r.size }
+
+fn Roller.height(r: Roller, p: V3) -> f64 { p.sub(r.surf.origin).dot(r.axis) }
+
+/// The angle around the axis, for a point that is not on it.
+fn Roller.angle(r: Roller, p: V3) -> Option<f64> needs { Libm } {
+    let d = p.sub(r.surf.origin)
+    let out = d.sub(r.axis.mul(d.dot(r.axis)))
+    if out.length() <= 1e-6 * r.size { .None } else { .Some(Libm.atan2(out.dot(r.ahead), out.dot(r.side))) }
+}
+
+/// Where a point comes to lie that is `angle` away from the middle.
+fn Roller.image(r: Roller, p: V3, angle: f64) -> Option<P2> needs { Libm } {
+    if !r.is_cone { return .Some(P2 { x: r.surf.radius * angle, y: r.height(p) }) }
+    if (r.lean * angle).abs() >= PI * 0.97 { return .None }
+    let far = p.sub(r.tip).length()
+    let turned = r.lean * angle
+    .Some(P2 { x: far * Libm.cos(turned), y: far * Libm.sin(turned) })
+}
+
+/// The faces of a cylinder or cone.
+struct Mantle {
+    roller: Roller
+    faces: Vec<u64>
+    /// The angle of every face.
+    angles: Vec<f64>
+    low: f64
+    high: f64
+    /// Edges between two of the faces: these, as numbers in `faces`, and the vertices.
+    inner: Vec<(u64, u64, (u32, u32))>
+    rims: Vec<(u32, u32)>
+    /// The angles of the edges around holes.
+    holes: Vec<f64>
+    tip: u32
+}
+
+fn Mantle.of(m: Mesh, g: Ground, r: Roller, faces: [u64]) -> Option<(Mantle, f64)> needs { Libm } {
+    let out = Mantle { roller: r, faces: faces.to_vec(), angles: [], low: std.f64.INFINITY, high: -std.f64.INFINITY, inner: [], rims: [], holes: [], tip: NONE }
+    let all_cos: f64 = 0.0
+    let all_sin: f64 = 0.0
+    for f in faces {
+        let cos: f64 = 0.0
+        let sin: f64 = 0.0
+        let n: u64 = 0
+        for v in m.corners(f) {
+            let z = r.height(m.at(v))
+            out.low = out.low.min(z)
+            out.high = out.high.max(z)
+            if r.is_tip(m.at(v)) {
+                out.tip = v
+                continue
+            }
+            let .Some(a) = r.angle(m.at(v)) else { return .None }
+            cos += Libm.cos(a)
+            sin += Libm.sin(a)
+            n += 1
+        }
+        if n < 2 { return .None }
+        let angle = Libm.atan2(sin, cos)
+        all_cos += Libm.cos(angle) * g.areas[f]
+        all_sin += Libm.sin(angle) * g.areas[f]
+        out.angles.push(angle)
+    }
+    out.find_edges(m)
+    .Some((out, Libm.atan2(all_sin, all_cos)))
+}
+
+/// How near a point of a rim lies to the end.
+fn Mantle.slack(x: Mantle) -> f64 { 0.03 * (x.high - x.low).max(1e-6 * x.roller.size) }
+
+fn Mantle.find_edges(mut x: Mantle, m: Mesh) needs { Libm } {
+    let sides = Vec.new<(u64, u64)>()
+    for i in 0..x.faces.len() {
+        let c = m.corners(x.faces[i])
+        for k in 0..c.len() {
+            let a = c[k].to_u64()
+            let b = c[(k + 1) % c.len()].to_u64()
+            sides.push((std.num.min(a, b) << 32 | std.num.max(a, b), i))
+        }
+    }
+    sides.sort()
+    let slack = x.slack()
+    let i: u64 = 0
+    while i < sides.len() {
+        let n: u64 = 1
+        while i + n < sides.len() && sides[i + n].0 == sides[i].0 { n += 1 }
+        let edge = ((sides[i].0 >> 32).to_u32(), (sides[i].0 & 0xFFFF_FFFF).to_u32())
+        let first = i
+        i += n
+        if n == 2 { x.inner.push((sides[first].1, sides[first + 1].1, edge)) }
+        if n != 1 { continue }
+        x.rims.push(edge)
+        let za = x.roller.height(m.at(edge.0))
+        let zb = x.roller.height(m.at(edge.1))
+        if (za - x.low).abs() <= slack && (zb - x.low).abs() <= slack { continue }
+        if (za - x.high).abs() <= slack && (zb - x.high).abs() <= slack { continue }
+        if x.roller.angle(m.at(edge.0)) is .Some(a) && x.roller.angle(m.at(edge.1)) is .Some(b) {
+            x.holes.push(Libm.atan2(Libm.sin(a) + Libm.sin(b), Libm.cos(a) + Libm.cos(b)))
+        }
+    }
+}
+
+/// The faces with the numbers `some`, rolled off from the angle `middle` to both sides.
+fn Mantle.sector(x: Mantle, m: Mesh, g: Ground, some: [u64], middle: f64) -> Option<Chart> needs { Libm } {
+    let faces = Vec.with_capacity<u64>(some.len())
+    let at = Vec.new<P2>()
+    for i in some {
+        faces.push(x.faces[i])
+        let here = half_turn(x.angles[i] - middle)
+        if here.abs() > 0.90 * PI { return .None }
+        for v in m.corners(x.faces[i]) {
+            if x.roller.is_tip(m.at(v)) {
+                at.push(P2 { x: 0.0, y: 0.0 })
+                continue
+            }
+            let .Some(a) = x.roller.angle(m.at(v)) else { return .None }
+            let angle = here + half_turn(a - x.angles[i])
+            if angle.abs() > 0.94 * PI { return .None }
+            let .Some(p) = x.roller.image(m.at(v), angle) else { return .None }
+            at.push(p)
+        }
+    }
+    Chart.from_corners(m, g, faces, move at)
+}
+
+/// A vertex on the way of a cut, nearest first and then by its number.
+@derive(Copy)
+struct Milestone {
+    way: f64
+    at: u64
+}
+
+impl std.Ord for Milestone {
+    fn cmp(a: Milestone, b: Milestone) -> Ordering {
+        if a.way != b.way { return if a.way < b.way { .Greater } else { .Less } }
+        std.Ord.cmp(b.at, a.at)
+    }
+    fn unordered(v: Milestone) -> bool { false }
+}
+
+/// The edges of a short straight cut from one end to the other, or from the tip to the rim.
+fn Mantle.seam(x: Mantle, m: Mesh) -> Set<(u32, u32)> needs { Libm } {
+    let none = Set.new<(u32, u32)>()
+    let ends = Set.new<u32>()
+    let start = x.tip
+    if x.tip != NONE {
+        for (a, b) in x.rims {
+            if a != x.tip { let _ = ends.insert(a) }
+            if b != x.tip { let _ = ends.insert(b) }
+        }
+    } else {
+        let slack = x.slack() * 1.5
+        let farthest: f64 = 0.0
+        for (a, b) in x.rims {
+            for v in [a, b] {
+                let z = x.roller.height(m.at(v))
+                if (z - x.low).abs() <= slack {
+                    let angle = (x.roller.angle(m.at(v)) ?? 0.0).abs()
+                    if start == NONE || angle > farthest || (angle == farthest && v < start) {
+                        start = v
+                        farthest = angle
+                    }
+                } else if (z - x.high).abs() <= slack {
+                    let _ = ends.insert(v)
+                }
+            }
+        }
+    }
+    if start == NONE || ends.is_empty() { return none }
+
+    let ways = Map.new<u32, Vec<(u32, (u32, u32), f64)>>()
+    for (_, _, edge) in x.inner {
+        let (a, b) = edge
+        let swing: f64 = 0.0
+        if x.roller.angle(m.at(a)) is .Some(p) && x.roller.angle(m.at(b)) is .Some(q) && !x.roller.is_tip(m.at(a)) && !x.roller.is_tip(m.at(b)) { swing = half_turn(q - p).abs() }
+        let cost = m.at(b).sub(m.at(a)).length() * (1.0 + 12.0 * swing) + 1e-9
+        for (from, to) in [(a, b), (b, a)] {
+            let list = ways.lookup(from) ?? []
+            list.push((to, edge, cost))
+            ways.insert(from, move list)
+        }
+    }
+    let best = Map.new<u32, f64>()
+    let back = Map.new<u32, (u32, (u32, u32))>()
+    let queue = std.BinaryHeap.new<Milestone>()
+    best.insert(start, 0.0)
+    queue.push(Milestone { way: 0.0, at: start.to_u64() })
+    let end = NONE
+    while queue.pop() is .Some(next) {
+        let v = next.at.to_u32()
+        if next.way > (best.lookup(v) ?? std.f64.INFINITY) + 1e-15 { continue }
+        if v != start && ends.contains(v) {
+            end = v
+            break
+        }
+        for (to, edge, cost) in ways.lookup(v) ?? [] {
+            let way = next.way + cost
+            if !(way + 1e-15 < (best.lookup(to) ?? std.f64.INFINITY)) { continue }
+            best.insert(to, way)
+            back.insert(to, (v, edge))
+            queue.push(Milestone { way, at: to.to_u64() })
+        }
+    }
+    if end == NONE { return none }
+    let out = Set.new<(u32, u32)>()
+    while end != start {
+        let .Some(step) = back.lookup(end) else { return none }
+        let _ = out.insert(step.1)
+        end = step.0
+    }
+    out
+}
+
+/// The whole mantle in one piece, cut open along one seam.
+fn Mantle.opened(x: Mantle, m: Mesh, g: Ground) -> Option<Chart> needs { Libm } {
+    let seam = x.seam(m)
+    if seam.is_empty() { return .None }
+    let n = x.faces.len()
+    let next = Vec.with_capacity<Vec<u64>>(n)
+    for _ in 0..n { next.push([]) }
+    for (a, b, edge) in x.inner {
+        if seam.contains(edge) { continue }
+        next[a].push(b)
+        next[b].push(a)
+    }
+    // Angles that go on beyond a whole turn.
+    let turned = Vec.filled<f64>(n, 0.0)
+    let seen = Vec.filled(n, false)
+    let queue: Vec<u64> = [0]
+    seen[0] = true
+    turned[0] = x.angles[0]
+    let low = std.f64.INFINITY
+    let high = -std.f64.INFINITY
+    let at: u64 = 0
+    while at < queue.len() {
+        let i = queue[at]
+        at += 1
+        low = low.min(turned[i])
+        high = high.max(turned[i])
+        for k in next[i] {
+            if seen[k] { continue }
+            seen[k] = true
+            turned[k] = turned[i] + half_turn(x.angles[k] - x.angles[i])
+            queue.push(k)
+        }
+    }
+    let r = x.roller
+    if r.is_cone && !(r.lean >= 0.04 && r.lean <= 0.92 && (high - low) * r.lean <= std.f64.TAU * 0.94) { return .None }
+    if queue.len() != n || !(high - low <= std.f64.TAU + 0.35) { return .None }
+    let middle = 0.5 * (low + high)
+    let spots = Vec.new<P2>()
+    for i in 0..n {
+        for v in m.corners(x.faces[i]) {
+            if r.is_tip(m.at(v)) {
+                spots.push(P2 { x: 0.0, y: 0.0 })
+                continue
+            }
+            let .Some(a) = r.angle(m.at(v)) else { return .None }
+            let turns = ((turned[i] - a) / std.f64.TAU).round()
+            let .Some(p) = r.image(m.at(v), (a + turns * std.f64.TAU) - middle) else { return .None }
+            spots.push(p)
+        }
+    }
+    Chart.from_corners(m, g, x.faces, move spots)
+}
+
+/// Where to cut a mantle with holes into two halves: far from the holes and along the axis.
+fn Mantle.best_cut(x: Mantle, m: Mesh) -> f64 {
+    let length = (x.high - x.low).max(1e-6 * x.roller.size)
+    let best: f64 = 0.0
+    let best_score = -std.f64.INFINITY
+    for k in 0..36 {
+        let angle = PI * k.to_f64() / 36.0
+        let middle = angle + HALF_PI
+        let free = HALF_PI
+        for h in x.holes { free = free.min(half_turn(h - angle).abs().min(half_turn(h - (angle + PI)).abs())) }
+        let slanted: f64 = 0.0
+        let cut: f64 = 0.0
+        for (a, b, edge) in x.inner {
+            if (half_turn(x.angles[a] - middle).abs() <= HALF_PI) == (half_turn(x.angles[b] - middle).abs() <= HALF_PI) { continue }
+            let way = m.at(edge.1).sub(m.at(edge.0))
+            let l = way.length()
+            cut += l
+            if !x.roller.is_cone && l > 1e-9 { slanted += (1.0 - way.div(l).dot(x.roller.axis).abs()) * l * 12.0 }
+        }
+        let score = free * 4.0 * length - slanted - 0.15 * cut
+        if score > best_score {
+            best_score = score
+            best = angle
+        }
+    }
+    best
+}
+
+/// The mantle in two halves, or more pieces if these do not hang together.
+fn Mantle.halves(x: Mantle, m: Mesh, g: Ground) -> Option<Vec<Chart>> needs { Libm } {
+    let middle = x.best_cut(m) + HALF_PI
+    let n = x.faces.len()
+    let half = Vec.with_capacity<bool>(n)
+    let next = Vec.with_capacity<Vec<u64>>(n)
+    for a in x.angles {
+        half.push(half_turn(a - middle).abs() > HALF_PI)
+        next.push([])
+    }
+    for (a, b, _) in x.inner {
+        if half[a] != half[b] { continue }
+        next[a].push(b)
+        next[b].push(a)
+    }
+    let seen = Vec.filled(n, false)
+    let out = Vec.new<Chart>()
+    for start in 0..n {
+        if seen[start] { continue }
+        seen[start] = true
+        let part: Vec<u64> = [start]
+        let cos: f64 = 0.0
+        let sin: f64 = 0.0
+        let at: u64 = 0
+        while at < part.len() {
+            let i = part[at]
+            at += 1
+            cos += Libm.cos(x.angles[i]) * g.areas[x.faces[i]]
+            sin += Libm.sin(x.angles[i]) * g.areas[x.faces[i]]
+            for k in next[i] {
+                if seen[k] { continue }
+                seen[k] = true
+                part.push(k)
+            }
+        }
+        part.sort()
+        let .Some(c) = x.sector(m, g, part, Libm.atan2(sin, cos)) else { return .None }
+        out.push(c.clone())
+    }
+    .Some(out)
+}
+
+/// Charts of faces on a cylinder or a cone, without any stretching: one piece if possible.
+fn Mesh.rolled_off(m: Mesh, g: Ground, s: Surface, faces: [u64], size: f64) -> Option<Vec<Chart>> needs { Libm } {
+    let .Some(r) = Roller.of(s, size) else { return .None }
+    let .Some((x, middle)) = Mantle.of(m, g, r, faces) else { return .None }
+    let all = Vec.with_capacity<u64>(faces.len())
+    for i in 0..faces.len() { all.push(i) }
+    if x.sector(m, g, all, middle) is .Some(c) { return .Some([c.clone()]) }
+    if x.holes.is_empty() && x.opened(m, g) is .Some(c) { return .Some([c.clone()]) }
+    x.halves(m, g)
+}
+
+/// Charts of faces on a ball: one for a shallow cap, or else one for every side of a cube around it.
+fn Mesh.ball_charts(m: Mesh, g: Ground, s: Surface, faces: [u64], size: f64) -> Option<Vec<Chart>> needs { Libm } {
+    if s.radius <= 1e-6 * size { return .None }
+    let sum = ZERO
+    for f in faces { sum = sum.add(g.normals[f].mul(g.areas[f])) }
+    if sum.len_sq() > 1e-18 {
+        let dir = sum.normalized()
+        if !faces.any({ f => !(g.normals[f].dot(dir) >= 0.32) }) {
+            let c = Chart.laid(m, g, faces)
+            if c.folded == 0 { return .Some([c.clone()]) }
+        }
+    }
+    let z = if s.axis.len_sq() > 1e-16 { s.axis.normalized() } else { Z_AXIS }
+    let x = ortho_dir(z, s.ref_dir)
+    let y = z.cross(x).normalized()
+    let sides: [Vec<u64>; 6] = [[], [], [], [], [], []]
+    for f in faces {
+        let d = g.centers[f].sub(s.origin)
+        let way = if d.len_sq() > 1e-18 { d.normalized() } else { g.normals[f] }
+        let best: u64 = 0
+        let best_dot = -std.f64.INFINITY
+        let dirs = [x, x.neg(), y, y.neg(), z, z.neg()]
+        for i in 0..6 {
+            if way.dot(dirs[i]) > best_dot {
+                best = i
+                best_dot = way.dot(dirs[i])
+            }
+        }
+        sides[best].push(f)
+    }
+    let out = Vec.new<Chart>()
+    for i in 0..6 {
+        for part in g.parts(sides[i]) {
+            let list = part.clone()
+            list.sort()
+            let c = Chart.laid(m, g, list)
+            if c.folded > 0 { return .None }
+            out.push(move c)
+        }
+    }
+    .Some(out)
+}
+
+/// The two angles of a point on a ring: around the axis and around the tube.
+fn ring_angles(s: Surface, axis: V3, side: V3, p: V3) -> Option<(f64, f64)> needs { Libm } {
+    let d = p.sub(s.origin)
+    let z = d.dot(axis)
+    let out = d.sub(axis.mul(z))
+    let r = out.length()
+    if r <= 1e-9 { return .None }
+    .Some((Libm.atan2(out.dot(axis.cross(side).normalized()), out.dot(side)), Libm.atan2(z, r - s.radius)))
+}
+
+/// Charts of faces on a ring: a quarter each, half the way around the axis and half around the tube.
+fn Mesh.ring_charts(m: Mesh, g: Ground, s: Surface, faces: [u64]) -> Option<Vec<Chart>> needs { Libm } {
+    let axis = s.axis.normalized()
+    let side = ortho_dir(axis, s.ref_dir)
+    let quarters: [Vec<u64>; 4] = [[], [], [], []]
+    for f in faces {
+        let .Some((a, b)) = ring_angles(s, axis, side, g.centers[f]) else { return .None }
+        quarters[(if a < 0.0 { 2 } else { 0 }) + (if b < 0.0 { 1 } else { 0 })].push(f)
+    }
+    let out = Vec.new<Chart>()
+    for q in 0..4 {
+        for part in g.parts(quarters[q]) {
+            let list = part.clone()
+            list.sort()
+            let (ca, sa, cb, sb) = (0.0f64, 0.0f64, 0.0f64, 0.0f64)
+            for f in list {
+                let .Some((a, b)) = ring_angles(s, axis, side, g.centers[f]) else { return .None }
+                let w = g.areas[f]
+                ca += Libm.cos(a) * w
+                sa += Libm.sin(a) * w
+                cb += Libm.cos(b) * w
+                sb += Libm.sin(b) * w
+            }
+            let middle = (Libm.atan2(sa, ca), Libm.atan2(sb, cb))
+            let at = Vec.new<P2>()
+            let is_near = true
+            for f in list {
+                for v in m.corners(f) {
+                    let .Some((a, b)) = ring_angles(s, axis, side, m.at(v)) else {
+                        is_near = false
+                        break
+                    }
+                    let da = half_turn(a - middle.0)
+                    let db = half_turn(b - middle.1)
+                    if da.abs() > 0.92 * PI || db.abs() > 0.92 * PI {
+                        is_near = false
+                        break
+                    }
+                    at.push(P2 { x: s.radius * da, y: s.extra * db })
+                }
+                if !is_near { break }
+            }
+            if is_near && Chart.from_corners(m, g, list, move at) is .Some(c) {
+                out.push(c.clone())
+                continue
+            }
+            let c = Chart.laid(m, g, list)
+            if c.folded > 0 { return .None }
+            out.push(move c)
+        }
+    }
+    .Some(out)
+}

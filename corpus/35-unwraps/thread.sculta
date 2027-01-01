@@ -1,0 +1,1 @@
+a = thread(major=4, pitch=1, length=6, segs=24) | uv()

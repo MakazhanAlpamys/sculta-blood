@@ -1,0 +1,2 @@
+path = bezier([(0, 0, 0), (0, 0, 2), (2, 1, 2), (3, 1, 4)], segs=12)
+a = sweep([(0.3 * cos(rad(a * 30)), 0.3 * sin(rad(a * 30))) for a in range(12)], path) | uv()

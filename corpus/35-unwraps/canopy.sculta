@@ -1,0 +1,1 @@
+a = sheet([[(x, y, sin(x * 0.7) * cos(y * 0.5)) for x in range(6)] for y in range(5)], 0.1) | uv()

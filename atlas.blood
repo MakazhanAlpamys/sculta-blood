@@ -1,0 +1,285 @@
+namespace sculta
+
+/// A free or used rectangle of the picture.
+@derive(Copy)
+struct Plot {
+    x: f64
+    y: f64
+    w: f64
+    h: f64
+    x1: f64
+    y1: f64
+}
+
+fn Plot.at(x: f64, y: f64, w: f64, h: f64) -> Plot { Plot { x, y, w, h, x1: x + w, y1: y + h } }
+
+/// Where a chart lies, and whether it stands on its side.
+@derive(Copy)
+struct Berth {
+    x: f64
+    y: f64
+    is_turned: bool
+}
+
+/// What makes a free place a good one.
+@derive(Copy, Eq)
+enum PlaceRule {
+    ShortSide
+    LongSide
+    Area
+    Lowest
+    /// Touches as much as possible.
+    Contact
+}
+
+const PLACE_RULES: [PlaceRule; 5] = [.ShortSide, .LongSide, .Area, .Lowest, .Contact]
+
+/// How much a rectangle with its lower corner at that of `free` touches the sides and the others.
+fn contact_of(free: Plot, w: f64, h: f64, used: [Plot], side: f64) -> f64 {
+    let x1 = free.x + w
+    let y1 = free.y + h
+    let sum: f64 = 0.0
+    if free.x < 1e-6 || (x1 - side).abs() < 1e-6 { sum += h }
+    if free.y < 1e-6 || (y1 - side).abs() < 1e-6 { sum += w }
+    for u in used {
+        if (u.x - x1).abs() < 1e-5 || (u.x1 - free.x).abs() < 1e-5 {
+            let shared = u.y1.min(y1) - u.y.max(free.y)
+            if shared > 0.0 { sum += shared }
+        }
+        if (u.y - y1).abs() < 1e-5 || (u.y1 - free.y).abs() < 1e-5 {
+            let shared = u.x1.min(x1) - u.x.max(free.x)
+            if shared > 0.0 { sum += shared }
+        }
+    }
+    sum
+}
+
+/// Put rectangles into a square, one after the other in this order, with `gap` around each.
+fn pack_in_order(sizes: [(f64, f64)], order: [u64], rule: PlaceRule, side: f64, gap: f64) -> Option<Vec<Berth>> {
+    let free: Vec<Plot> = [Plot.at(0.0, 0.0, side, side)]
+    let used = Vec.new<Plot>()
+    let out = Vec.filled(sizes.len(), Berth { x: 0.0, y: 0.0, is_turned: false })
+    let cut = Vec.new<Plot>()
+    let is_new = Vec.new<bool>()
+    for i in order {
+        let w = sizes[i].0 + gap
+        let h = sizes[i].1 + gap
+        let best = (std.f64.INFINITY, std.f64.INFINITY)
+        let place = Plot.at(0.0, 0.0, 0.0, 0.0)
+        let is_found = false
+        for f in free {
+            for turned in 0..2 {
+                let a = if turned == 0 { w } else { h }
+                let b = if turned == 0 { h } else { w }
+                if !(a <= f.w + 1e-9 && b <= f.h + 1e-9) { continue }
+                let short = (f.w - a).min(f.h - b)
+                let long = (f.w - a).max(f.h - b)
+                let score = match rule {
+                    .ShortSide => (short, long)
+                    .LongSide => (long, short)
+                    .Area => (f.w * f.h - a * b, short)
+                    .Lowest => (f.y + b, f.x)
+                    .Contact => (-contact_of(f, a, b, used, side), short)
+                }
+                if score.0 < best.0 - 1e-9 || ((score.0 - best.0).abs() <= 1e-9 && score.1 < best.1) {
+                    best = score
+                    place = Plot.at(f.x, f.y, a, b)
+                    is_found = true
+                    out[i] = Berth { x: f.x + gap * 0.5, y: f.y + gap * 0.5, is_turned: turned == 1 }
+                }
+            }
+        }
+        if !is_found { return .None }
+        if rule == .Contact { used.push(place) }
+        cut.clear()
+        is_new.clear()
+        for f in free {
+            if place.x >= f.x1 - 1e-9 || place.x1 <= f.x + 1e-9 || place.y >= f.y1 - 1e-9 || place.y1 <= f.y + 1e-9 {
+                cut.push(f)
+                is_new.push(false)
+                continue
+            }
+            let rests = [
+                (place.x > f.x + 1e-9, Plot.at(f.x, f.y, place.x - f.x, f.h))
+                (place.x1 < f.x1 - 1e-9, Plot.at(place.x1, f.y, f.x1 - place.x1, f.h))
+                (place.y > f.y + 1e-9, Plot.at(f.x, f.y, f.w, place.y - f.y))
+                (place.y1 < f.y1 - 1e-9, Plot.at(f.x, place.y1, f.w, f.y1 - place.y1))
+            ]
+            for (is_there, r) in rests {
+                if !is_there || !(r.w >= 1e-6 && r.h >= 1e-6) { continue }
+                cut.push(r)
+                is_new.push(true)
+            }
+        }
+        // Only a new rectangle can lie inside another one.
+        free.clear()
+        for k in 0..cut.len() {
+            if !is_new[k] || !is_covered(cut, k) { free.push(cut[k]) }
+        }
+    }
+    .Some(out)
+}
+
+/// Whether another one of `all` covers number `k`.
+fn is_covered(all: [Plot], k: u64) -> bool {
+    let a = all[k]
+    let (x, y, x1, y1) = (a.x + 1e-9, a.y + 1e-9, a.x1 - 1e-9, a.y1 - 1e-9)
+    for i in 0..all.len() {
+        let b = all[i]
+        if i != k && b.x <= x && b.y <= y && b.x1 >= x1 && b.y1 >= y1 { return true }
+    }
+    false
+}
+
+/// The rectangles with the greatest keys first; equal ones keep their order.
+fn greatest_first(keys: [(f64, f64)]) -> Vec<u64> {
+    let out = Vec.with_capacity<u64>(keys.len())
+    for i in 0..keys.len() { out.push(i) }
+    out.sort_by({ a, b =>
+        let x = (order_key(keys[a].0), order_key(keys[a].1))
+        let y = (order_key(keys[b].0), order_key(keys[b].1))
+        if x.0 != y.0 { std.Ord.cmp(y.0, x.0) } else if x.1 != y.1 { std.Ord.cmp(y.1, x.1) } else { std.Ord.cmp(a, b) }
+    })
+    out
+}
+
+/// Charts of these sizes, and orders in which they may be packed.
+struct Shelf {
+    sizes: Vec<(f64, f64)>
+    orders: Vec<Vec<u64>>
+    policy: Policy
+}
+
+fn Shelf.of(charts: [Chart], policy: Policy) -> Shelf {
+    let sizes = Vec.with_capacity<(f64, f64)>(charts.len())
+    for c in charts { sizes.push((c.w, c.h)) }
+    let orders = Vec.with_capacity<Vec<u64>>(6)
+    for kind in 0..6 {
+        let keys = Vec.with_capacity<(f64, f64)>(sizes.len())
+        for (w, h) in sizes {
+            keys.push(match kind {
+                0 => (w.max(h), w * h)
+                1 => (w * h, 0.0)
+                2 => (w + h, 0.0)
+                3 => ((w - h).abs(), w * h)
+                4 => (w.min(h), w.max(h))
+                _ => (w.max(h) / w.min(h).max(1e-6), w * h)
+            })
+        }
+        orders.push(greatest_first(keys))
+    }
+    Shelf { sizes: move sizes, orders: move orders, policy }
+}
+
+/// Places for all charts in a square, if some order and rule finds them.
+fn Shelf.pack(s: Shelf, side: f64, gap: f64) -> Option<Vec<Berth>> {
+    let n = s.sizes.len()
+    let p = s.policy
+    let own = PLACE_RULES[p.rule]
+    if own != .Contact || n <= 36 {
+        let found = pack_in_order(s.sizes, s.orders[p.order], own, side, gap)
+        if found is .Some(_) { return found }
+    }
+    for o in 0..6 {
+        for r in 0..4 {
+            if o == p.order && r == p.rule { continue }
+            let found = pack_in_order(s.sizes, s.orders[o], PLACE_RULES[r], side, gap)
+            if found is .Some(_) { return found }
+        }
+    }
+    if n <= 36 {
+        for o in [1u64, 0, 2] {
+            if o == p.order && own == .Contact { continue }
+            let found = pack_in_order(s.sizes, s.orders[o], .Contact, side, gap)
+            if found is .Some(_) { return found }
+        }
+    }
+    if n < 4 || n > 28 { return .None }
+    // Swap two at random.
+    let order = s.orders[1].clone()
+    let seed: u64 = 0x9E37_79B9_7F4A_7C15 ^ n
+    for _ in 0..p.swaps {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+        let i = (seed >> 33) % n
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+        let j = (seed >> 33) % n
+        if i == j { continue }
+        order.swap(i, j)
+        for rule in [PlaceRule.ShortSide, PlaceRule.Area] {
+            let found = pack_in_order(s.sizes, order, rule, side, gap)
+            if found is .Some(_) { return found }
+        }
+        order.swap(i, j)
+    }
+    .None
+}
+
+/// Whether all charts lie within the square once the gap at its border is taken off.
+fn Shelf.fits(s: Shelf, places: [Berth], side: f64, gap: f64) -> bool {
+    for i in 0..places.len() {
+        let (w, h) = if places[i].is_turned { (s.sizes[i].1, s.sizes[i].0) } else { s.sizes[i] }
+        let x = places[i].x - gap * 0.5
+        let y = places[i].y - gap * 0.5
+        if !(x >= -1e-9 && y >= -1e-9 && x + w <= side + 1e-6 && y + h <= side + 1e-6) { return false }
+    }
+    true
+}
+
+/// The smallest square that is found for the charts, its side and their places. `margin` is the gap
+/// between charts as a share of the side.
+fn Shelf.tightest(s: Shelf, margin: f32) -> (f64, Vec<Berth>) {
+    let area: f64 = 0.0
+    let longest: f64 = 0.0
+    let sum: f64 = 0.0
+    for (w, h) in s.sizes {
+        area += w * h
+        longest = longest.max(w.max(h))
+        sum += w.max(h)
+    }
+    let share: f64 = if margin.is_finite() { margin.to_f64().clamp(0.0, 0.05) } else { 0.0 }
+    // Many charts leave no room for wide gaps.
+    if !s.sizes.is_empty() && share > 0.0 { share = share.min((0.45 / s.sizes.len().to_f64()).sqrt()) }
+    let low = area.sqrt().max(longest) * 0.96
+    let high = (area.sqrt() * 2.5).max(longest * 2.0) + 1e-4
+    let tries: u64 = 0
+    while s.pack(high, high * share) is .None {
+        high *= 1.5
+        tries += 1
+        if !high.is_finite() || tries >= 64 {
+            share = 0.0
+            high = sum.max(1e-3) * 1.1
+            break
+        }
+    }
+    let found = s.pack(high + high * share, high * share)
+    if found is .None {
+        share = 0.0
+        high = sum.max(1e-3) * 1.1
+        found = s.pack(high, 0.0)
+    }
+    let best = Vec.new<Berth>()
+    if found is .Some(places) {
+        best = places.clone()
+    } else {
+        let x: f64 = 0.0
+        for (w, _) in s.sizes {
+            best.push(Berth { x, y: 0.0, is_turned: false })
+            x += w
+        }
+        high = x.max(longest).max(1e-4)
+    }
+    let side = high
+    for _ in 0..16 {
+        let middle = 0.5 * (low + high)
+        let gap = middle * share
+        if s.pack(middle + gap, gap) is .Some(places) && s.fits(places, middle, gap) {
+            best.clear()
+            for p in places { best.push(Berth { x: (p.x - gap * 0.5).max(0.0), y: (p.y - gap * 0.5).max(0.0), is_turned: p.is_turned }) }
+            side = middle
+            high = middle
+        } else {
+            low = middle
+        }
+    }
+    (side, best)
+}

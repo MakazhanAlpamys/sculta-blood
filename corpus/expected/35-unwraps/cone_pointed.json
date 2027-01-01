@@ -1,0 +1,120 @@
+{
+ "exit": 0,
+ "ok": true,
+ "parts": {
+  "a": {
+   "bbox_max": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "bbox_min": [
+    -1.0,
+    -1.0,
+    -1.0
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 64,
+   "euler": 2,
+   "faces": 33,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 2.080963434838702,
+   "size": [
+    2.0,
+    2.0,
+    2.0
+   ],
+   "surface_area": 10.128239395900383,
+   "tags": {
+    "bottom": 1,
+    "side": 32
+   },
+   "tris": 62,
+   "verts": 33,
+   "volume": 2.080963434838702,
+   "watertight": true
+  },
+  "b": {
+   "bbox_max": [
+    1.0,
+    1.0,
+    0.05
+   ],
+   "bbox_min": [
+    -1.0,
+    -1.0,
+    -0.05
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 80,
+   "euler": 2,
+   "faces": 41,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 0.10428964336015394,
+   "size": [
+    2.0,
+    2.0,
+    0.1
+   ],
+   "surface_area": 6.273079546338431,
+   "tags": {
+    "bottom": 1,
+    "side": 40
+   },
+   "tris": 78,
+   "verts": 41,
+   "volume": 0.10428964336015394,
+   "watertight": true
+  },
+  "c": {
+   "bbox_max": [
+    0.2,
+    0.1969615506024416,
+    2.5
+   ],
+   "bbox_min": [
+    -0.1879385241571817,
+    -0.19696155060244164,
+    -2.5
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 18,
+   "euler": 2,
+   "faces": 10,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 0.19283628290596186,
+   "size": [
+    0.3879385241571817,
+    0.3939231012048833,
+    5.0
+   ],
+   "surface_area": 3.1960567741551116,
+   "tags": {
+    "bottom": 1,
+    "side": 9
+   },
+   "tris": 16,
+   "verts": 10,
+   "volume": 0.19283628290596186,
+   "watertight": true
+  }
+ }
+}

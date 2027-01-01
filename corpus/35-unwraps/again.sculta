@@ -1,0 +1,5 @@
+# Later operations keep, change or drop the picture points.
+a = cyl(1, 2, segs=16) | uv() | uv(30) | move(1, 2, 3) | scale(2, 1, 1)
+b = box(2) | uv() | cut(cyl(0.5, 3, segs=12))
+c = box(2) | uv() | bevel("vertical", 0.2)
+d = box(2) | box_uv(1) | uv(margin=0.02)

@@ -149,7 +149,7 @@ How the code is laid out:
 - A cut keeps the smoothing ranges of the uncut mesh although its faces have other numbers (`Mesh.full_spans`). That is
   upstream's behaviour and shows in sections of scenes with different `smooth()` angles.
 
-Not there: `render --camera FILE` and `render --turntable N` (perspective, phase 6). They are refused with exit code 2.
+`render --camera FILE` and `render --turntable N` came in phase 6.
 Textures and vertex colours are not drawn, since nothing can make them yet.
 
 Speed (`python scripts/bench.py --pictures FILE...`, best of 7, extra time for the preview, reference / ours):
@@ -271,6 +271,10 @@ Done, with corpus folder and kind of `fuzz.py`:
   `Sight`: where points lie on the picture, and cutting off what is next to the eye). `canvas` got `Glaze` (colours that keep
   their place in perspective) and triangles that reach millions of pixels outside the picture. 2100 random sets of cameras
   drew 17,000 pictures, all pixels are equal.
+- `uv` and `unwrap` (`35-unwraps`, `unwraps`), the last operation of the language: `charts` (groups of faces, turning a chart
+  into its smallest rectangle), `flatten` (least squares conformal maps and a relaxation after them), `unroll` (cylinders, cones,
+  balls and rings), `weave` (quads in rows and columns), `policy` (two small networks with upstream's weights), `atlas`
+  (packing), `unwrap` (cutting and the call). 2000 random scripts wrote 17,000 files, all bytes are equal.
 
 Known differences of phase 6:
 - The sign of a zero in the bounding box of `--json`, where some vertices have 0 and others -0 (8 of 6000 mirrored parts that
@@ -278,7 +282,7 @@ Known differences of phase 6:
   usual one of its copies. For the positions in a GLB the rule is known exactly (`Pack.bounds`: eight lanes, then the rest).
 - Coordinates above 1e154 in a PLY file with `double` columns: the square of a length is infinite there, and the normals and
   shared corners in the GLB can differ. An infinite bound is refused as in upstream, but without the column of its JSON.
-- `uv` and `unwrap` without `fn=` are refused with "not implemented in sculta-blood yet".
+- `bevel(shape=)` other than 0.5 is refused on edges that are not rims or uprights of a prism (`bevel_pro.rs` upstream).
 - Repair hints ("fix line 3: ...") have a limit of 400 ms of real time, in upstream too. On a busy computer either program can
   give fewer of them: the reference did so in 1 of 200 runs of `17-messages/budget_three_lines_exact`, 12 at a time. When only
   `17-messages/budget_*` differ, run that folder alone.

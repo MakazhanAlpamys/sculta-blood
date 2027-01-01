@@ -1,0 +1,1 @@
+a = gear(teeth=14, module=0.3, height=0.5, bore=0.6) | uv()

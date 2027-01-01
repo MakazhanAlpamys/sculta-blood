@@ -1,0 +1,1 @@
+a = loft([(z, [((1 - 0.2 * z) * cos(rad(a * 30)), (0.7 + 0.1 * z) * sin(rad(a * 30))) for a in range(12)]) for z in range(4)]) | uv()

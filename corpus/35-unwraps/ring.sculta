@@ -1,0 +1,2 @@
+a = torus(2, 0.5) | uv()
+b = torus(2, 0.5, segs=48) | cut(box(3, 3, 3) | move(2, 2, 0)) | uv()

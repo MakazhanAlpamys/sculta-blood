@@ -1,0 +1,476 @@
+namespace sculta
+
+/// How often the solver may come nearer to the answer, and how near it has to come.
+const MAX_STEPS: u64 = 2000
+const NEAR_ENOUGH: f64 = 1e-20
+
+/// A matrix with few numbers in every row: those of row `i` are `values[starts[i]..starts[i + 1]]`.
+struct Sparse {
+    starts: Vec<u64>
+    columns: Vec<u32>
+    values: Vec<f64>
+    /// One over the numbers on the diagonal.
+    inverse: Vec<f64>
+}
+
+/// Add up contributions of the form (row, column, value), always in the order in which they come.
+fn Sparse.of(n: u64, parts: [(u32, u32, f64)]) -> Sparse {
+    let starts = Vec.filled<u64>(n + 1, 0)
+    for p in parts { starts[p.0.to_u64() + 1] += 1 }
+    for i in 0..n { starts[i + 1] += starts[i] }
+    let next = starts.clone()
+    let columns = Vec.filled<u32>(parts.len(), 0)
+    let values = Vec.filled<f64>(parts.len(), 0.0)
+    for p in parts {
+        let at = next[p.0.to_u64()]
+        next[p.0.to_u64()] += 1
+        columns[at] = p.1
+        values[at] = p.2
+    }
+    let out = Sparse { starts: Vec.with_capacity(n + 1), columns: [], values: [], inverse: Vec.with_capacity(n) }
+    out.starts.push(0)
+    let sums = Vec.filled<f64>(n, 0.0)
+    let row_of = Vec.filled<u32>(n, NONE)
+    let found = Vec.new<u32>()
+    for row in 0..n {
+        let r = row.to_u32()
+        found.clear()
+        found.push(r)
+        row_of[row] = r
+        sums[row] = 0.0
+        for i in starts[row]..starts[row + 1] {
+            let c = columns[i].to_u64()
+            if row_of[c] != r {
+                row_of[c] = r
+                sums[c] = 0.0
+                found.push(columns[i])
+            }
+            sums[c] += values[i]
+        }
+        // A point without any triangle would leave a zero here.
+        sums[row] += 1e-9
+        found.sort()
+        for c in found {
+            out.columns.push(c)
+            out.values.push(sums[c.to_u64()])
+        }
+        out.inverse.push(1.0 / sums[row])
+        out.starts.push(out.columns.len())
+    }
+    out
+}
+
+/// Row `i` times `x`.
+@inline
+fn Sparse.row_dot(s: Sparse, i: u64, x: [f64]) -> f64 {
+    let sum: f64 = 0.0
+    for k in s.starts[i]..s.starts[i + 1] { sum += s.values[k] * x[s.columns[k].to_u64()] }
+    sum
+}
+
+/// Improve `x` until the matrix times `x` is `b`, with the method of conjugate gradients.
+fn Sparse.solve(s: Sparse, b: [f64], mut x: Vec<f64>) {
+    let n = b.len()
+    let rest = Vec.with_capacity<f64>(n)
+    let way = Vec.with_capacity<f64>(n)
+    let size: f64 = 0.0
+    for i in 0..n {
+        let r = b[i] - s.row_dot(i, x)
+        let z = r * s.inverse[i]
+        rest.push(r)
+        way.push(z)
+        size += r * z
+    }
+    let done = size * NEAR_ENOUGH
+    let image = Vec.filled<f64>(n, 0.0)
+    let scaled = Vec.filled<f64>(n, 0.0)
+    for _ in 0..std.num.clamp(2 * n, 32, MAX_STEPS) {
+        if !size.is_finite() || size <= done || size <= std.f64.MIN_POSITIVE { break }
+        let bend: f64 = 0.0
+        for i in 0..n {
+            image[i] = s.row_dot(i, way)
+            bend += way[i] * image[i]
+        }
+        if !bend.is_finite() || bend <= 0.0 { break }
+        let step = size / bend
+        let next: f64 = 0.0
+        for i in 0..n {
+            x[i] += step * way[i]
+            let r = rest[i] - step * image[i]
+            let z = r * s.inverse[i]
+            rest[i] = r
+            scaled[i] = z
+            next += r * z
+        }
+        let keep = next / size.max(1e-24)
+        for i in 0..n { way[i] = scaled[i] + keep * way[i] }
+        size = next
+    }
+}
+
+/// A chart on its way: its points also have places on the mesh.
+struct Sheet {
+    chart: Chart
+    /// The places of its points on the mesh.
+    places: Vec<V3>
+    cut: Cuttings
+    area: f64
+}
+
+/// How much triangles are stretched on average (1 is not at all), and how much their scale varies.
+fn Sheet.stretch(s: Sheet, points: [P2]) -> (f64, f64) {
+    let m = Distortion {}
+    for t in s.cut.tris {
+        let (a, b, c) = (points[t[0]], points[t[1]], points[t[2]])
+        m.add([s.places[t[0]], s.places[t[1]], s.places[t[2]]], [a.to(b), a.to(c), b.to(c)])
+    }
+    (m.mean(), m.variation())
+}
+
+/// Sums over triangles on a mesh and their flat images.
+@derive(Copy)
+struct Distortion {
+    stretch: f64 = 0.0
+    most: f64 = 1.0
+    count: u64 = 0
+    scale: f64 = 0.0
+    scale_sq: f64 = 0.0
+    area: f64 = 0.0
+}
+
+fn P2.to(a: P2, b: P2) -> P2 { P2 { x: b.x - a.x, y: b.y - a.y } }
+
+fn P2.len_sq(a: P2) -> f64 { a.x * a.x + a.y * a.y }
+
+/// Add a triangle with the corners `p`. On the picture its sides are `flat`: from the first corner to
+/// the second and the third one, and between these.
+fn Distortion.add(mut d: Distortion, p: [V3; 3], flat: [P2; 3]) {
+    let ab = p[1].sub(p[0])
+    let ac = p[2].sub(p[0])
+    let real = 0.5 * ab.cross(ac).length()
+    let image = (0.5 * (flat[0].x * flat[1].y - flat[1].x * flat[0].y)).abs()
+    if !(real > 1e-12 && image > 1e-12) { return }
+    let scale = (image / real).sqrt()
+    d.scale += real * scale
+    d.scale_sq += real * scale * scale
+    d.area += real
+    let real_shape = (ab.len_sq() + ac.len_sq() + p[2].sub(p[1]).len_sq()) / (4.0 * 3.0f64.sqrt() * real)
+    let flat_shape = (flat[0].len_sq() + flat[1].len_sq() + flat[2].len_sq()) / (4.0 * 3.0f64.sqrt() * image)
+    let ratio = (flat_shape / real_shape.max(1e-9)).max(real_shape / flat_shape.max(1e-9)).clamp(1.0, 20.0)
+    d.stretch += ratio
+    d.most = d.most.max(ratio)
+    d.count += 1
+}
+
+fn Distortion.mean(d: Distortion) -> f64 { if d.count > 0 { d.stretch / d.count.to_f64() } else { 1.0 } }
+
+fn Distortion.variation(d: Distortion) -> f64 {
+    if !(d.area > 1e-12 && d.scale > 1e-12) { return 0.0 }
+    let mean = d.scale / d.area
+    (d.scale_sq / d.area - mean * mean).max(0.0).sqrt() / mean
+}
+
+/// The faces as a sheet whose points have no positions yet.
+fn Sheet.of(m: Mesh, g: Ground, faces: [u64]) -> Sheet {
+    let c = Chart.new()
+    let places = Vec.new<V3>()
+    let area: f64 = 0.0
+    let dense = if m.verts.len() <= faces.len() * 8 + 256 { Vec.filled<u32>(m.verts.len(), NONE) } else { [] }
+    let known = Map.new<u32, u32>()
+    for f in faces {
+        area += g.areas[f]
+        for v in m.corners(f) {
+            let at = if dense.is_empty() { known.lookup(v) ?? NONE } else { dense[v.to_u64()] }
+            if at == NONE {
+                at = places.len().to_u32()
+                places.push(m.at(v))
+                if dense.is_empty() { known.insert(v, at) } else { dense[v.to_u64()] = at }
+            }
+            c.spots.push(at.to_u64())
+        }
+        c.faces.push(f)
+        c.ends.push(c.spots.len())
+    }
+    let cut = c.cuttings(m)
+    Sheet { chart: move c, places: move places, cut: move cut, area }
+}
+
+/// The points on the rim, or all when there are fewer than two.
+fn Sheet.rim(s: Sheet) -> Vec<u64> {
+    let sides = Vec.with_capacity<u64>(s.cut.tris.len() * 3)
+    for t in s.cut.tris {
+        for i in 0..3 {
+            let a = t[i]
+            let b = t[(i + 1) % 3]
+            sides.push(std.num.min(a, b) << 32 | std.num.max(a, b))
+        }
+    }
+    sides.sort()
+    let on_rim = Vec.filled(s.places.len(), false)
+    let i: u64 = 0
+    while i < sides.len() {
+        let n: u64 = 1
+        while i + n < sides.len() && sides[i + n] == sides[i] { n += 1 }
+        if n == 1 {
+            on_rim[sides[i] >> 32] = true
+            on_rim[sides[i] & 0xFFFF_FFFF] = true
+        }
+        i += n
+    }
+    let out = Vec.new<u64>()
+    for v in 0..on_rim.len() {
+        if on_rim[v] { out.push(v) }
+    }
+    if out.len() >= 2 { return out }
+    out.clear()
+    for v in 0..on_rim.len() { out.push(v) }
+    out
+}
+
+/// Two points of the rim far from each other, and the square of their distance.
+fn Sheet.pins(s: Sheet) -> (u64, u64, f64) {
+    let rim = s.rim()
+    let best = (rim[0], rim[1], -1.0f64)
+    let step = std.num.max(rim.len() / 48, 1)
+    let i: u64 = 0
+    while i < rim.len() {
+        let j = i + 1
+        while j < rim.len() {
+            let d = s.places[rim[i]].sub(s.places[rim[j]]).len_sq()
+            if d > best.2 { best = (rim[i], rim[j], d) }
+            j += step
+        }
+        i += step
+    }
+    best
+}
+
+/// Positions that keep the angles of the triangles as well as possible, starting from `flat`.
+fn Sheet.conformal(s: Sheet, flat: [P2]) -> Option<Vec<P2>> needs { Libm } {
+    let n = flat.len()
+    let (pin, other, gap_sq) = s.pins()
+    let free = Vec.filled(n, std.u64.MAX)
+    let movable = Vec.with_capacity<u64>(n)
+    for v in 0..n {
+        if v == pin || v == other { continue }
+        free[v] = movable.len()
+        movable.push(v)
+    }
+    let gap = gap_sq.max(0.0).sqrt()
+    if movable.is_empty() || !(gap > 0.0 && gap.is_finite()) { return .None }
+    // Two fixed points say where the sheet lies and how large it is.
+    let out = Vec.filled(n, P2 { x: 0.0, y: 0.0 })
+    let p = flat[pin]
+    let q = flat[other]
+    out[pin] = p
+    out[other] = if Libm.hypot(q.x - p.x, q.y - p.y) > 0.25 * gap { q } else { P2 { x: p.x + gap, y: p.y } }
+
+    let parts = Vec.with_capacity<(u32, u32, f64)>(s.cut.tris.len() * 72)
+    let is_held = Vec.filled(n, false)
+    let goal = Vec.filled<f64>(movable.len() * 2, 0.0)
+    for t in s.cut.tris {
+        let e1 = s.places[t[1]].sub(s.places[t[0]])
+        let e2 = s.places[t[2]].sub(s.places[t[0]])
+        let l1_sq = e1.len_sq()
+        if l1_sq < 1e-24 { continue }
+        let twice_sq = e1.cross(e2).len_sq()
+        if twice_sq < 1e-24 { continue }
+        for v in t { is_held[v] = true }
+        // The gradients of the three corners within the plane of the triangle, with `e1` as x axis.
+        let l1 = l1_sq.sqrt()
+        let inv = 1.0 / l1
+        let twice = twice_sq.sqrt()
+        let weight = 1.0 / (twice * 0.5).sqrt()
+        let inv_s = inv * weight
+        let twice_s = weight / twice
+        let x2 = e2.dot(e1) * inv
+        let gx = [-inv_s, inv_s, 0.0f64]
+        let gy = [(x2 - l1) * twice_s, -x2 * twice_s, l1 * twice_s]
+        for kind in 0..2 {
+            let terms: [(u32, f64); 6] = [(0, 0.0), (0, 0.0), (0, 0.0), (0, 0.0), (0, 0.0), (0, 0.0)]
+            let count: u64 = 0
+            let right: f64 = 0.0
+            for k in 0..3 {
+                let cu = if kind == 0 { gx[k] } else { gy[k] }
+                let cv = if kind == 0 { -gy[k] } else { gx[k] }
+                let v = t[k]
+                if free[v] == std.u64.MAX {
+                    right -= cu * out[v].x + cv * out[v].y
+                    continue
+                }
+                let at = (free[v] * 2).to_u32()
+                if cu.abs() > 1e-14 {
+                    terms[count] = (at, cu)
+                    count += 1
+                }
+                if cv.abs() > 1e-14 {
+                    terms[count] = (at + 1, cv)
+                    count += 1
+                }
+            }
+            for i in 0..count {
+                let (row, x) = terms[i]
+                goal[row.to_u64()] += x * right
+                for j in 0..count { parts.push((row, terms[j].0, x * terms[j].1)) }
+            }
+        }
+    }
+    let x = Vec.with_capacity<f64>(movable.len() * 2)
+    for v in movable {
+        x.push(flat[v].x)
+        x.push(flat[v].y)
+    }
+    Sparse.of(x.len(), parts).solve(goal, mut x)
+    for i in 0..movable.len() {
+        if !x[2 * i].is_finite() || !x[2 * i + 1].is_finite() { return .None }
+        out[movable[i]] = P2 { x: x[2 * i], y: x[2 * i + 1] }
+    }
+    let area: f64 = 0.0
+    for t in s.cut.tris { area += flat_area(out, t) }
+    if area < 0.0 {
+        for p in mut out { p.x = -p.x }
+    }
+    // Points that no triangle holds go to a neighbour, where they do not spoil the outline.
+    for i in 0..s.chart.faces.len() {
+        let spots = s.chart.corners(i)
+        let anchor = pin
+        for v in spots {
+            if is_held[v] {
+                anchor = v
+                break
+            }
+        }
+        for v in spots {
+            if !is_held[v] { out[v] = out[anchor] }
+        }
+    }
+    .Some(out)
+}
+
+/// Move points so that triangles keep their sizes better, without turning any of them over.
+fn Sheet.relaxed(s: Sheet, points: [P2], rounds: u64) -> Option<Vec<P2>> {
+    let n = points.len()
+    let tris = s.cut.tris.view_of()
+    if n < 3 || tris.is_empty() { return .None }
+    let twice: f64 = 0.0
+    for t in tris { twice += turn(points[t[0]], points[t[1]], points[t[2]]) }
+    if twice.abs() < 1e-12 { return .None }
+    let is_mirrored = twice < 0.0
+    let scale = (s.area / (0.5 * twice.abs())).sqrt()
+    if !scale.is_finite() || scale <= 0.0 { return .None }
+    let out = Vec.with_capacity<P2>(n)
+    for p in points { out.push(P2 { x: p.x * scale, y: p.y * scale }) }
+
+    // Every triangle in its own plane.
+    let shapes = Vec.with_capacity<[P2; 3]>(tris.len())
+    let weights = Vec.with_capacity<f64>(tris.len())
+    let origin = P2 { x: 0.0, y: 0.0 }
+    for t in tris {
+        let e1 = s.places[t[1]].sub(s.places[t[0]])
+        let e2 = s.places[t[2]].sub(s.places[t[0]])
+        let l = e1.length()
+        let area = 0.5 * e1.cross(e2).length()
+        if l < 1e-10 || area < 1e-12 {
+            shapes.push([origin, origin, origin])
+            weights.push(0.0)
+            continue
+        }
+        let high = (2.0 * area / l).max(1e-10)
+        shapes.push([origin, P2 { x: l, y: 0.0 }, P2 { x: e1.dot(e2) / l, y: if is_mirrored { -high } else { high } }])
+        weights.push(area)
+    }
+    let is_better = false
+    for _ in 0..rounds {
+        let sums = Vec.filled(n, origin)
+        let shares = Vec.filled<f64>(n, 0.0)
+        for i in 0..tris.len() {
+            let w = weights[i]
+            if w <= 0.0 { continue }
+            let t = tris[i]
+            let q = shapes[i]
+            let u = [out[t[0]], out[t[1]], out[t[2]]]
+            let qc = P2 { x: (q[0].x + q[1].x + q[2].x) / 3.0, y: (q[0].y + q[1].y + q[2].y) / 3.0 }
+            let uc = P2 { x: (u[0].x + u[1].x + u[2].x) / 3.0, y: (u[0].y + u[1].y + u[2].y) / 3.0 }
+            let c: f64 = 0.0
+            let d: f64 = 0.0
+            for k in 0..3 {
+                let (qx, qy, ux, uy) = (q[k].x - qc.x, q[k].y - qc.y, u[k].x - uc.x, u[k].y - uc.y)
+                c += qx * ux + qy * uy
+                d += qx * uy - qy * ux
+            }
+            let norm = (c * c + d * d).sqrt()
+            if norm < 1e-12 { continue }
+            let cos = c / norm
+            let sin = d / norm
+            for k in 0..3 {
+                let (qx, qy) = (q[k].x - qc.x, q[k].y - qc.y)
+                let v = t[k]
+                sums[v] = P2 { x: sums[v].x + w * (uc.x + cos * qx - sin * qy), y: sums[v].y + w * (uc.y + sin * qx + cos * qy) }
+                shares[v] += w
+            }
+        }
+        let next = out.clone()
+        for v in 0..n {
+            if !(shares[v] > 1e-14) { continue }
+            let p = out[v]
+            next[v] = P2 { x: p.x + 0.65 * (sums[v].x / shares[v] - p.x), y: p.y + 0.65 * (sums[v].y / shares[v] - p.y) }
+        }
+        for i in 0..tris.len() {
+            if weights[i] <= 0.0 { continue }
+            let t = tris[i]
+            let a = turn(next[t[0]], next[t[1]], next[t[2]])
+            if !a.is_finite() || (!is_mirrored && a <= 1e-11) || (is_mirrored && a >= -1e-11) { return if is_better { .Some(out) } else { .None } }
+        }
+        out = move next
+        is_better = true
+    }
+    if is_better { .Some(out) } else { .None }
+}
+
+/// Lay faces flat: as they are when they lie in one plane, or else so that angles stay as they are.
+fn Chart.laid(m: Mesh, g: Ground, faces: [u64]) -> Chart needs { Libm } {
+    let s = Sheet.of(m, g, faces)
+    let sum = ZERO
+    for f in faces { sum = sum.add(g.normals[f].mul(g.areas[f])) }
+    let dir = Z_AXIS
+    if sum.length() > 1e-6 * s.area {
+        dir = sum.normalized()
+    } else {
+        for f in faces {
+            if g.normals[f].len_sq() > 1e-18 {
+                dir = g.normals[f]
+                break
+            }
+        }
+    }
+    let side = (if dir.z.abs() < 0.9 { Z_AXIS } else { X_AXIS }).cross(dir).normalized()
+    let up = dir.cross(side).normalized()
+    // The normal of a sliver says nothing.
+    let is_flat = !faces.any({ f => !(g.normals[f].len_sq() <= 1e-18 || g.areas[f] <= 1e-9 * s.area || g.normals[f].dot(dir) >= 0.99999) })
+    let flat = Vec.with_capacity<P2>(s.places.len())
+    for p in s.places { flat.push(P2 { x: p.dot(side), y: p.dot(up) }) }
+    let folded = s.cut.folds(flat, s.area)
+    let points = flat.clone()
+    if !is_flat && flat.len() >= 4 {
+        if s.conformal(flat) is .Some(found) {
+            let n = s.cut.folds(found, s.area)
+            let is_better = if n == 0 && folded == 0 { s.stretch(found).0 <= s.stretch(points).0 } else { n < folded }
+            if is_better {
+                points = found.clone()
+                folded = n
+            }
+        }
+        if folded == 0 && s.cut.tris.len() >= 2 && s.cut.tris.len() <= 8000 && s.area > 1e-12 {
+            let (stretch, variation) = s.stretch(points)
+            if variation > 0.08 && s.relaxed(points, 5) is .Some(found) && s.cut.folds(found, s.area) == 0 {
+                let now = s.stretch(found)
+                if now.1 < variation * 0.95 && now.0 <= stretch + 0.004 { points = found.clone() }
+            }
+        }
+    }
+    let c = s.chart.clone()
+    c.points = move points
+    c.folded = folded
+    c.settle(s.cut.tris, s.area)
+    c
+}

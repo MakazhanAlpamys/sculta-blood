@@ -1,0 +1,1 @@
+a = sphere(2, segs=32, rings=16) | cut(box(5, 5, 3) | move(0, 0, -0.2)) | uv()

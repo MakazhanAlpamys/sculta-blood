@@ -1,0 +1,2 @@
+# The choice of faces counts only together with fn.
+a = box(1) | uv(faces="top")

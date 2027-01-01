@@ -360,9 +360,17 @@ fn Eval.change(mut e: Eval, op: str, id: u32, a: Args, op_id: u32, line: u64) ->
         "deform" => deform_call(e.scene.meshes.at(id), a, op_id)?
         "map_surface" => e.map_call(id, a, op_id)?
         "unwrap" | "uv" => {
-            let .Some(v) = a.key(["fn"]) else { fail not_ported(ctx) }
-            let l = e.callable(v, ctx)?
-            e.map_uvs(id, a, l, line)?
+            if a.key(["fn"]) is .Some(v) {
+                let l = e.callable(v, ctx)?
+                return e.map_uvs(id, a, l, line)?
+            }
+            let angle = a.num_or(0, ["angle"], 45.0)?
+            let margin = a.num_or(1, ["margin"], 0.01)?.to_f32()
+            let m = e.scene.meshes.take(id)
+            if m.faces.is_empty() || m.verts.is_empty() { fail fault("$ctx: unwrap: empty mesh") }
+            e.scene.notes.push(m.unwrap(angle, margin))
+            m.tidy_skins()
+            m
         }
         "box_uv" => {
             let m = e.scene.meshes.take(id)
@@ -391,7 +399,6 @@ fn Eval.change(mut e: Eval, op: str, id: u32, a: Args, op_id: u32, line: u64) ->
             e.scene.meshes.at(id).bisect(normal, offset, drops_inner, op_id) catch { Fault { msg, .. } => fail fault("$ctx: $msg") }
         }
         _ => {
-            if word_in(PIPE_NAMES, op) { fail not_ported(ctx) }
             fail fault("$ctx: unknown pipeline op '$op'${unknown_name_hint(op, PIPE_NAMES.split(" "))}")
         }
     }

@@ -1,0 +1,3 @@
+a = cyl(1, 3) | uv()
+b = cyl(1, 0.05, segs=64) | uv()
+c = cyl(0.1, 9, segs=12) | uv()

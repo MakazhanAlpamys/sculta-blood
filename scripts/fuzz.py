@@ -456,7 +456,7 @@ def coat(r):
                        f"vcolor(ramp=[({n() - 1:.3f}, {rgb()}), ({n() / 4:.3f}, {rgb()}), (0.3, {rgb()}), (0.3, {rgb()}), (2, {rgb()})]{axis}{light})",
                        f"vcolor(fn=(p, n) -> (abs(p[0]), 0.5 + 0.5 * n[2], p[1]){r.choice(['', ', multiply=true'])}{faces})", f"bake_color(fn=(p) -> [p[2], 0.3, 0.2, 0.9]{faces})"])
     uv = r.choice([f"uv(fn=(p, n) -> (p[0] * 0.3 + {n()}, p[1] - p[2] * {n()}){faces})", f"box_uv({r.choice(['', '0.5', '2', 'scale=0.1'])})", 'box_uv(1, axis="z")', "box_uv(rect=(0, 0, 0.5, 0.25))",
-                   'box_uv(0.7, (0.1, 0.2, 0.9, 1), axis="x")', "uv(fn=(p, n) -> (atan2(p[1], p[0]) / 6.28, p[2]))"])
+                   'box_uv(0.7, (0.1, 0.2, 0.9, 1), axis="x")', "uv(fn=(p, n) -> (atan2(p[1], p[0]) / 6.28, p[2]))", "uv()", "uv(30, 0.02)"])
     mark = r.choice(['tangents()', 'tangents("mikk")', 'tangents("radial")', 'tangents("radial", (1, 2, 3), "x")', 'tangents("spun", axis=(1, 1, 0))', 'decal_anchor("logo", (0.5, 0.25))',
                      f'decal_anchor("{r.choice(["logo", "label", "a b"])}", size=(0.5, 0.25, 0.1), at=({n()}, {n()}, {n()}), normal={r.choice(["front", "(1, 1, 0)", "-x", "(0, 0, -2)"])}{r.choice(["", ", up=(0.1, 0.2, 1)"])}, mode="silkscreen")'])
     return r.choice([vcolor, vcolor, vcolor, uv, uv, mark])
@@ -471,6 +471,22 @@ def coats(r):
     for i in sorted(r.sample(spots, min(len(spots), r.choice([1, 1, 2, 3]))), reverse=True): text = f"{text[:i]} | {coat(r)}{text[i:]}"
     if r.random() < 0.1: text += f'\ndecal_anchor("late", (0.5, 0.5, 0.1){r.choice(["", ", at=(0, 0, 1)", chr(44) + " part=" + chr(34) + "p1" + chr(34)])})\n'
     return text
+
+def unwraps(r):
+    """Parts of the other kinds that are laid flat, at times twice or with an operation in between."""
+    script = r.choice([booleans, reshape, hollow, bevel, forms, forms, curves, warps, remakes, facets_script, sketches])(r)
+    script = re.sub(r"subsurf\(\d", "subsurf(1", script)
+    lines = [script.rstrip()]
+    for name in dict.fromkeys(re.findall(r"^([a-z_][a-z0-9_]*) = ", script, re.M)):
+        args = r.choice(["", "", "", f"{r.choice([5, 20, 30, 60, 75, 89, 120, 180])}", f"margin={r.choice([0, 0.001, 0.02, 0.05, 0.3, -1])}", f"angle={r.uniform(10, 90):.1f}, margin={r.uniform(0, 0.04):.3f}"])
+        before = r.choice([""] * 5 + [' | bevel("all", 0.05)', " | cut(cyl(0.3, 20, segs=12))", " | decimate(0.5)", ' | deform("twist", "z", 40)', " | scale(1, 2, 0.5)"] + [" | subsurf(1)"] * (not re.search("remesh|subsurf|smooth_|spline|nurbs", script)))
+        lines.append(f"{name} = {name}{before} | {r.choice(['uv', 'unwrap'])}({args})")
+    return "\n".join(lines) + "\n"
+
+
+def facets_script(r):
+    return f"a = {facets(r, 1)}\n"
+
 
 def assembly(r):
     """Parts and copies that touch, overlap, almost touch or stand apart."""
@@ -708,7 +724,7 @@ def check(script):
         out += compare_lint(script, "--no-strict " + random.Random(script.stem).choice(parity.LINTS)) + compare_lint(script, "")
     return want["exit"], out
 
-KINDS = {"models": models, "cameras": cameras, "booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "warps": warps, "remakes": remakes, "drawings": drawings, "queries": queries, "fits": fits, "exports": exports, "coats": coats, "bisect": bisect,
+KINDS = {"models": models, "cameras": cameras, "unwraps": unwraps, "booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "warps": warps, "remakes": remakes, "drawings": drawings, "queries": queries, "fits": fits, "exports": exports, "coats": coats, "bisect": bisect,
          "assembly": assembly, "mistakes": mistakes, "sessions": sessions, "conversions": conversions}
 
 def main():

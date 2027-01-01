@@ -1,0 +1,2 @@
+a = sphere(1, segs=24, rings=12) | deform("noise", 0.2, scale=2) | uv()
+b = box(2) | subsurf(2) | uv()

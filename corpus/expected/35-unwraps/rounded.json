@@ -1,0 +1,134 @@
+{
+ "exit": 0,
+ "ok": true,
+ "parts": {
+  "a": {
+   "bbox_max": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "bbox_min": [
+    -1.0,
+    -1.0,
+    -1.0
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 48,
+   "euler": 2,
+   "faces": 26,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 7.063999999999999,
+   "size": [
+    2.0,
+    2.0,
+    2.0
+   ],
+   "surface_area": 19.511174645085212,
+   "tags": {
+    "back": 1,
+    "bevel": 12,
+    "bevel_corner": 8,
+    "bottom": 1,
+    "front": 1,
+    "left": 1,
+    "right": 1,
+    "top": 1
+   },
+   "tris": 44,
+   "verts": 24,
+   "volume": 7.063999999999999,
+   "watertight": true
+  },
+  "b": {
+   "bbox_max": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "bbox_min": [
+    -1.0,
+    -1.0,
+    -1.0
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 300,
+   "euler": 2,
+   "faces": 182,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 7.523988678784395,
+   "size": [
+    2.0,
+    2.0,
+    2.0
+   ],
+   "surface_area": 20.654154871473807,
+   "tags": {
+    "back": 1,
+    "bevel": 48,
+    "bevel_corner": 128,
+    "bottom": 1,
+    "front": 1,
+    "left": 1,
+    "right": 1,
+    "top": 1
+   },
+   "tris": 236,
+   "verts": 120,
+   "volume": 7.523988678784395,
+   "watertight": true
+  },
+  "c": {
+   "bbox_max": [
+    1.0,
+    1.0,
+    0.5
+   ],
+   "bbox_min": [
+    -1.0,
+    -1.0,
+    -0.5
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 216,
+   "euler": 2,
+   "faces": 98,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 3.046260011114302,
+   "size": [
+    2.0,
+    2.0,
+    1.0
+   ],
+   "surface_area": 11.894704577401692,
+   "tags": {
+    "bevel": 72,
+    "bottom": 1,
+    "side": 24,
+    "top": 1
+   },
+   "tris": 236,
+   "verts": 120,
+   "volume": 3.046260011114302,
+   "watertight": true
+  }
+ }
+}

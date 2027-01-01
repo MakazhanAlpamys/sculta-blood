@@ -1,0 +1,359 @@
+namespace sculta
+
+/// The directions across which a chart can be cut, each with the one along the cut.
+const CUT_WAYS: [(P2, P2); 4] = [
+    (P2 { x: 1.0, y: 0.0 }, P2 { x: 0.0, y: 1.0 })
+    (P2 { x: 0.0, y: 1.0 }, P2 { x: -1.0, y: 0.0 })
+    (P2 { x: HALF_ROOT, y: HALF_ROOT }, P2 { x: -HALF_ROOT, y: HALF_ROOT })
+    (P2 { x: HALF_ROOT, y: -HALF_ROOT }, P2 { x: HALF_ROOT, y: HALF_ROOT })
+]
+const HALF_ROOT: f64 = 0.7071067811865476
+const CUT_SHARES: [f64; 7] = [0.12, 0.22, 0.35, 0.50, 0.65, 0.78, 0.88]
+
+fn P2.dot(a: P2, b: P2) -> f64 { a.x * b.x + a.y * b.y }
+
+/// A cut of a chart that could make it pack better.
+@derive(Copy)
+struct Split {
+    way: u64
+    at: f64
+    score: i64
+}
+
+/// A rectangle around some faces, and their number and area.
+@derive(Copy)
+struct Patchwork {
+    min: P2
+    max: P2
+    count: u64
+    area: f64
+}
+
+fn Patchwork.new() -> Patchwork {
+    Patchwork { min: P2 { x: std.f64.INFINITY, y: std.f64.INFINITY }, max: P2 { x: -std.f64.INFINITY, y: -std.f64.INFINITY }, count: 0, area: 0.0 }
+}
+
+fn Patchwork.add(mut b: Patchwork, min: P2, max: P2, area: f64) {
+    b.min = P2 { x: b.min.x.min(min.x), y: b.min.y.min(min.y) }
+    b.max = P2 { x: b.max.x.max(max.x), y: b.max.y.max(max.y) }
+    b.count += 1
+    b.area += area
+}
+
+/// The size of the rectangle.
+fn Patchwork.size(b: Patchwork) -> f64 { ((b.max.x - b.min.x).max(1e-7) * (b.max.y - b.min.y).max(1e-7)).max(1e-9) }
+
+/// The mean of the corners of every face of a chart.
+fn Chart.middles(c: Chart) -> Vec<P2> {
+    let out = Vec.with_capacity<P2>(c.faces.len())
+    for i in 0..c.faces.len() {
+        let sum = P2 { x: 0.0, y: 0.0 }
+        for p in c.corners(i) { sum = P2 { x: sum.x + c.points[p].x, y: sum.y + c.points[p].y } }
+        out.push(sum)
+    }
+    out
+}
+
+/// All cuts that leave at least `least` faces on both sides, the most promising first. `fill` is the
+/// share of its rectangle that the chart fills.
+fn Chart.splits(c: Chart, g: Ground, area: f64, fill: f64, depth: u64, least: u64) -> Vec<Split> {
+    let n = c.faces.len()
+    let whole = (c.w * c.h).max(1e-9)
+    let longest = c.w.max(c.h).max(1e-9)
+    let total = area.max(1e-12)
+    let sums = c.middles()
+    let out = Vec.new<Split>()
+    for way in 0..4 {
+        let (across, along) = CUT_WAYS[way]
+        let at = Vec.with_capacity<f64>(n)
+        let boxes = Vec.with_capacity<(P2, P2)>(n)
+        let all = Patchwork.new()
+        for i in 0..n {
+            let k = 1.0 / std.num.max(c.corners(i).len(), 1).to_f64()
+            at.push(P2 { x: sums[i].x * k, y: sums[i].y * k }.dot(across))
+            let b = Patchwork.new()
+            for p in c.corners(i) {
+                let q = P2 { x: c.points[p].dot(across), y: c.points[p].dot(along) }
+                b.add(q, q, 0.0)
+            }
+            boxes.push((b.min, b.max))
+            all.add(b.min, b.max, 0.0)
+        }
+        let length = (all.max.x - all.min.x).max(1e-9)
+        let width = (all.max.y - all.min.y).max(1e-9)
+        for share in CUT_SHARES {
+            let cut = all.min.x + length * share
+            let a = Patchwork.new()
+            let b = Patchwork.new()
+            let crossed = Patchwork.new()
+            let near: f64 = 0.0
+            for i in 0..n {
+                let size = g.areas[c.faces[i]]
+                let (min, max) = boxes[i]
+                if at[i] <= cut { a.add(min, max, size) } else { b.add(min, max, size) }
+                if (at[i] - cut).abs() <= length * 0.055 { near += size }
+                if min.x <= cut && max.x >= cut { crossed.add(min, max, size) }
+            }
+            if a.count < least || b.count < least { continue }
+            let facts: [f64; 16] = [
+                share
+                (share - 0.5).abs() * 2.0
+                if way >= 2 { 1.0 } else { 0.0 }
+                (length / longest).clamp(0.0, 1.5)
+                (a.area / total).clamp(0.0, 1.0)
+                (std.num.min(a.count, b.count).to_f64() / n.to_f64() * 2.0).clamp(0.0, 1.0)
+                (a.size() / whole).clamp(0.0, 1.5)
+                (b.size() / whole).clamp(0.0, 1.5)
+                ((whole - (a.size() + b.size())) / whole).clamp(-0.5, 1.0)
+                (a.area / a.size()).clamp(0.0, 1.0)
+                (b.area / b.size()).clamp(0.0, 1.0)
+                (near / total).clamp(0.0, 1.0)
+                if crossed.count > 0 { ((crossed.max.y - crossed.min.y) / width).clamp(0.0, 1.0) } else { 0.0 }
+                (crossed.count.to_f64() / n.to_f64()).clamp(0.0, 1.0)
+                fill.clamp(0.0, 1.0)
+                (depth.to_f64() / 5.0).clamp(0.0, 1.0)
+            ]
+            out.push(Split { way, at: cut, score: cut_score(to_f32x16(facts)) })
+        }
+    }
+    // Equal ones keep their order.
+    let order = Vec.with_capacity<u64>(out.len())
+    for i in 0..out.len() { order.push(i) }
+    order.sort_by({ a, b => if out[a].score != out[b].score { std.Ord.cmp(out[b].score, out[a].score) } else { std.Ord.cmp(a, b) } })
+    let sorted = Vec.with_capacity<Split>(out.len())
+    for i in order { sorted.push(out[i]) }
+    sorted
+}
+
+/// The faces on both sides of a cut.
+fn Chart.sides(c: Chart, cut: Split) -> (Vec<u64>, Vec<u64>) {
+    let (across, _) = CUT_WAYS[cut.way]
+    let sums = c.middles()
+    let a = Vec.new<u64>()
+    let b = Vec.new<u64>()
+    for i in 0..c.faces.len() {
+        let k = 1.0 / std.num.max(c.corners(i).len(), 1).to_f64()
+        if sums[i].dot(across) * k <= cut.at { a.push(c.faces[i]) } else { b.push(c.faces[i]) }
+    }
+    (a, b)
+}
+
+/// The best way to cut a chart that leaves much of its rectangle empty: solved charts of its parts, or
+/// nothing when no cut is worth it.
+fn Chart.divided(c: Chart, m: Mesh, g: Ground, depth: u64, p: Policy) -> Vec<Chart> needs { Libm } {
+    let whole = (c.w * c.h).max(1e-9)
+    let area: f64 = 0.0
+    for f in c.faces { area += g.areas[f] }
+    let fill = area / whole
+    let best = Vec.new<Chart>()
+    if depth >= p.depth || c.faces.len() < std.num.max(p.min_faces, 2) || !(fill < p.fill) || !(whole - area > p.waste * g.total.max(1e-6)) { return best }
+    let least: u64 = if p.min_faces <= 4 { 1 } else { 2 }
+    let limit = whole * p.gain
+    let gap = 0.0050 * c.w.max(c.h)
+    let splits = c.splits(g, area, fill, depth, least)
+    for i in 0..std.num.min(splits.len(), 3) {
+        let (a, b) = c.sides(splits[i])
+        if a.len() < least || b.len() < least { continue }
+        let parts = g.parts(a)
+        for x in g.parts(b) { parts.push(x.clone()) }
+        let made = Vec.new<Chart>()
+        let sum: f64 = 0.0
+        for x in parts {
+            let one = Chart.laid(m, g, x)
+            sum += (one.w + gap) * (one.h + gap)
+            if one.folded > 0 || !(sum < limit) { break }
+            made.push(move one)
+        }
+        if made.len() < parts.len() { continue }
+        limit = sum
+        best = move made
+    }
+    best
+}
+
+/// How far every one of `faces` is from the nearest of `sources` over the surface, and which source
+/// that is. Ways around bends count more.
+fn Ground.distances(g: Ground, faces: [u64], slots: Map<u64, u64>, sources: [u64]) -> (Vec<f64>, Vec<u64>) {
+    let far = Vec.filled(faces.len(), std.f64.INFINITY)
+    let owner = Vec.filled<u64>(faces.len(), 0)
+    let queue = std.BinaryHeap.new<Milestone>()
+    for i in 0..sources.len() {
+        far[sources[i]] = 0.0
+        owner[sources[i]] = i
+        queue.push(Milestone { way: 0.0, at: sources[i] })
+    }
+    while queue.pop() is .Some(next) {
+        if next.way != far[next.at] { continue }
+        let f = faces[next.at]
+        for x in g.next[f] {
+            let .Some(to) = slots.lookup(x) else { continue }
+            let bend = 1.0 - g.normals[f].dot(g.normals[x])
+            let step = g.centers[x].sub(g.centers[f]).length() * (1.0 + 2.0 * bend)
+            let way = next.way + (if step.is_finite() { step.max(0.0) } else { 1.0 })
+            if !(way < far[to]) { continue }
+            far[to] = way
+            owner[to] = owner[next.at]
+            queue.push(Milestone { way, at: to })
+        }
+    }
+    (far, owner)
+}
+
+/// Two halves of `faces`, around two of them that are far from each other.
+fn Ground.halved(g: Ground, faces: [u64]) -> (Vec<u64>, Vec<u64>) {
+    let slots = Map.new<u64, u64>()
+    for i in 0..faces.len() { slots.insert(faces[i], i) }
+    let ends: [u64; 2] = [0, 0]
+    for k in 0..2 {
+        let from = if k == 0 { 0 } else { ends[0] }
+        let (far, _) = g.distances(faces, slots, [from])
+        let best: u64 = if from == 0 { 1 } else { 0 }
+        for i in 0..far.len() {
+            if i != from && far[i] > far[best] { best = i }
+        }
+        ends[k] = best
+    }
+    let (far, owner) = g.distances(faces, slots, ends)
+    let a = Vec.new<u64>()
+    let b = Vec.new<u64>()
+    for i in 0..faces.len() {
+        if owner[i] == 0 && far[i].is_finite() { a.push(faces[i]) } else { b.push(faces[i]) }
+    }
+    (a, b)
+}
+
+/// A chart in slices of equal length, if there are at least two and none folds.
+fn Chart.sliced(c: Chart, m: Mesh, g: Ground, count: u64) -> Option<Vec<Chart>> {
+    let is_wide = c.w >= c.h
+    let length = if is_wide { c.w } else { c.h }
+    let slices = Vec.with_capacity<Vec<u64>>(count)
+    for _ in 0..count { slices.push([]) }
+    for i in 0..c.faces.len() {
+        let low = std.f64.INFINITY
+        let high = -std.f64.INFINITY
+        for p in c.corners(i) {
+            let x = if is_wide { c.points[p].x } else { c.points[p].y }
+            low = low.min(x)
+            high = high.max(x)
+        }
+        let at = 0.5 * (low + high) / length * count.to_f64()
+        slices[std.num.min(at.max(0.0).to_u64(), count - 1)].push(c.faces[i])
+    }
+    let filled: u64 = 0
+    for s in slices {
+        if !s.is_empty() { filled += 1 }
+    }
+    if filled < 2 { return .None }
+    let out = Vec.new<Chart>()
+    for s in slices {
+        for part in g.parts(s) {
+            let .Some(x) = c.cut_out(m, g, part) else { return .None }
+            out.push(x.clone())
+        }
+    }
+    .Some(out)
+}
+
+/// Slice charts that are much longer than the others, because the longest one alone decides how
+/// large the picture of all others can be.
+fn Ground.shortened(g: Ground, m: Mesh, move charts: Vec<Chart>, p: Policy) -> Vec<Chart> {
+    let square = g.total.sqrt()
+    let limit = (square * p.longest).max(1e-4)
+    let out = Vec.with_capacity<Chart>(charts.len())
+    let queue = Vec.with_capacity<(Chart, u64)>(charts.len())
+    for c in charts { queue.push((c.clone(), 0)) }
+    let at: u64 = 0
+    while at < queue.len() {
+        let (c, depth) = std.mem.replace(mut queue[at], (Chart.new(), 0))
+        at += 1
+        let long = c.w.max(c.h)
+        // A strip that was rolled off has no other seams, so it may be longer.
+        let allowed = if c.is_rolled { limit.max(square * 1.5).max(2.4 * c.w.min(c.h)) } else { limit }
+        if long > allowed && depth < p.strip_depth && c.faces.len() >= 2 {
+            let count = std.num.clamp((long / allowed).ceil().to_u64(), 2, c.faces.len())
+            if c.sliced(m, g, count) is .Some(parts) && !parts.any({ x => !(x.w.max(x.h) <= long * p.strip_gain) }) {
+                for x in parts { queue.push((x.clone(), depth + 1)) }
+                continue
+            }
+        }
+        out.push(move c)
+    }
+    out
+}
+
+/// Charts of all faces, none of them folded if possible.
+fn Ground.charts(g: Ground, m: Mesh, angle: f64, p: Policy) -> Vec<Chart> needs { Libm } {
+    let taken = Vec.filled(m.faces.len(), false)
+    let out = m.round_charts(g, mut taken)
+    for c in m.woven_charts(g, mut taken, angle) { out.push(c.clone()) }
+    let queue = Vec.new<(Vec<u64>, Option<Chart>, u64)>()
+    for list in g.groups(m, taken, angle, p.least_dot, p.absorbs) { queue.push((list.clone(), .None, 0)) }
+    let at: u64 = 0
+    while at < queue.len() {
+        let none: Option<Chart> = .None
+        let (faces, known, depth) = std.mem.replace(mut queue[at], ([], none, 0))
+        at += 1
+        let c = known ?? Chart.laid(m, g, faces)
+        if c.folded > 0 {
+            if faces.len() == 1 {
+                let round = Chart.on_circle(m, g, faces[0])
+                out.push(if round.folded < c.folded { round.clone() } else { c.clone() })
+                continue
+            }
+            let (a, b) = g.halved(faces)
+            for half in [a, b] {
+                for part in g.parts(half) { queue.push((part.clone(), .None, depth + 1)) }
+            }
+            continue
+        }
+        let parts = c.divided(m, g, depth, p)
+        if parts.is_empty() {
+            out.push(c.clone())
+            continue
+        }
+        for x in parts { queue.push((x.faces.clone(), .Some(x.clone()), depth + 1)) }
+    }
+    g.shortened(m, move out, p)
+}
+
+/// `mesh | unwrap(angle, margin)`: lay all faces flat on one square picture without overlaps. Answers
+/// what there is to say about it.
+fn Mesh.unwrap(mut m: Mesh, angle: f64, margin: f32) -> str needs { Libm } {
+    let g = Ground.of(m)
+    let policy = best_policy(m.unwrap_facts(g, angle))
+    let charts = g.charts(m, angle, policy)
+    let (side, places) = Shelf.of(charts, policy).tightest(margin)
+    let k = 1.0 / side.max(1e-9)
+    let used: f64 = 0.0
+    let mirrored: u64 = 0
+    let sums = Distortion {}
+    for i in 0..charts.len() {
+        let c = charts[i]
+        let spots = Vec.with_capacity<[f32; 2]>(c.points.len())
+        for p in c.points {
+            let x = if places[i].is_turned { p.y } else { p.x }
+            let y = if places[i].is_turned { c.w - p.x } else { p.y }
+            spots.push([((places[i].x + x) * k).clamp(0.0, 1.0).to_f32(), ((places[i].y + y) * k).clamp(0.0, 1.0).to_f32()])
+        }
+        for n in 0..c.faces.len() {
+            let f = c.faces[n]
+            let uvs = Vec.new<[f32; 2]>()
+            for p in c.corners(n) { uvs.push(spots[p]) }
+            let v = m.corners(f)
+            for t in m.corner_tris(f) {
+                let corners = [t.a.to_u64(), t.b.to_u64(), t.c.to_u64()]
+                let q = [uvs[corners[0]], uvs[corners[1]], uvs[corners[2]]]
+                let sides = [step32(q[0], q[1]), step32(q[0], q[2]), step32(q[1], q[2])]
+                let size = 0.5 * (sides[0].x * sides[1].y - sides[1].x * sides[0].y)
+                if size < -1e-10 { mirrored += 1 }
+                used += size.abs()
+                sums.add([m.at(v[corners[0]]), m.at(v[corners[1]]), m.at(v[corners[2]])], sides)
+            }
+            m.set_uvs(f, move uvs)
+        }
+    }
+    "uv: charts=${charts.len()} util=${fixed(used.clamp(0.0, 1.0) * 100.0, 1)}% stretch=${fixed(sums.mean(), 3)} inv=$mirrored"
+}
+
+/// From `a` to `b`, with the precision of the picture points.
+fn step32(a: [f32; 2], b: [f32; 2]) -> P2 { P2 { x: (b[0] - a[0]).to_f64(), y: (b[1] - a[1]).to_f64() } }

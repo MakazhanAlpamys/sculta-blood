@@ -1,0 +1,89 @@
+namespace sculta
+
+fn unwrapped(src: str) -> Mesh needs { Libm, std.sys.Fs } {
+    let s = Scene.new()
+    let _ = s.eval(src) catch { Fault { .. } => return Mesh.new() }
+    let .Some(id) = s.find("a") else { return Mesh.new() }
+    s.meshes.at(id).to_owned()
+}
+
+/// The area of all faces on the picture, and whether every point lies on it.
+fn picture_area(m: Mesh) -> (f64, bool) {
+    let sum: f64 = 0.0
+    let is_inside = true
+    for f in 0..m.faces.len() {
+        let .Some(s) = m.skin_of(f) else { return (0.0, false) }
+        for p in s.uvs { is_inside = is_inside && p[0] >= 0.0 && p[0] <= 1.0 && p[1] >= 0.0 && p[1] <= 1.0 }
+        for t in m.corner_tris(f) {
+            let a = step32(s.uvs[t.a.to_u64()], s.uvs[t.b.to_u64()])
+            let b = step32(s.uvs[t.a.to_u64()], s.uvs[t.c.to_u64()])
+            sum += 0.5 * (a.x * b.y - b.x * a.y)
+        }
+    }
+    (sum, is_inside)
+}
+
+test "unwrapped faces lie on the picture and none is mirrored" {
+    provide { Libm, std.sys.MemFs } {
+        for src in ["a = box(2, 3, 1) | unwrap()", "a = cyl(1, 2) | uv()", "a = sphere(1) | uv()", "a = torus(2, 0.5) | uv(margin=0.02)"] {
+            let (area, is_inside) = picture_area(unwrapped(src))
+            assert(is_inside)
+            assert(area > 0.4 && area <= 1.0)
+        }
+    }
+}
+
+test "the mantle of a cylinder becomes one rectangle" {
+    provide { Libm } {
+        let m = Mesh.new()
+        let ground = Vec.new<u64>()
+        let _ = m.add_surface(Surface.cylinder(ZERO, Z_AXIS, 1.0))
+        for z in [0.0f64, 2.0] {
+            for i in 0..16 {
+                let a = std.f64.TAU * i.to_f64() / 16.0
+                let _ = m.add_vert(V3 { x: Libm.cos(a), y: Libm.sin(a), z })
+            }
+        }
+        let none = m.tag_set([])
+        for i in 0u32..16 {
+            let k = (i + 1) % 16
+            m.add_face([i, k, k + 16, i + 16], none, 0, 0)
+            ground.push(i.to_u64())
+        }
+        let taken = Vec.filled(16, false)
+        let charts = m.round_charts(Ground.of(m), mut taken)
+        assert(!taken.contains(false))
+        assert(charts.len() == 1)
+        assert(charts[0].faces == ground)
+        assert(charts[0].points.len() == 34)
+        let long = charts[0].w.max(charts[0].h)
+        let short = charts[0].w.min(charts[0].h)
+        assert((long / short - PI).abs() < 1e-9)
+    }
+}
+
+test "charts are packed without overlaps" {
+    let sizes = [(3.0f64, 1.0f64), (1.0, 2.0), (2.0, 2.0), (1.0, 1.0), (0.5, 3.0)]
+    let charts = Vec.new<Chart>()
+    for (w, h) in sizes { charts.push(Chart { w, h, ..Chart.new() }) }
+    let (side, places) = Shelf.of(charts, POLICIES[0]).tightest(0.0)
+    assert(side < 4.01)
+    for i in 0..sizes.len() {
+        let (w, h) = if places[i].is_turned { (sizes[i].1, sizes[i].0) } else { sizes[i] }
+        assert(places[i].x + w <= side + 1e-6 && places[i].y + h <= side + 1e-6)
+        for k in 0..i {
+            let (v, g) = if places[k].is_turned { (sizes[k].1, sizes[k].0) } else { sizes[k] }
+            let apart = places[i].x + w <= places[k].x + 1e-6 || places[k].x + v <= places[i].x + 1e-6 || places[i].y + h <= places[k].y + 1e-6 || places[k].y + g <= places[i].y + 1e-6
+            assert(apart)
+        }
+    }
+}
+
+test "small equations are solved" {
+    // 4x + y = 1 and x + 3y = 2
+    let s = Sparse.of(2, [(0, 0, 4.0), (0, 1, 1.0), (1, 0, 1.0), (1, 1, 2.0), (1, 1, 1.0)])
+    let x: Vec<f64> = [0.0, 0.0]
+    s.solve([1.0, 2.0], mut x)
+    assert((x[0] - 1.0 / 11.0).abs() < 1e-8)
+    assert((x[1] - 7.0 / 11.0).abs() < 1e-8)
+}

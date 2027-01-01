@@ -1,0 +1,2 @@
+a = cyl(1, 3) | cut(cyl(0.8, 4)) | uv()
+b = cyl(1, 3) | cut(cyl(0.8, 4)) | cut(cyl(0.3, 4) | rot(90, 0, 0)) | uv()

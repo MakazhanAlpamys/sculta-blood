@@ -1,7 +1,5 @@
 namespace sculta
 
-fn not_ported(ctx: str) -> Fault { fault("$ctx: not implemented in sculta-blood yet") }
-
 fn shape_fault(ctx: str, why: str) -> Fault { fault("$ctx: $why") }
 
 /// Mix the bits of `x`, as SplitMix64 does.

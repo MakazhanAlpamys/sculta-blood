@@ -1,0 +1,3 @@
+a = box(2, 2, 2) | bevel("all", 0.3) | uv()
+b = box(2, 2, 2) | bevel("all", 0.3, segs=4) | uv()
+c = cyl(1, 1, segs=24) | bevel("top", 0.2, segs=3) | uv()

@@ -1,0 +1,1 @@
+a = extrude2d([(3 * cos(rad(a * 36)) * (1 - 0.6 * (a % 2)), 3 * sin(rad(a * 36)) * (1 - 0.6 * (a % 2))) for a in range(10)], 0, 0.5) | uv()

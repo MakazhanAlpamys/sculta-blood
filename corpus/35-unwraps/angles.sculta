@@ -1,0 +1,7 @@
+base = box(3, 2, 1) | bevel("all", 0.2, segs=3)
+a = base | uv(5)
+b = base | uv(20)
+c = base | uv(60)
+d = base | uv(angle=89)
+e = base | uv(180)
+f = base | uv(-10)

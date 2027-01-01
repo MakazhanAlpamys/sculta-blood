@@ -1,0 +1,1 @@
+a = cyl(2, 1, segs=48) | cut(box(4, 4, 2) | move(2, 0, 0)) | uv()

@@ -1,0 +1,3 @@
+a = sphere(1) | uv()
+b = sphere(1, segs=12, rings=6) | uv()
+c = icosphere(1, 2) | uv()

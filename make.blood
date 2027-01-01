@@ -162,7 +162,6 @@ fn Eval.primitive(mut e: Eval, name: str, a: Args, line: u64) -> Mesh needs { Li
         "load_solid" => e.load_solid(a)?
         _ => {
             if e.formed(name, a, op)? is .Some(m) { return e.settled(name, m.clone(), a, op)? }
-            if word_in(CALL_NAMES, name) { fail not_ported(ctx) }
             let known = CALL_NAMES.split(" ")
             for p in PIPE_NAMES.split(" ") {
                 if !known.contains(p) { known.push(p.clone()) }

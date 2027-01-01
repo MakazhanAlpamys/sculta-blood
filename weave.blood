@@ -1,0 +1,294 @@
+namespace sculta
+
+/// Quads that form rows and columns, as swept and lofted parts have them. Side `k` of quad `i` is
+/// number `4 * i + k`.
+struct Weave {
+    quads: Vec<u64>
+    /// The same side as the neighbour counts it, or `std.u64.MAX` at a border.
+    twins: Vec<u64>
+}
+
+const NO_LINK: u64 = std.u64.MAX
+
+@inline
+fn side_after(h: u64, steps: u64) -> u64 { (h & ~3) + ((h + steps) & 3) }
+
+fn Weave.from(w: Weave, m: Mesh, h: u64) -> u32 { m.corners(w.quads[h / 4])[h & 3] }
+
+fn Weave.to(w: Weave, m: Mesh, h: u64) -> u32 { m.corners(w.quads[h / 4])[(h + 1) & 3] }
+
+/// The lower side of the quad to the right of the one with the lower side `h`.
+fn Weave.right_of(w: Weave, h: u64) -> u64 {
+    let t = w.twins[side_after(h, 1)]
+    if t == NO_LINK { t } else { side_after(t, 1) }
+}
+
+/// The lower side of the quad above.
+fn Weave.above(w: Weave, h: u64) -> u64 { w.twins[side_after(h, 2)] }
+
+/// Link the sides of quads along edges in `smooth`. Only for quads that meet in a regular way.
+fn Weave.of(m: Mesh, quads: [u64], smooth: Set<(u32, u32)>) -> Option<Weave> {
+    let w = Weave { quads: quads.to_vec(), twins: Vec.filled(quads.len() * 4, NO_LINK) }
+    let sides = Map.new<(u32, u32), (u64, u64)>()
+    for h in 0..w.twins.len() {
+        let a = w.from(m, h)
+        let b = w.to(m, h)
+        if a == b { return .None }
+        let key = if a < b { (a, b) } else { (b, a) }
+        let old = sides.lookup(key) ?? (NO_LINK, NO_LINK)
+        if old.1 != NO_LINK { return .None }
+        sides.insert(key, if old.0 == NO_LINK { (h, NO_LINK) } else { (old.0, h) })
+    }
+    for h in 0..w.twins.len() {
+        let a = w.from(m, h)
+        let b = w.to(m, h)
+        let key = if a < b { (a, b) } else { (b, a) }
+        let (first, second) = sides.lookup(key) ?? (NO_LINK, NO_LINK)
+        if first != h || second == NO_LINK { continue }
+        if w.from(m, second) != b || w.to(m, second) != a { return .None }
+        if !smooth.contains(key) { continue }
+        w.twins[h] = second
+        w.twins[second] = h
+    }
+    // Four quads meet inside, two at a border and one at a corner.
+    let around = Map.new<u32, (u64, u64, u64)>()
+    for h in 0..w.twins.len() {
+        let a = w.from(m, h)
+        let n = around.lookup(a) ?? (0, 0, 0)
+        let at_border: u64 = if w.twins[h] == NO_LINK { 1 } else { 0 }
+        around.insert(a, (n.0 + 1, n.1 + at_border, n.2))
+        if at_border == 0 { continue }
+        let b = w.to(m, h)
+        let k = around.lookup(b) ?? (0, 0, 0)
+        around.insert(b, (k.0, k.1, k.2 + 1))
+    }
+    for n in around.values_view() {
+        if n.1 != n.2 || n.1 > 1 || (n.1 == 0 && n.0 != 4) || (n.1 == 1 && n.0 != 1 && n.0 != 2) { return .None }
+    }
+    .Some(w)
+}
+
+/// The quads as rows of lower sides, starting with the row `first`. With `goes_round` the last column
+/// has to touch the first one.
+fn Weave.rows(w: Weave, first: [u64], goes_round: bool) -> Option<Vec<Vec<u64>>> {
+    let count = w.quads.len()
+    let columns = first.len()
+    if columns == 0 || count % columns != 0 { return .None }
+    let out = Vec.new<Vec<u64>>()
+    let row = first.to_vec()
+    let seen = Vec.filled(count, false)
+    for _ in 0..count / columns {
+        for c in 0..columns {
+            let h = row[c]
+            if h == NO_LINK || seen[h / 4] { return .None }
+            seen[h / 4] = true
+            if (c + 1 < columns || goes_round) && w.right_of(h) != row[(c + 1) % columns] { return .None }
+        }
+        out.push(row.clone())
+        for h in mut row { h = w.above(h) }
+    }
+    .Some(out)
+}
+
+/// The lengths along and across a quad that stands on side `h`.
+fn Weave.extent(w: Weave, m: Mesh, h: u64) -> (f64, f64) {
+    let v = m.corners(w.quads[h / 4])
+    let a = m.at(v[h & 3])
+    let b = m.at(v[(h + 1) & 3])
+    let c = m.at(v[(h + 2) & 3])
+    let d = m.at(v[(h + 3) & 3])
+    (0.5 * (b.sub(a).length() + c.sub(d).length()), 0.5 * (d.sub(a).length() + c.sub(b).length()))
+}
+
+/// Rows of quads as a rectangle whose columns and rows are as wide as on average.
+fn Weave.chart(w: Weave, m: Mesh, g: Ground, rows: [Vec<u64>], size: f64) -> Option<Chart> {
+    if rows.is_empty() || rows[0].is_empty() { return .None }
+    let columns = rows[0].len()
+    let widths = Vec.filled<f64>(columns, 0.0)
+    let heights = Vec.filled<f64>(rows.len(), 0.0)
+    let row_range = (std.f64.INFINITY, 0.0f64)
+    let column_range = (std.f64.INFINITY, 0.0f64)
+    for r in 0..rows.len() {
+        let length: f64 = 0.0
+        for c in 0..columns {
+            let (along, across) = w.extent(m, rows[r][c])
+            widths[c] += along
+            heights[r] += across
+            length += along
+        }
+        row_range = (row_range.0.min(length), row_range.1.max(length))
+    }
+    for c in 0..columns {
+        let length: f64 = 0.0
+        for row in rows { length += w.extent(m, row[c]).1 }
+        column_range = (column_range.0.min(length), column_range.1.max(length))
+    }
+    // A strong taper would stretch too much.
+    if row_range.0 <= 1e-12 || column_range.0 <= 1e-12 || row_range.1 > 3.2 * row_range.0 || column_range.1 > 3.2 * column_range.0 { return .None }
+    let xs: Vec<f64> = [0.0]
+    let ys: Vec<f64> = [0.0]
+    for x in widths { xs.push(xs[xs.len() - 1] + (x / rows.len().to_f64()).max(1e-6 * size)) }
+    for y in heights { ys.push(ys[ys.len() - 1] + (y / columns.to_f64()).max(1e-6 * size)) }
+    let faces = Vec.with_capacity<u64>(rows.len() * columns)
+    let at = Vec.with_capacity<P2>(rows.len() * columns * 4)
+    for r in 0..rows.len() {
+        for c in 0..columns {
+            let h = rows[r][c]
+            faces.push(w.quads[h / 4])
+            let own = [P2 { x: xs[c], y: ys[r] }, P2 { x: xs[c + 1], y: ys[r] }, P2 { x: xs[c + 1], y: ys[r + 1] }, P2 { x: xs[c], y: ys[r + 1] }]
+            for k in 0..4 { at.push(own[(k + 4 - (h & 3)) & 3]) }
+        }
+    }
+    Chart.from_corners(m, g, faces, move at)
+}
+
+/// The lower sides to the right of `start` until the end, or until the row closes at `start`.
+fn Weave.row_from(w: Weave, start: u64) -> Option<Vec<u64>> {
+    let out = Vec.new<u64>()
+    let h = start
+    loop {
+        if out.len() == w.quads.len() { return .None }
+        out.push(h)
+        h = w.right_of(h)
+        if h == NO_LINK || h == start { break }
+    }
+    .Some(out)
+}
+
+/// Whether the side at `a` comes before the one at `b`, by the vertices that they join.
+fn Weave.is_before(w: Weave, m: Mesh, a: u64, b: u64) -> bool {
+    let p = (w.from(m, a), w.to(m, a))
+    let q = (w.from(m, b), w.to(m, b))
+    p.0 < q.0 || (p.0 == q.0 && p.1 < q.1)
+}
+
+/// The column of a tube where its seam hides best: at the sharpest edge, or else at the back.
+fn Weave.seam(w: Weave, m: Mesh, g: Ground, rows: [Vec<u64>]) -> u64 {
+    let columns = rows[0].len()
+    let best: u64 = 0
+    let least = (std.f64.INFINITY, std.f64.INFINITY, std.f64.INFINITY)
+    for c in 0..columns {
+        let sum: f64 = 0.0
+        for row in rows { sum += g.normals[w.quads[row[(c + columns - 1) % columns] / 4]].dot(g.normals[w.quads[row[c] / 4]]) }
+        let p = m.at(w.from(m, rows[0][c]))
+        let score = ((sum / rows.len().to_f64() * 1e3).round(), p.x, p.y.abs())
+        if score.0 < least.0 || (score.0 == least.0 && (score.1 < least.1 || (score.1 == least.1 && score.2 < least.2))) {
+            least = score
+            best = c
+        }
+    }
+    best
+}
+
+/// Charts of quads in rows and columns: one for a sheet or a tube, four for a closed ring.
+fn Weave.charts(w: Weave, m: Mesh, g: Ground, size: f64) -> Option<Vec<Chart>> {
+    let borders = Vec.new<u64>()
+    let corners = Vec.new<u64>()
+    for h in 0..w.twins.len() {
+        if w.twins[h] != NO_LINK { continue }
+        borders.push(h)
+        if w.twins[side_after(h, 3)] == NO_LINK { corners.push(h) }
+    }
+    if !corners.is_empty() && corners.len() != 4 { return .None }
+    let is_ring = borders.is_empty()
+    let is_tube = corners.is_empty() && !is_ring
+    let start: u64 = 0
+    if !is_ring {
+        let all = if is_tube { borders.view_of() } else { corners.view_of() }
+        start = all[0]
+        for h in all {
+            if w.is_before(m, h, start) { start = h }
+        }
+    }
+    let .Some(first) = w.row_from(start) else { return .None }
+    let goes_round = w.right_of(first[first.len() - 1]) == start
+    let columns = first.len()
+    if goes_round != (is_ring || is_tube) || (goes_round && columns < 3) { return .None }
+    if !is_ring && first.any({ h => w.twins[h] != NO_LINK }) { return .None }
+    let .Some(rows) = w.rows(first, goes_round) else { return .None }
+    if is_ring { return w.quarters(m, g, rows, size) }
+    if rows[rows.len() - 1].any({ h => w.above(h) != NO_LINK }) { return .None }
+    if is_tube {
+        let seam = w.seam(m, g, rows)
+        for row in mut rows {
+            let old = row.clone()
+            for c in 0..columns { row[c] = old[(seam + c) % columns] }
+        }
+    } else if rows.any({ row => w.twins[side_after(row[0], 3)] != NO_LINK || w.twins[side_after(row[columns - 1], 1)] != NO_LINK }) {
+        return .None
+    }
+    let .Some(c) = w.chart(m, g, rows, size) else { return .None }
+    .Some([c.clone()])
+}
+
+fn Weave.quarters(w: Weave, m: Mesh, g: Ground, rows: [Vec<u64>], size: f64) -> Option<Vec<Chart>> {
+    let columns = rows[0].len()
+    if rows.len() < 3 { return .None }
+    let out = Vec.new<Chart>()
+    for (r0, r1) in [(0u64, rows.len() / 2), (rows.len() / 2, rows.len())] {
+        for (c0, c1) in [(0u64, columns / 2), (columns / 2, columns)] {
+            let part = Vec.with_capacity<Vec<u64>>(r1 - r0)
+            for r in r0..r1 { part.push(rows[r].slice(c0, c1)) }
+            let .Some(c) = w.chart(m, g, part, size) else { return .None }
+            out.push(c.clone())
+        }
+    }
+    .Some(out)
+}
+
+/// Charts of curved faces that are quads in rows and columns. Leaves out the faces in `taken` and
+/// marks those that it uses. Faces that meet at more than `angle` degrees do not belong together.
+fn Mesh.woven_charts(m: Mesh, g: Ground, mut taken: [bool], angle: f64) -> Vec<Chart> needs { Libm } {
+    let out = Vec.new<Chart>()
+    let count = m.faces.len()
+    if count < 4 || m.verts.is_empty() { return out }
+    let size = m.bounds().size().length().max(1e-6)
+    let limit = Libm.cos(to_radians(angle.clamp(15.0, 85.0)))
+    let fits = Vec.with_capacity<bool>(count)
+    let has_area = Vec.with_capacity<bool>(count)
+    for f in 0..count {
+        let s = m.faces[f].surf
+        let is_plane = s != NO_SURFACE && s.to_u64() < m.surfaces.len() && m.surfaces[s.to_u64()].kind == .Plane
+        has_area.push(g.areas[f] > 1e-14)
+        fits.push(!taken[f] && has_area[f] && m.corners(f).len() == 4 && !is_plane)
+    }
+    if !fits.any({ x => x }) { return out }
+    let smooth = Set.new<(u32, u32)>()
+    let next = Vec.with_capacity<Vec<u64>>(count)
+    for _ in 0..count { next.push([]) }
+    for e in m.edge_runs(has_area) {
+        if e.count != 2 || !fits[e.first] || !fits[e.second] || m.faces[e.first].mat != m.faces[e.second].mat { continue }
+        if !(g.normals[e.first].dot(g.normals[e.second]) >= limit) { continue }
+        let _ = smooth.insert((e.low, e.high))
+        next[e.first].push(e.second)
+        next[e.second].push(e.first)
+    }
+    let seen = Vec.filled(count, false)
+    for start in 0..count {
+        if !fits[start] || seen[start] { continue }
+        seen[start] = true
+        let quads: Vec<u64> = [start]
+        let at: u64 = 0
+        while at < quads.len() {
+            for x in next[quads[at]] {
+                if seen[x] { continue }
+                seen[x] = true
+                quads.push(x)
+            }
+            at += 1
+        }
+        if quads.len() < 4 { continue }
+        quads.sort()
+        let sum = ZERO
+        for f in quads { sum = sum.add(g.normals[f].mul(g.areas[f])) }
+        if sum.len_sq() > 1e-16 {
+            let dir = sum.normalized()
+            if !quads.any({ f => !(g.normals[f].dot(dir) >= 0.998) }) { continue }
+        }
+        let .Some(w) = Weave.of(m, quads, smooth) else { continue }
+        let .Some(charts) = w.charts(m, g, size) else { continue }
+        for f in quads { taken[f] = true }
+        for c in charts { out.push(c.clone()) }
+    }
+    out
+}

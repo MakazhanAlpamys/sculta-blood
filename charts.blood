@@ -1,0 +1,451 @@
+namespace sculta
+
+/// An edge of a mesh with the first two faces along it.
+@derive(Copy)
+struct EdgeRun {
+    low: u32
+    high: u32
+    first: u64
+    second: u64
+    count: u64
+}
+
+/// All edges in ascending order of their vertices. Only the faces marked in `used` count; an empty
+/// list means all.
+fn Mesh.edge_runs(m: Mesh, used: [bool]) -> Vec<EdgeRun> {
+    let table = m.edge_table()
+    let face_of = m.corner_faces()
+    let out = Vec.with_capacity<EdgeRun>(table.items.len() / 2)
+    let i: u64 = 0
+    for v in 0..table.ends.len() {
+        let end = table.ends[v].to_u64()
+        let run = EdgeRun { low: v.to_u32(), high: NONE, first: 0, second: 0, count: 0 }
+        while i < end {
+            let high = (table.items[i] >> 32).to_u32()
+            let f = face_of[table.corner(i)].to_u64()
+            i += 1
+            if high != run.high {
+                if run.count > 0 { out.push(run) }
+                run = EdgeRun { low: v.to_u32(), high, first: 0, second: 0, count: 0 }
+            }
+            if !used.is_empty() && !used[f] { continue }
+            if run.count == 0 { run.first = f }
+            if run.count == 1 { run.second = f }
+            run.count += 1
+        }
+        if run.count > 0 { out.push(run) }
+    }
+    out
+}
+
+/// What laying a mesh flat needs to know about its faces.
+struct Ground {
+    normals: Vec<V3>
+    centers: Vec<V3>
+    areas: Vec<f64>
+    total: f64
+    edges: Vec<EdgeRun>
+    /// For every face the faces that share an edge with it and with no third one, in ascending order.
+    next: Vec<Vec<u64>>
+}
+
+fn Ground.of(m: Mesh) -> Ground {
+    let n = m.faces.len()
+    let g = Ground { normals: Vec.with_capacity(n), centers: Vec.with_capacity(n), areas: Vec.with_capacity(n), total: 0.0, edges: m.edge_runs([]), next: Vec.with_capacity(n) }
+    for f in 0..n {
+        let area = (0.5 * m.area_vector(f).length()).max(0.0)
+        g.total += area
+        g.normals.push(m.normal(f))
+        g.centers.push(m.centroid(f))
+        g.areas.push(area)
+        g.next.push([])
+    }
+    for e in g.edges {
+        if e.count != 2 { continue }
+        g.next[e.first].push(e.second)
+        g.next[e.second].push(e.first)
+    }
+    for list in mut g.next {
+        list.sort()
+        list.dedup()
+    }
+    g
+}
+
+/// The parts of `faces` that hang together.
+fn Ground.parts(g: Ground, faces: [u64]) -> Vec<Vec<u64>> {
+    let waits = Set.new<u64>()
+    for f in faces { let _ = waits.insert(f) }
+    let out = Vec.new<Vec<u64>>()
+    for start in faces {
+        if !waits.remove(start) { continue }
+        let part: Vec<u64> = [start]
+        let at: u64 = 0
+        while at < part.len() {
+            for f in g.next[part[at]] {
+                if waits.remove(f) { part.push(f) }
+            }
+            at += 1
+        }
+        out.push(move part)
+    }
+    out
+}
+
+/// Whether some edge belongs to only one of `faces`.
+fn Mesh.has_rim(m: Mesh, faces: [u64]) -> bool {
+    let sides = Vec.new<u64>()
+    for f in faces {
+        let c = m.corners(f)
+        for i in 0..c.len() {
+            let a = c[i].to_u64()
+            let b = c[if i + 1 < c.len() { i + 1 } else { 0 }].to_u64()
+            sides.push(std.num.min(a, b) << 32 | std.num.max(a, b))
+        }
+    }
+    sides.sort()
+    let i: u64 = 0
+    while i < sides.len() {
+        let n: u64 = 1
+        while i + n < sides.len() && sides[i + n] == sides[i] { n += 1 }
+        if n == 1 { return true }
+        i += n
+    }
+    false
+}
+
+/// Groups faces that turn so little against each other that they can be laid flat together.
+struct Grouping {
+    /// The group of every face, or `std.u64.MAX`.
+    group: Vec<u64>
+    lists: Vec<Vec<u64>>
+    /// The sum of the normals times areas.
+    sums: Vec<V3>
+}
+
+/// Groups of the faces not in `taken`. Neighbours may turn by up to `angle` degrees, and the cosine
+/// between a face and the first one of its group is at least `least`.
+fn Ground.groups(g: Ground, m: Mesh, taken: [bool], angle: f64, least: f64, absorbs: bool) -> Vec<Vec<u64>> needs { Libm } {
+    let limit = Libm.cos(to_radians(angle.clamp(5.0, 179.0)))
+    let none = std.u64.MAX
+    let order = Vec.new<u64>()
+    for f in 0..taken.len() {
+        if !taken[f] { order.push(f) }
+    }
+    // Large faces choose first.
+    order.sort_by({ a, b => if g.areas[a] != g.areas[b] { if g.areas[a] > g.areas[b] { .Less } else { .Greater } } else { std.Ord.cmp(a, b) } })
+    let all = Grouping { group: Vec.filled(taken.len(), none), lists: [], sums: [] }
+    for start in order {
+        if all.group[start] != none || g.normals[start].len_sq() <= 1e-18 { continue }
+        let id = all.lists.len()
+        all.group[start] = id
+        let first = g.normals[start]
+        let sum = ZERO
+        let queue: Vec<u64> = [start]
+        let list = Vec.new<u64>()
+        let at: u64 = 0
+        while at < queue.len() {
+            let f = queue[at]
+            at += 1
+            list.push(f)
+            sum = sum.add(g.normals[f].mul(g.areas[f].max(1e-12)))
+            let mean = if sum.len_sq() > 1e-18 { sum.normalized() } else { first }
+            for x in g.next[f] {
+                if taken[x] || all.group[x] != none { continue }
+                let n = g.normals[x]
+                // A face without a normal comes along, but nothing follows over it.
+                if n.len_sq() <= 1e-18 {
+                    all.group[x] = id
+                    list.push(x)
+                    continue
+                }
+                if g.normals[f].dot(n) >= limit && first.dot(n) >= least && mean.dot(n) >= least * 0.90 {
+                    all.group[x] = id
+                    queue.push(x)
+                }
+            }
+        }
+        all.lists.push(move list)
+        all.sums.push(sum)
+    }
+    for f in 0..taken.len() {
+        if taken[f] || all.group[f] != none { continue }
+        all.group[f] = all.lists.len()
+        all.lists.push([f])
+        all.sums.push(g.normals[f].mul(g.areas[f].max(1e-12)))
+    }
+    if absorbs {
+        for _ in 0..3 {
+            if !all.absorb_small(g, limit, (least * 0.70).max(0.35)) { break }
+        }
+    }
+    g.opened(m, move all.lists)
+}
+
+fn Grouping.is_fold_free(all: Grouping, g: Ground, id: u64, dir: V3) -> bool {
+    !all.lists[id].any({ f => !(g.normals[f].len_sq() <= 1e-18 || g.normals[f].dot(dir) > 0.25) })
+}
+
+/// Give small groups to the neighbour that looks most in the same direction. Answers whether any was.
+fn Grouping.absorb_small(mut all: Grouping, g: Ground, limit: f64, least: f64) -> bool {
+    let changed = false
+    for id in 0..all.lists.len() {
+        if all.lists[id].is_empty() { continue }
+        let area: f64 = 0.0
+        for f in all.lists[id] { area += g.areas[f] }
+        if all.lists[id].len() > 4 && area >= g.total * 0.015 { continue }
+        if all.sums[id].len_sq() <= 1e-18 { continue }
+        let mine = all.sums[id].normalized()
+        let best = std.u64.MAX
+        let best_dot: f64 = 0.0
+        for f in all.lists[id] {
+            for x in g.next[f] {
+                let to = all.group[x]
+                if to == id || to == std.u64.MAX || all.lists[to].is_empty() || all.sums[to].len_sq() <= 1e-18 { continue }
+                let a = g.normals[f]
+                let b = g.normals[x]
+                if a.len_sq() > 1e-18 && b.len_sq() > 1e-18 && a.dot(b) < limit { continue }
+                let d = mine.dot(all.sums[to].normalized())
+                if d > least && (best == std.u64.MAX || d > best_dot) {
+                    best = to
+                    best_dot = d
+                }
+            }
+        }
+        if best == std.u64.MAX { continue }
+        let sum = all.sums[best].add(all.sums[id])
+        if sum.len_sq() <= 1e-18 { continue }
+        let mean = sum.normalized()
+        if !(all.is_fold_free(g, id, mean) && all.is_fold_free(g, best, mean)) { continue }
+        let moved = std.mem.take(mut all.lists[id])
+        for f in moved {
+            all.group[f] = best
+            all.lists[best].push(f)
+        }
+        all.sums[best] = sum
+        changed = true
+    }
+    changed
+}
+
+/// Cut groups without a rim, which cannot be laid flat, in halves.
+fn Ground.opened(g: Ground, m: Mesh, move lists: Vec<Vec<u64>>) -> Vec<Vec<u64>> {
+    let out = Vec.with_capacity<Vec<u64>>(lists.len())
+    let queue = Vec.new<(Vec<u64>, u64)>()
+    for list in lists {
+        if !list.is_empty() { queue.push((list.clone(), 0)) }
+    }
+    let at: u64 = 0
+    while at < queue.len() {
+        let (list, depth) = std.mem.replace(mut queue[at], ([], 0))
+        at += 1
+        if list.len() <= 2 || depth >= 2 || m.has_rim(list) {
+            out.push(move list)
+            continue
+        }
+        let sum = ZERO
+        for f in list { sum = sum.add(g.centers[f]) }
+        let middle = sum.div(list.len().to_f64()).x
+        for half in [list.filter({ f => g.centers[f].x <= middle }), list.filter({ f => !(g.centers[f].x <= middle) })] {
+            if half.is_empty() { continue }
+            for part in g.parts(half) { queue.push((part.clone(), depth + 1)) }
+        }
+    }
+    out
+}
+
+/// Some faces of a mesh laid flat.
+struct Chart {
+    faces: Vec<u64>
+    /// The point of every corner; those of face `i` are `spots[ends[i - 1]..ends[i]]`.
+    spots: Vec<u64>
+    ends: Vec<u64>
+    points: Vec<P2>
+    w: f64
+    h: f64
+    /// How many triangles are upside down or have lost their area.
+    folded: u64
+    /// Rolled off an exact surface.
+    is_rolled: bool
+}
+
+fn Chart.new() -> Chart { Chart { faces: [], spots: [], ends: [], points: [], w: 0.0, h: 0.0, folded: 0, is_rolled: false } }
+
+fn Chart.corners(c: Chart, i: u64) -> [u64] { c.spots.view_of()[if i == 0 { 0 } else { c.ends[i - 1] }..c.ends[i]] }
+
+/// The triangles of a chart as numbers of its points, and their sizes on the mesh.
+struct Cuttings {
+    tris: Vec<[u64; 3]>
+    sizes: Vec<f64>
+}
+
+fn Chart.cuttings(c: Chart, m: Mesh) -> Cuttings {
+    let out = Cuttings { tris: Vec.with_capacity(c.spots.len()), sizes: Vec.with_capacity(c.spots.len()) }
+    for i in 0..c.faces.len() {
+        let spots = c.corners(i)
+        let v = m.corners(c.faces[i])
+        for t in m.corner_tris(c.faces[i]) {
+            out.tris.push([spots[t.a.to_u64()], spots[t.b.to_u64()], spots[t.c.to_u64()]])
+            let a = m.at(v[t.a.to_u64()])
+            out.sizes.push(0.5 * m.at(v[t.b.to_u64()]).sub(a).cross(m.at(v[t.c.to_u64()]).sub(a)).length())
+        }
+    }
+    out
+}
+
+@inline
+fn flat_area(p: [P2], t: [u64; 3]) -> f64 { 0.5 * turn(p[t[0]], p[t[1]], p[t[2]]) }
+
+/// Triangles with a smaller share of the area than this count as folded only when they are upside down.
+const SLIVER_SHARE: f64 = 1e-10
+
+/// How many triangles are upside down or much too small when they lie at `points`. `area` is that of
+/// the faces on the mesh.
+fn Cuttings.folds(c: Cuttings, points: [P2], area: f64) -> u64 {
+    let total: f64 = 0.0
+    for t in c.tris { total += flat_area(points, t).abs() }
+    let n: u64 = 0
+    for i in 0..c.tris.len() {
+        let flat: f64 = if total > 0.0 { flat_area(points, c.tris[i]) / total } else { 0.0 }
+        let real: f64 = if area > 0.0 { c.sizes[i] / area } else { 0.0 }
+        let is_bad = if !flat.is_finite() { true } else if real > SLIVER_SHARE { flat <= real * 1e-4 } else { flat < -SLIVER_SHARE }
+        if is_bad { n += 1 }
+    }
+    n
+}
+
+/// The convex outline of points, counter-clockwise, or nothing for fewer than three.
+fn flat_hull(points: [P2]) -> Vec<P2> {
+    let all = points.to_vec()
+    all.sort_by({ a, b => if order_key(a.x) != order_key(b.x) { std.Ord.cmp(order_key(a.x), order_key(b.x)) } else { std.Ord.cmp(order_key(a.y), order_key(b.y)) } })
+    let p = Vec.with_capacity<P2>(all.len())
+    for q in all {
+        if !p.is_empty() && (q.x - p[p.len() - 1].x).abs() < 1e-11 && (q.y - p[p.len() - 1].y).abs() < 1e-11 { continue }
+        p.push(q)
+    }
+    let out = Vec.new<P2>()
+    if p.len() < 3 { return out }
+    for side in 0..2 {
+        let from = out.len()
+        for i in 0..p.len() {
+            let q = if side == 0 { p[i] } else { p[p.len() - 1 - i] }
+            while out.len() >= from + 2 && turn(out[out.len() - 2], out[out.len() - 1], q) <= 0.0 { let _ = out.pop() ?? q }
+            out.push(q)
+        }
+        let _ = out.pop() ?? p[0]
+    }
+    out
+}
+
+/// Turn the chart so that it fits into the smallest rectangle, and give it the size that its faces
+/// have on the mesh.
+fn Chart.settle(mut c: Chart, tris: [[u64; 3]], area: f64) {
+    let hull = flat_hull(c.points)
+    let s: f64 = 0.0
+    let k: f64 = 1.0
+    if hull.len() >= 3 {
+        let best = std.f64.INFINITY
+        for i in 0..hull.len() {
+            let a = hull[i]
+            let b = hull[if i + 1 < hull.len() { i + 1 } else { 0 }]
+            let dx = b.x - a.x
+            let dy = b.y - a.y
+            let len_sq = dx * dx + dy * dy
+            if len_sq < 1e-18 { continue }
+            let inv = 1.0 / len_sq.sqrt()
+            let cos = dx * inv
+            let sin = -dy * inv
+            let box = turned_box(hull, sin, cos)
+            let size = (box.1.x - box.0.x) * (box.1.y - box.0.y)
+            if size < best {
+                best = size
+                s = sin
+                k = cos
+            }
+        }
+    }
+    let (min, max) = turned_box(c.points, s, k)
+    for p in mut c.points { p = P2 { x: p.x * k - p.y * s, y: p.x * s + p.y * k } }
+    let flat: f64 = 0.0
+    for t in tris { flat += flat_area(c.points, t).abs() }
+    let scale: f64 = if flat > 1e-12 && area > 1e-12 { (area / flat).sqrt() } else { 1.0 }
+    for p in mut c.points { p = P2 { x: (p.x - min.x) * scale, y: (p.y - min.y) * scale } }
+    c.w = ((max.x - min.x) * scale).max(1e-5)
+    c.h = ((max.y - min.y) * scale).max(1e-5)
+}
+
+/// The corners of the rectangle around points that are turned by an angle with this sine and cosine.
+fn turned_box(points: [P2], s: f64, k: f64) -> (P2, P2) {
+    let min = P2 { x: std.f64.INFINITY, y: std.f64.INFINITY }
+    let max = P2 { x: -std.f64.INFINITY, y: -std.f64.INFINITY }
+    for p in points {
+        let x = p.x * k - p.y * s
+        let y = p.x * s + p.y * k
+        min = P2 { x: min.x.min(x), y: min.y.min(y) }
+        max = P2 { x: max.x.max(x), y: max.y.max(y) }
+    }
+    (min, max)
+}
+
+/// One face as a convex polygon on a circle, for a face that is folded in its own plane.
+fn Chart.on_circle(m: Mesh, g: Ground, f: u64) -> Chart needs { Libm } {
+    let v = m.corners(f)
+    let n = v.len()
+    let c = Chart.new()
+    c.faces.push(f)
+    c.ends.push(n)
+    let edges = Vec.with_capacity<f64>(n)
+    let around: f64 = 0.0
+    for i in 0..n {
+        let l = m.at(v[(i + 1) % n]).sub(m.at(v[i])).length()
+        edges.push(if l.is_finite() { l } else { 0.0 })
+        around += edges[i]
+    }
+    // No corner may lie on another one.
+    let least = around.max(1e-9) * 0.02 / std.num.max(n, 1).to_f64()
+    let sum: f64 = 0.0
+    for e in mut edges {
+        e = e.max(least)
+        sum += e
+    }
+    let whole = std.f64.TAU / sum.max(std.f64.MIN_POSITIVE)
+    let r = (g.areas[f] / PI).sqrt().max(1e-6)
+    let angle: f64 = 0.0
+    for i in 0..n {
+        c.spots.push(i)
+        c.points.push(P2 { x: r * Libm.cos(angle), y: r * Libm.sin(angle) })
+        angle += edges[i] * whole
+    }
+    let cut = c.cuttings(m)
+    c.folded = cut.folds(c.points, g.areas[f])
+    c.settle(cut.tris, g.areas[f])
+    c
+}
+
+/// The faces `some` of a chart as a chart of their own, if none of them folds.
+fn Chart.cut_out(c: Chart, m: Mesh, g: Ground, some: [u64]) -> Option<Chart> {
+    if some.is_empty() { return .None }
+    let slot = Map.new<u64, u64>()
+    for i in 0..c.faces.len() { slot.insert(c.faces[i], i) }
+    let to = Vec.filled(c.points.len(), std.u64.MAX)
+    let out = Chart.new()
+    let area: f64 = 0.0
+    for f in some {
+        let .Some(i) = slot.lookup(f) else { return .None }
+        area += g.areas[f]
+        for p in c.corners(i) {
+            if to[p] == std.u64.MAX {
+                to[p] = out.points.len()
+                out.points.push(c.points[p])
+            }
+            out.spots.push(to[p])
+        }
+        out.faces.push(f)
+        out.ends.push(out.spots.len())
+    }
+    let cut = out.cuttings(m)
+    if cut.folds(out.points, area) > 0 { return .None }
+    out.settle(cut.tris, area)
+    out.is_rolled = c.is_rolled
+    .Some(out)
+}

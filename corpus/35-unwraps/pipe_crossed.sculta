@@ -1,0 +1,3 @@
+# Holes in the wall: the mantle is cut into two halves that avoid them.
+a = cyl(1, 4) | cut(cyl(0.5, 4) | rot(90, 0, 0)) | uv()
+b = cyl(1, 6, segs=40) | cut(cyl(0.3, 4) | rot(90, 0, 0) | move(0, 0, 1.5)) | cut(cyl(0.3, 4) | rot(0, 90, 0) | move(0, 0, -1.5)) | uv()

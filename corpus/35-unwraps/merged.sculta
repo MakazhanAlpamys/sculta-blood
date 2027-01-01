@@ -1,0 +1,2 @@
+# Parts without any connection share one picture.
+a = merge([box(1) | move(i * 2, 0, 0) for i in range(5)] + [sphere(0.5) | move(0, 3, 0)]) | uv()
