@@ -1,0 +1,22 @@
+inspect quads.glb
+inspect looks.glb --json
+inspect copies.glb
+inspect copies.glb --json -u mm
+inspect copies.glb --yup
+inspect copies.glb --no-yup --json
+inspect inside.gltf --json
+inspect box.stl
+inspect box.stl --json --unit in
+inspect items.3mf
+inspect items.3mf --json
+inspect inch.3mf -u mm
+inspect components.3mf --json
+inspect open.ply --json
+inspect both.ply
+inspect colors.off --json
+inspect objects.obj
+inspect objects.obj --no-yup --json
+inspect groups.obj --yup --json
+inspect plate.glb --json
+inspect plate.glb -u mm
+inspect plate.glb --json --unit mm

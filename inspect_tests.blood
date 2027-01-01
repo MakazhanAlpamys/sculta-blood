@@ -1,0 +1,28 @@
+namespace sculta
+
+/// The mistake in a command line, or nothing.
+fn inspection_error(line: str) -> str {
+    let _ = parse_inspection(line.split(" ")) catch { Misuse { why } => return why }
+    ""
+}
+
+test "the command line of inspect" {
+    let o = parse_inspection(["a.glb", "-u", "mm", "--no-yup", "--json"])?
+    assert o.file == "a.glb" && o.unit == Unit.Millimeter && o.y_up == Option<bool>.Some(false) && o.json
+    assert inspection_error("--json").starts_with("`sculta inspect` requires a mesh or 2D file (.glb, ")
+    assert inspection_error("a b") == "unexpected extra argument 'b' for `sculta inspect`"
+    assert inspection_error("a --wild").starts_with("unknown flag '--wild' for `sculta inspect`")
+    assert inspection_error("a -u") == "--unit requires value (m|cm|mm|um|in|ft)"
+}
+
+test "facts of a plate with a hole as JSON" {
+    provide { Libm, std.sys.MemFs } {
+        let e = Eval.new()
+        let _ = e.scene.eval("a = box(4, 3, 1) | cut(cyl(0.5, 2, segs=32))")?
+        let f = e.scene.meshes.at(e.scene.find("a") ?? 0).features().json()
+        let round = (f.list_at("cylinders") ?? [])[0]
+        assert round.says("kind", "bore") && round.says("axis_label", "+z") && round.whole_at("face_count") == Option<u64>.Some(64)
+        assert (f.list_at("planes") ?? []).len() == 6 && is_near(round.real_at("diameter") ?? 0.0, 1.0)
+        assert fixed(f.field("wall_thickness").real_at("min") ?? 0.0, 6) == "1.000000"
+    }
+}

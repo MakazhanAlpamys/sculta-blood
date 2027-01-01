@@ -7,15 +7,17 @@ With --text the messages have to match too, and with --exact numbers may differ 
 With --files, and always for the kind `exports`, the exported files are compared as well. With
 --pictures, three previews with random options are compared. With --lint, and always for the kind
 `assembly`, the findings of `lint` and the JSON of `eval` have to be equal character by character.
+With --resize the parts of a script are made much larger or smaller and then changed again.
 The kind `mistakes` damages scripts to compare messages, and `sessions` sends random calls to both
-MCP servers. The kind `models` writes files with `models.py` and loads them.
+MCP servers. `conversions` runs random `convert` and
+`inspect` commands on random models. The kind `models` writes files with `models.py` and loads them.
 Scripts that differ are kept in the folder that is printed at the end.
 """
 import json, math, os, pathlib, random, re, shutil, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 import models as model_files
 import parity
-from parity import ORACLE, OURS, compare_files, compare_lint, compare_preview, compare_session, diff, run
+from parity import ORACLE, OURS, compare_commands, compare_files, compare_lint, compare_preview, compare_session, diff, run
 
 if "--exact" in sys.argv:
     parity.TOL = 1e-13
@@ -27,6 +29,7 @@ TEXT = "--text" in sys.argv or "mistakes" in sys.argv
 FILES = "--files" in sys.argv or "exports" in sys.argv
 PICTURES = "--pictures" in sys.argv
 LINT = "--lint" in sys.argv or "assembly" in sys.argv
+RESIZE = "--resize" in sys.argv
 
 def num(r, lo, hi):
     """Round numbers often make faces touch, which is the hard case."""
@@ -586,10 +589,66 @@ def models(r):
     return "\n".join(lines) + "\n"
 
 
+def conversions(r):
+    """Commands of `convert` and `inspect`, and the files they read."""
+    read = ["glb", "glb", "gltf", "obj", "obj", "stl", "ply", "off", "3mf"]
+    write = ["glb", "glb", "gltf", "obj", "stl", "ply", "off", "3mf", "png"]
+    files, lines = {}, []
+    for n in range(3):
+        kind = r.choice(read + ["sculta"] * 4)
+        name = f"m{n}.{kind}"
+        if kind == "sculta":
+            files[name] = r.choice([exports, coats, forms, assembly])(r).encode()
+        elif kind == "obj" and r.random() < 0.7:
+            # Objects and groups with names, which stay apart.
+            text = model_files.obj(r).split(b"\n")
+            for _ in range(r.randint(1, 4)):
+                text.insert(r.randrange(len(text) + 1), r.choice([b"o one", b"o one", b"o two  words", b"o", b"g part", b"g", b"g a b", b"o part # note"]))
+            files[name] = b"\n".join(text)
+        else:
+            files[name] = model_files.WRITERS[kind](r)
+        for k in range(r.choice([1, 1, 2])):
+            words = [name]
+            outs = [f"out{n}{k}.{r.choice(write)}" for _ in range(r.choice([1, 1, 1, 2, 3]))]
+            if len(outs) == 1 and r.random() < 0.6:
+                words.append(r.choice(["", "", "", "new/"]) + outs[0])
+            else:
+                words += [r.choice(["-o", "--out"]), ",".join(dict.fromkeys(outs))]
+            for flag, values in [("--from-up", ["y", "z", "auto"]), ("--to-up", ["y", "z", "Z-up"]), ("--from-unit", ["mm", "in", "m"]), ("--to-unit", ["mm", "cm", "ft", "m"]), ("--pivot", ["base", "center"]), ("--smooth", ["30", "0", "200"]), ("--view", ["iso", "top"]), ("--merge", []), ("--repair", []), ("--ascii", []), ("--json", [])]:
+                if r.random() < 0.15:
+                    words += [flag] + ([r.choice(values)] if values else [])
+            if r.random() < 0.04:
+                words.insert(r.randrange(len(words)), r.choice(["--from", "--to", "--size", "--wild", "extra", "--", "--voxel-res", "--section", "-u", "--extrude", "--from-up", "--smooth"]))
+            if r.random() < 0.04:
+                words += r.choice([["--to", "stl"], ["--to", ".GLB"], ["--from", "obj"], ["--from", "stl"], ["--size", "200"], ["--voxel-res", "3"], ["--section", "1"], ["--extrude", "0"], ["--to", "foo"]])
+            lines.append("convert " + " ".join(words))
+        for k in range(r.choice([0, 1, 1])):
+            words = [name] + ["--json"] * (r.random() < 0.6)
+            for flag, values in [("-u", ["mm", "in", "m"]), ("--yup", []), ("--no-yup", [])]:
+                if r.random() < 0.15:
+                    words += [flag] + ([r.choice(values)] if values else [])
+            lines.append("inspect " + " ".join(words))
+    return "\n".join(lines) + "\n", files
+
+
+def resized(script, r):
+    """The script with its parts in another size, as models in millimetres have, and with more operations on them."""
+    k = r.choice([1000, 1000, 25.4, 0.001, 300.7])
+    lines = [script.rstrip()]
+    for name in dict.fromkeys(re.findall(r"^([a-z_][a-z0-9_]*) = ", script, re.M)):
+        more = r.choice([""] * 10 + [f" | cut(box({0.5 * k}, {3 * k}, {0.7 * k}) | rot(10, 20, 30))"] * 4
+                        + [f" | add(cyl({0.4 * k}, {4 * k}, segs={r.choice([7, 16, 33])}))"] * 2 + [f' | bevel("vertical", {0.02 * k})'] * 2
+                        + [f" | shell({0.03 * k})", f" | move({1e3 * k}, {-2e3 * k}, 7)"])
+        lines.append(f"{name} = {name} | scale({k}){more}")
+    return "\n".join(lines) + "\n"
+
+
 def check(script):
     """The exit code of the reference, and what our result has different."""
     if script.suffix == ".jsonl":
-        return 0, compare_session(script)
+        return None, compare_session(script)
+    if script.suffix == ".args":
+        return None, compare_commands(script)
     want = run(ORACLE, script, TEXT)
     out = diff(want, run(OURS, script, TEXT)) + (compare_files(script, TEXT) if FILES else [])
     if PICTURES:
@@ -600,7 +659,7 @@ def check(script):
     return want["exit"], out
 
 KINDS = {"models": models, "booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "warps": warps, "remakes": remakes, "drawings": drawings, "queries": queries, "fits": fits, "exports": exports, "coats": coats, "bisect": bisect,
-         "assembly": assembly, "mistakes": mistakes, "sessions": sessions}
+         "assembly": assembly, "mistakes": mistakes, "sessions": sessions, "conversions": conversions}
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
@@ -611,18 +670,31 @@ def main():
     scripts = []
     for seed in range(first, first + count):
         path = folder / f"{args[0]}{seed}.{'jsonl' if kind is sessions else 'sculta'}"
-        path.write_text(kind(random.Random(seed)), encoding="utf-8")
+        made = kind(random.Random(seed))
+        if RESIZE:
+            made = resized(made, random.Random(seed))
+        if kind is conversions:
+            # Commands get a folder of their own with the files they read.
+            made, files = made
+            path = folder / path.stem / "commands.args"
+            path.parent.mkdir()
+            for name, data in files.items():
+                (path.parent / name).write_bytes(data)
+        path.write_text(made, encoding="utf-8")
         scripts.append(path)
-    failed = solids = 0
+    failed, solids = 0, 0
     with ThreadPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
         for path, (code, problems) in zip(scripts, pool.map(check, scripts)):
             solids += code == 0
             if problems:
                 failed += 1
-                print(f"FAIL {path.stem}  " + "; ".join(problems[:3])[:240])
+                print(f"FAIL {path.parent.name if kind is conversions else path.stem}  " + "; ".join(problems[:3])[:240])
+            elif kind is conversions:
+                shutil.rmtree(path.parent)
             else:
                 path.unlink()
-    print(f"\n{count - failed}/{count} match, {solids} scripts run without an error" + (f"; the others are in {folder}" if failed else ""))
+    ran = "" if kind in (sessions, conversions) else f", {solids} scripts run without an error"
+    print(f"\n{count - failed}/{count} match{ran}, {len(parity.WRITTEN)} files compared" + (f"; the others are in {folder}" if failed else ""))
     if not failed:
         folder.rmdir()
         if MODELS.exists():

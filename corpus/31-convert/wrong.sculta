@@ -1,0 +1,1 @@
+a = box(1) | bevel("nothing", 0.1)

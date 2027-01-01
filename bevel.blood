@@ -261,7 +261,9 @@ fn Mesh.chamfer(m: Mesh, edges: [(u32, u32)], width: f64, segs: u64, op: u32) ->
             if chosen.contains(edge_pair(v.to_u32(), fan[i].next)) { cuts.push(i) }
         }
         if cuts.is_empty() {
-            c.stay(m.verts[v], mine)
+            // As in upstream a second fan at a vertex can get lost here, with its faces. Only broken
+            // meshes have one.
+            c.stay(m.verts[v], if fan.is_empty() { mine } else { fan.view_of() })
         } else if cuts.len() == 1 {
             c.end_strip(m, normals, m.verts[v], fan, cuts[0], is_touched)
         } else {

@@ -196,7 +196,7 @@ Known differences:
   that work. `help` and `version` have their own texts.
 - `spec` prints line ends as LF; the Windows build of upstream has CRLF in `spec --gbnf`.
 - `spec` describes the whole language of upstream, also what belongs to phase 6 here. Calling that fails with "not implemented
-  in sculta-blood yet". The compact dialect, `doctor`, `draw`, `inspect`, `convert` and `ledger` are refused with exit code 2.
+  in sculta-blood yet". The compact dialect, `doctor`, `draw` and `ledger` are refused with exit code 2.
 - With `--root` we also refuse `a.stl:stream` and take `C:a.stl` relative to the first root folder.
 - If the program itself crashes in a tool call, the server ends. Upstream catches that and answers with an error.
 - Upstream remembers finished operations (32 MB), so a script that is sent again with a small change only redoes what
@@ -257,6 +257,16 @@ Done, with corpus folder and kind of `fuzz.py`:
   `parity.py` and `fuzz.py --files` write every script in all seven formats, byte for byte. 30,000 random files, 900 that
   the reference exported and 1250 random scenes: no difference below 1e154. Still refused: `.usda`, `.usdz`, `.dae`, `.amf`,
   `.x3d`, `.wrl`, `.fbx`, `.vox`, `.dxf` and `.svg`.
+- `sculta convert` (`31-convert`, `conversions`): `convert`, with `read_obj_parts` in `read_obj` and `Mesh.stl_text`. It reads
+  and writes the formats above, and `.png` and `.sculta` as upstream does. `Space` (`pack`) says how a model lies in a glTF file,
+  because `--to-up z` leaves Z up. 3600 random sets of commands wrote 15,217 files, none differs. `parity.py` leaves out the
+  number of bytes that is printed for a PNG (the pixels are equal, the compression is not).
+- `sculta inspect` (`32-inspect`, `conversions`): `inspect`. Planes, holes and walls were there since the tool `inspect` of the
+  MCP server; new is their JSON.
+- Sizes (`33-sizes`, `fuzz.py KIND --resize`): the random scripts made parts of 1 to 10 units, but models in millimetres have
+  hundreds. With parts 1000 times larger or smaller and changed again after that, 4 of 13,000 scripts differed. Causes: the
+  search for ears did not skip points far from the ear; a part that was scaled forgot that its shells do not overlap; and
+  `bevel` on a broken mesh kept faces that upstream loses (a vertex with two separate fans). All fixed.
 
 Known differences of phase 6:
 - The sign of a zero in the bounding box of `--json`, where some vertices have 0 and others -0 (8 of 6000 mirrored parts that

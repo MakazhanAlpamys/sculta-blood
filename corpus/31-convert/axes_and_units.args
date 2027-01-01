@@ -1,0 +1,16 @@
+convert quads.glb a.glb --to-up z
+convert quads.glb b.glb --from-up z
+convert box.stl c.stl --from-up y
+convert box.stl d.stl --to-up Y-up
+convert box.stl e.3mf --to-up y --from-up y
+convert scene.sculta f.glb --to-up z --from-up y
+convert scene.sculta g.png --to-up y --view iso --size 200
+convert objects.obj h.glb
+convert objects.obj i.glb --from-up z
+convert inch.3mf j.stl --to-unit mm
+convert inch.3mf k.stl --from-unit m
+convert box.stl l.3mf --unit in
+convert box.stl m.glb --from-unit mm -u cm --json
+convert scene.sculta n.glb --from-unit in
+convert scene.sculta o.3mf --to-unit in --json
+convert quads.glb p.obj --to-unit mm

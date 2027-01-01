@@ -129,10 +129,10 @@ fn needs_help(args: [str]) -> bool {
     false
 }
 
-const VERBS: [str; 6] = ["eval", "lint", "render", "spec", "mcp", "version"]
+const VERBS: [str; 8] = ["eval", "lint", "render", "convert", "inspect", "spec", "mcp", "version"]
 
 /// Commands of the original that a later phase brings.
-const LATER_VERBS: [str; 5] = ["draw", "inspect", "convert", "ledger", "doctor"]
+const LATER_VERBS: [str; 3] = ["draw", "ledger", "doctor"]
 
 fn is_in(name: str, names: [str]) -> bool { names.any({ x => x == name }) }
 
@@ -157,6 +157,8 @@ fn dispatch(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, L
         "eval" => return evaluate(parse_options(rest, .Eval)?)?
         "lint" => return evaluate(parse_options(rest, .Lint)?)?
         "render" => return evaluate(parse_options(rest, .Render)?)?
+        "convert" => return convert(rest)?
+        "inspect" => return inspect(rest)?
         "mcp" => {
             let server = Server.new(rest)?
             server.serve()

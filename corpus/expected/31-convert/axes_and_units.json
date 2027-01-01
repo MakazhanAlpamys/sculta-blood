@@ -1,0 +1,149 @@
+{
+ "exit": 0,
+ "runs": [
+  [
+   "convert quads.glb a.glb --to-up z",
+   0,
+   "OK [ms] glb -> glb (m -> m, up y -> z) parts=1 V=8 F=6 WT=ok NM=0 B=0 size=[1.00,1.00,1.00] -> a.glb (1616 B)\n",
+   "",
+   [
+    "a.glb"
+   ]
+  ],
+  [
+   "convert quads.glb b.glb --from-up z",
+   0,
+   "OK [ms] glb -> glb (m -> m, up z -> y) parts=1 V=8 F=6 WT=ok NM=0 B=0 size=[1.00,1.00,1.00] -> b.glb (1616 B)\n",
+   "",
+   [
+    "b.glb"
+   ]
+  ],
+  [
+   "convert box.stl c.stl --from-up y",
+   0,
+   "OK [ms] stl -> stl (m -> m, up y -> z) parts=1 V=8 F=12 WT=ok NM=0 B=0 size=[1.00,1.00,1.00] -> c.stl (684 B)\n",
+   "",
+   [
+    "c.stl"
+   ]
+  ],
+  [
+   "convert box.stl d.stl --to-up Y-up",
+   0,
+   "OK [ms] stl -> stl (m -> m, up z -> y) parts=1 V=8 F=12 WT=ok NM=0 B=0 size=[1.00,1.00,1.00] -> d.stl (684 B)\n",
+   "",
+   [
+    "d.stl"
+   ]
+  ],
+  [
+   "convert box.stl e.3mf --to-up y --from-up y",
+   0,
+   "OK [ms] stl -> 3mf (m -> m, up y -> y) parts=1 V=8 F=12 WT=ok NM=0 B=0 size=[1.00,1.00,1.00] -> e.3mf (1997 B)\n",
+   "",
+   [
+    "e.3mf"
+   ]
+  ],
+  [
+   "convert scene.sculta f.glb --to-up z --from-up y",
+   0,
+   "OK [ms] sculta -> glb (mm -> mm, up y -> z) parts=4 V=474 F=576 WT=ok NM=0 B=0 size=[15.00,4.00,6.00] -> f.glb (23740 B)\n",
+   "",
+   [
+    "f.glb"
+   ]
+  ],
+  [
+   "convert scene.sculta g.png --to-up y --view iso --size 200",
+   0,
+   "OK [ms] sculta -> png (mm -> mm, up z -> y) parts=4 V=474 F=576 WT=ok NM=0 B=0 size=[15.00,6.00,4.00] -> g.png ( B)\n",
+   "",
+   [
+    "g.png"
+   ]
+  ],
+  [
+   "convert objects.obj h.glb",
+   0,
+   "OK [ms] obj -> glb (m -> m, up z -> y) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[7.50,2.00,1.00] -> h.glb (1996 B)\n",
+   "",
+   [
+    "h.glb"
+   ]
+  ],
+  [
+   "convert objects.obj i.glb --from-up z",
+   0,
+   "OK [ms] obj -> glb (m -> m, up z -> y) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[7.50,2.00,1.00] -> i.glb (1996 B)\n",
+   "",
+   [
+    "i.glb"
+   ]
+  ],
+  [
+   "convert inch.3mf j.stl --to-unit mm",
+   0,
+   "OK [ms] 3mf -> stl (in -> mm, up z -> z) parts=1 V=8 F=12 WT=ok NM=0 B=0 size=[38.10,25.40,50.80] -> j.stl (684 B)\n",
+   "",
+   [
+    "j.stl"
+   ]
+  ],
+  [
+   "convert inch.3mf k.stl --from-unit m",
+   0,
+   "OK [ms] 3mf -> stl (m -> m, up z -> z) parts=1 V=8 F=12 WT=ok NM=0 B=0 size=[1.50,1.00,2.00] -> k.stl (684 B)\n",
+   "",
+   [
+    "k.stl"
+   ]
+  ],
+  [
+   "convert box.stl l.3mf --unit in",
+   0,
+   "OK [ms] stl -> 3mf (in -> in, up z -> z) parts=1 V=8 F=12 WT=ok NM=0 B=0 size=[1.00,1.00,1.00] -> l.3mf (1996 B)\n",
+   "",
+   [
+    "l.3mf"
+   ]
+  ],
+  [
+   "convert box.stl m.glb --from-unit mm -u cm --json",
+   0,
+   "{\"boundary_edges\":0,\"bytes_written\":1640,\"elapsed_ms\":0,\"faces\":12,\"input\":\"box.stl\",\"input_format\":\"stl\",\"non_manifold_edges\":0,\"ok\":true,\"output\":\"m.glb\",\"output_format\":\"glb\",\"part_names\":[\"box\"],\"parts\":1,\"size\":[0.1,0.1,0.1],\"source_unit\":\"mm\",\"source_up\":\"z\",\"target_unit\":\"cm\",\"target_up\":\"y\",\"tris\":12,\"verts\":8,\"warnings\":[],\"watertight\":true}\n",
+   "",
+   [
+    "m.glb"
+   ]
+  ],
+  [
+   "convert scene.sculta n.glb --from-unit in",
+   0,
+   "OK [ms] sculta -> glb (in -> in, up z -> y) parts=4 V=474 F=576 WT=ok NM=0 B=0 size=[15.00,6.00,4.00] -> n.glb (23740 B)\n",
+   "",
+   [
+    "n.glb"
+   ]
+  ],
+  [
+   "convert scene.sculta o.3mf --to-unit in --json",
+   0,
+   "{\"boundary_edges\":0,\"bytes_written\":57761,\"elapsed_ms\":0,\"faces\":576,\"input\":\"scene.sculta\",\"input_format\":\"sculta\",\"non_manifold_edges\":0,\"ok\":true,\"output\":\"o.3mf\",\"output_format\":\"3mf\",\"part_names\":[\"body\",\"knob\",\"more_0\",\"more_1\"],\"parts\":4,\"size\":[0.5905511811023622,0.23622047244094488,0.15748031496062992],\"source_unit\":\"mm\",\"source_up\":\"z\",\"target_unit\":\"in\",\"target_up\":\"z\",\"tris\":936,\"verts\":474,\"warnings\":[],\"watertight\":true}\n",
+   "",
+   [
+    "o.3mf"
+   ]
+  ],
+  [
+   "convert quads.glb p.obj --to-unit mm",
+   0,
+   "OK [ms] glb -> obj (m -> mm, up y -> z) parts=1 V=8 F=6 WT=ok NM=0 B=0 size=[1000.00,1000.00,1000.00] -> p.obj (657 B)\n",
+   "",
+   [
+    "p.obj"
+   ]
+  ]
+ ]
+}

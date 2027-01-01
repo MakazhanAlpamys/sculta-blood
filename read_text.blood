@@ -35,10 +35,11 @@ fn wide_word_spans(text: str, from: u64, to: u64, mut out: Vec<(u64, u64)>) {
 
 /// How many bytes at the start are whole characters of UTF-8.
 fn valid_length(b: [u8]) -> u64 {
-    let n = b.len()
+    let n = b.len() + 1
     std.bytes.validate_utf8(b) catch { std.Malformed { at } => { n = at } }
-    // The position can be inside of a character that is broken off.
-    while n > 0 && n < b.len() {
+    if n > b.len() { return b.len() }
+    // The position can be inside of a character that is broken off, or behind it.
+    while n > 0 {
         let r = try { std.bytes.validate_utf8(b[0..n])? }
         if r is .Ok(_) { break }
         n -= 1

@@ -221,33 +221,29 @@ fn Gltf.put_pack(mut g: Gltf, p: Pack, slot: Option<u64>, extras: str, style: Bo
     "{\"attributes\":{${std.text.join(attributes, ",")}}$extras,\"indices\":$corners$material,\"mode\":4}"
 }
 
-fn direction_text(d: V3) -> str { json_triple(y_up(d.normalized())) }
-
-fn y_up(p: V3) -> V3 { v3(p.x, p.z, -p.y) }
-
 /// A surface as upstream's own readers expect it in the extras of a mesh.
-fn Surface.file_json(s: Surface, k: f64) -> str {
-    let o = json_triple(y_up(s.origin.mul(k)))
-    let a = direction_text(s.axis)
-    let x = direction_text(s.ref_dir)
-    let r = json_num(s.radius * k)
+fn Surface.file_json(s: Surface, to: Space) -> str {
+    let o = json_triple(to.point(s.origin))
+    let a = json_triple(to.turn(s.axis.normalized()))
+    let x = json_triple(to.turn(s.ref_dir.normalized()))
+    let r = json_num(s.radius * to.k)
     match s.kind {
         .Plane => "{\"k\":\"plane\",\"n\":$a,\"o\":$o,\"x\":$x}"
         .Cylinder => "{\"a\":$a,\"k\":\"cyl\",\"o\":$o,\"r\":$r,\"x\":$x}"
         .Cone => "{\"a\":$a,\"k\":\"cone\",\"o\":$o,\"r\":$r,\"sa\":${json_num(s.extra)},\"x\":$x}"
         .Sphere => "{\"a\":$a,\"c\":$o,\"k\":\"sphere\",\"r\":$r,\"x\":$x}"
-        .Torus => "{\"a\":$a,\"c\":$o,\"k\":\"torus\",\"r\":$r,\"r2\":${json_num(s.extra * k)},\"x\":$x}"
+        .Torus => "{\"a\":$a,\"c\":$o,\"k\":\"torus\",\"r\":$r,\"r2\":${json_num(s.extra * to.k)},\"x\":$x}"
     }
 }
 
 /// Number the surfaces from 1 in the order of their first triangle; 0 is an unused one.
-fn number_surfaces(m: Mesh, packs: [Pack], k: f64) -> (Vec<u64>, Vec<str>) {
+fn number_surfaces(m: Mesh, packs: [Pack], to: Space) -> (Vec<u64>, Vec<str>) {
     let numbers = Vec.filled<u64>(m.surfaces.len(), 0)
     let list = Vec.new<str>()
     for p in packs {
         for (s, _) in p.surfaces {
             if s == NO_SURFACE || numbers[s.to_u64()] != 0 { continue }
-            list.push(m.surfaces[s.to_u64()].file_json(k))
+            list.push(m.surfaces[s.to_u64()].file_json(to))
             numbers[s.to_u64()] = list.len()
         }
     }
@@ -295,10 +291,10 @@ fn Pack.extras(p: Pack, numbers: [u64]) -> str {
 }
 
 /// Add a mesh. `None` if it has no triangles.
-fn Gltf.put_mesh(mut g: Gltf, m: Mesh, name: str, k: f64, style: BoundsStyle) -> Option<u64> needs { Libm } fails { Fault } {
-    let packs = m.packs(k)
+fn Gltf.put_mesh(mut g: Gltf, m: Mesh, name: str, to: Space, style: BoundsStyle) -> Option<u64> needs { Libm } fails { Fault } {
+    let packs = m.packs(to)
     if packs.is_empty() { return .None }
-    let (numbers, surfaces) = number_surfaces(m, packs, k)
+    let (numbers, surfaces) = number_surfaces(m, packs, to)
     let parts = Vec.new<str>()
     // The short route of upstream does not look for equal materials.
     let is_listed = style == .Short && !m.materials.is_empty()
@@ -315,7 +311,7 @@ fn Gltf.put_mesh(mut g: Gltf, m: Mesh, name: str, k: f64, style: BoundsStyle) ->
 }
 
 /// The place of something relative to its group.
-fn local_place(p: Placement, group: str, origins: Map<str, Placement>, k: f64) -> Placement {
+fn local_place(p: Placement, group: str, origins: Map<str, Placement>, to: Space) -> Placement {
     let q = p.clone()
     if origins.lookup(group) is .Some(o) {
         q.at = q.at.sub(o.at)
@@ -325,11 +321,11 @@ fn local_place(p: Placement, group: str, origins: Map<str, Placement>, k: f64) -
             q.turn = back.times(turn_matrix(q.turn)).quaternion()
         }
     }
-    q.to_gltf(k)
+    q.to_gltf(to)
 }
 
 /// The node of a group, made on first use together with those above it.
-fn Gltf.group_node(mut g: Gltf, path: str, origins: Map<str, Placement>, k: f64) -> Option<u64> {
+fn Gltf.group_node(mut g: Gltf, path: str, origins: Map<str, Placement>, to: Space) -> Option<u64> {
     let parent = Option<u64>.None
     let above = ""
     for step in path.split("/") {
@@ -339,7 +335,7 @@ fn Gltf.group_node(mut g: Gltf, path: str, origins: Map<str, Placement>, k: f64)
             parent = .Some(known)
         } else {
             let place = AT_ORIGIN
-            if origins.len() > 0 { place = local_place(origins.lookup(here) ?? AT_ORIGIN, above, origins, k) }
+            if origins.len() > 0 { place = local_place(origins.lookup(here) ?? AT_ORIGIN, above, origins, to) }
             let id = g.attach(GltfNode { name: step.clone(), mesh: .None, children: [], place, extras: "" }, parent)
             g.group_nodes.insert(here.clone(), id)
             parent = .Some(id)
@@ -388,13 +384,13 @@ fn node_numbers(list: [f64]) -> str {
 
 /// The finished binary file. `is_whole` adds what belongs to the scene and not to a mesh: cameras,
 /// lights, and the mark of a boolean that needed a shifted tool.
-fn Gltf.finish(g: Gltf, s: State, is_whole: bool) -> std.bytes.Bytes {
+fn Gltf.finish(g: Gltf, s: State, to: Space, is_whole: bool) -> std.bytes.Bytes {
     let is_shifted = s.is_shifted && is_whole
     let unit = s.unit
     let head = "{\"accessors\":[${std.text.join(g.accessors, ",")}],\"asset\":{\"extras\":{"
     if is_shifted { head.push("\"boolean_approximate\":true,") }
     let decals_at = head.len()
-    head.push("\"sculta_unit\":\"${unit.symbol()}\",\"sculta_version\":\"0.6.0\",\"sculta_yup\":true},\"generator\":\"sculta-core 0.6.0\",\"version\":\"2.0\"},")
+    head.push("\"sculta_unit\":\"${unit.symbol()}\",\"sculta_version\":\"0.6.0\",\"sculta_yup\":${to.is_y_up}},\"generator\":\"sculta-core 0.6.0\",\"version\":\"2.0\"},")
     head.push("\"bufferViews\":[${std.text.join(g.views, ",")}],\"buffers\":[{\"byteLength\":${g.bin.len()}}],")
     let cut = head.len()
     let has_lamps = is_whole && !s.lamps.is_empty()

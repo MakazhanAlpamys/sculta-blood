@@ -1,0 +1,12 @@
+convert box.stl a.stl --ascii
+convert both.ply b.ply --ascii
+convert both.ply c.ply --ascii --binary
+convert scene.sculta d.stl --ascii --merge
+convert scene.sculta e.glb --pivot center --smooth 0
+convert scene.sculta f.glb --smooth 60
+convert looks.glb g.glb --pivot base --smooth 300
+convert open.ply h.glb --repair
+convert open.ply i.stl --repair --json
+convert scene.sculta j.glb --repair
+convert box.stl k.png --size 128 --view top
+convert plain.obj l.glb --extrude 2 --section 1 --voxel-res 8

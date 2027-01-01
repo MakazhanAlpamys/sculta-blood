@@ -29,7 +29,26 @@ struct PackVertex {
 }
 
 /// The coordinates of `p` in glTF's axes.
-fn to_y_up(p: V3) -> [f32; 3] { [p.x.to_f32(), p.z.to_f32(), (-p.y).to_f32()] }
+/// The space of a glTF file.
+@derive(Copy)
+struct Space {
+    /// The length of a model unit in metres.
+    k: f64
+    /// The standard wants Y up. Only `convert --to-up z` leaves Z up.
+    is_y_up: bool = true
+}
+
+fn Space.turn(s: Space, p: V3) -> V3 { if s.is_y_up { y_up(p) } else { p } }
+
+fn Space.turn32(s: Space, p: V3) -> [f32; 3] {
+    let q = s.turn(p)
+    [q.x.to_f32(), q.y.to_f32(), q.z.to_f32()]
+}
+
+/// A point in metres.
+fn Space.point(s: Space, p: V3) -> V3 { s.turn(p.mul(s.k)) }
+
+fn y_up(p: V3) -> V3 { v3(p.x, p.z, -p.y) }
 
 fn unit_f32(n: [f32; 3]) -> Option<[f32; 3]> {
     let v = v3(n[0].to_f64(), n[1].to_f64(), n[2].to_f64())
@@ -61,11 +80,11 @@ fn first_at_place(places: [[f32; 3]]) -> Vec<u32> {
 }
 
 /// Split the mesh into one pack per material that has triangles, in the order of the materials.
-/// Corners with the same place, normal, picture point and colour share a vertex. `k` is the length of a model unit.
-fn Mesh.packs(m: Mesh, k: f64) -> Vec<Pack> needs { Libm } {
+/// Corners with the same place, normal, picture point and colour share a vertex. 
+fn Mesh.packs(m: Mesh, to: Space) -> Vec<Pack> needs { Libm } {
     let normals = m.corner_normals()
     let places = Vec.with_capacity<[f32; 3]>(m.verts.len())
-    for p in m.verts { places.push(to_y_up(p.mul(k))) }
+    for p in m.verts { places.push(to.turn32(p.mul(to.k))) }
     let same = first_at_place(places)
     let is_exact = Vec.new<bool>()
     for s in m.surfaces { is_exact.push(s.is_valid()) }
@@ -76,7 +95,7 @@ fn Mesh.packs(m: Mesh, k: f64) -> Vec<Pack> needs { Libm } {
     // current pack have numbers from `base` on.
     let heads = Vec.filled<u32>(m.verts.len(), std.u32.MAX)
     let links = Vec.new<u32>()
-    let around = m.turning_frame(k)
+    let around = m.turning_frame(to.k)
     let out = Vec.new<Pack>()
     for g in 0..groups.len() {
         let has_uvs = m.tangents is .Some(_) || groups[g].any({ f => m.has_uvs(f.to_u64()) })
@@ -97,9 +116,9 @@ fn Mesh.packs(m: Mesh, k: f64) -> Vec<Pack> needs { Libm } {
                 for slot in 0..3 {
                     let c = from + turn[slot].to_u64()
                     let v = m.loops[c].to_u64()
-                    let x = PackVertex { place: places[v], normal: unit_f32(to_y_up(normals[c])) ?? m.spare_normal(f, t), uv: [0.0, 0.0], color: [0, 0, 0, 0] }
+                    let x = PackVertex { place: places[v], normal: unit_f32(to.turn32(normals[c])) ?? m.spare_normal(f, t, to), uv: [0.0, 0.0], color: [0, 0, 0, 0] }
                     if has_uvs {
-                        let uv: [f32; 2] = if !own.uvs.is_empty() { own.uvs[turn[slot].to_u64()] } else if around is .Some(frame) { frame.uv(m.verts[v].mul(k)) } else { m.side_point(f, t, flat, m.verts[v].mul(k)) }
+                        let uv: [f32; 2] = if !own.uvs.is_empty() { own.uvs[turn[slot].to_u64()] } else if around is .Some(frame) { frame.uv(m.verts[v].mul(to.k)) } else { m.side_point(f, t, flat, m.verts[v].mul(to.k)) }
                         x.uv = [uv[0], 1.0 - uv[1]]
                     }
                     if has_colors { x.color = packed_color(if own.colors.is_empty() { [1.0, 1.0, 1.0, 1.0] } else { own.colors[turn[slot].to_u64()] }) }
@@ -114,7 +133,7 @@ fn Mesh.packs(m: Mesh, k: f64) -> Vec<Pack> needs { Libm } {
             if m.corners(f).len() == 4 && tris.len() == 2 && pack.corners.len() / 3 == first + 2 { pack.quads.push(first.to_u32()) }
         }
         if pack.corners.is_empty() { continue }
-        if has_uvs { pack.tangents = if m.tangents is .Some(.Around(at, axis)) { pack.tangents_around(at.mul(k), axis) } else { pack.tangents_along_uvs() } }
+        if has_uvs { pack.tangents = if m.tangents is .Some(.Around(at, axis)) { pack.tangents_around(to.point(at), to.turn(axis), to.turn(Z_AXIS)) } else { pack.tangents_along_uvs() } }
         out.push(move pack)
     }
     out
@@ -126,11 +145,11 @@ fn Mesh.surface_of(m: Mesh, f: u64, is_exact: [bool]) -> (u32, bool) {
 }
 
 /// The normal of a corner without a usable one: that of its triangle, or of its face, or up.
-fn Mesh.spare_normal(m: Mesh, f: u64, t: Tri) -> [f32; 3] {
+fn Mesh.spare_normal(m: Mesh, f: u64, t: Tri, to: Space) -> [f32; 3] {
     let c = m.corners(f)
     let a = m.at(c[t.a.to_u64()])
     let n = m.at(c[t.b.to_u64()]).sub(a).cross(m.at(c[t.c.to_u64()]).sub(a)).normalized()
-    unit_f32(to_y_up(if n.len_sq() > 1e-18 { n } else { m.normal(f) })) ?? [0.0, 1.0, 0.0]
+    unit_f32(to.turn32(if n.len_sq() > 1e-18 { n } else { m.normal(f) })) ?? to.turn32(Z_AXIS)
 }
 
 /// The vertex of the pack that equals `x`, among those at its place. A new one gets its picture point

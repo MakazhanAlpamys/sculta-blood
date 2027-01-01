@@ -1,0 +1,313 @@
+{
+ "exit": 2,
+ "runs": [
+  [
+   "convert",
+   2,
+   "",
+   "ERR: `sculta convert` requires an input file and at least one output path\n",
+   []
+  ],
+  [
+   "convert box.stl",
+   2,
+   "",
+   "ERR: `sculta convert` requires an output path (positional or --out/-o)\n",
+   []
+  ],
+  [
+   "convert a b c",
+   2,
+   "",
+   "ERR: unexpected extra positional argument 'c' (use --out/-o for multiple outputs)\n",
+   []
+  ],
+  [
+   "convert missing.stl a.glb",
+   1,
+   "",
+   "ERR: I/O error on 'missing.stl': The system cannot find the file specified. (os error 2)\n",
+   []
+  ],
+  [
+   "convert missing.stl a.glb --json",
+   1,
+   "{\"error\":\"I/O error on 'missing.stl': The system cannot find the file specified. (os error 2)\",\"ok\":false}\n",
+   "",
+   []
+  ],
+  [
+   "convert nowhere/missing.stl a.glb",
+   1,
+   "",
+   "ERR: I/O error on 'nowhere/missing.stl': The system cannot find the path specified. (os error 3)\n",
+   []
+  ],
+  [
+   "convert cut_off.ply a.glb",
+   1,
+   "",
+   "ERR: import failed: truncated binary PLY payload\n",
+   []
+  ],
+  [
+   "convert zero.obj a.glb",
+   1,
+   "",
+   "ERR: import failed: OBJ 0 vertex index is invalid\n",
+   []
+  ],
+  [
+   "convert high.obj a.glb",
+   1,
+   "",
+   "ERR: import failed: OBJ vertex index 99 out of bounds (8)\n",
+   []
+  ],
+  [
+   "convert back.obj a.glb",
+   1,
+   "",
+   "ERR: import failed: OBJ negative vertex index out of range\n",
+   []
+  ],
+  [
+   "convert high.obj a.glb --merge",
+   1,
+   "",
+   "ERR: import failed: OBJ vertex index 99 out of range\n",
+   []
+  ],
+  [
+   "convert wrong.sculta a.glb",
+   1,
+   "",
+   "ERR: import failed: line 1: | bevel(): unknown edge selector 'nothing' (valid: all, vertical, horizontal, top_rim, bottom_rim, outer_rim, sharp, sharp:<deg>, seam, between:<a>,<b>, on:<face>, boundary)\n",
+   []
+  ],
+  [
+   "convert hidden.sculta a.glb",
+   1,
+   "",
+   "ERR: input produced no geometry\n",
+   []
+  ],
+  [
+   "convert box.stl a.foo",
+   1,
+   "",
+   "ERR: unsupported format '.foo' (import: .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .fbx, .vox, .dxf, .svg, .blend; export: .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .vox, .dxf, .step, .stp, .svg, .png, .blend, .fbx)\n",
+   []
+  ],
+  [
+   "convert box.stl a",
+   1,
+   "",
+   "ERR: unsupported format '.' (import: .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .fbx, .vox, .dxf, .svg, .blend; export: .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .vox, .dxf, .step, .stp, .svg, .png, .blend, .fbx)\n",
+   []
+  ],
+  [
+   "convert box.stl -o a.glb,b.foo",
+   1,
+   "",
+   "ERR: unsupported format '.foo' (import: .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .fbx, .vox, .dxf, .svg, .blend; export: .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .vox, .dxf, .step, .stp, .svg, .png, .blend, .fbx)\n",
+   []
+  ],
+  [
+   "convert box.stl -o a.glb,,b.glb",
+   2,
+   "",
+   "ERR: --out list contains an empty path ('a.glb,,b.glb')\n",
+   []
+  ],
+  [
+   "convert box.step a.glb",
+   1,
+   "",
+   "ERR: format '.step' is export-only (supported inputs: .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .fbx, .vox, .dxf, .svg, .blend). Convert STEP with the optional CLI `sculta-cad import-step part.step --out part.glb` or run `sculta-cad convert`\n",
+   []
+  ],
+  [
+   "convert box.png a.glb",
+   1,
+   "",
+   "ERR: format '.png' is export-only (supported inputs: .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .fbx, .vox, .dxf, .svg, .blend)\n",
+   []
+  ],
+  [
+   "convert box.foo a.glb",
+   1,
+   "",
+   "ERR: unsupported format '.foo' (import: .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .fbx, .vox, .dxf, .svg, .blend; export: .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .vox, .dxf, .step, .stp, .svg, .png, .blend, .fbx)\n",
+   []
+  ],
+  [
+   "convert box.stl a.glb --from ply",
+   1,
+   "",
+   "ERR: import failed: PLY missing 'end_header'\n",
+   []
+  ],
+  [
+   "convert box.stl a.glb --from foo",
+   2,
+   "",
+   "ERR: unsupported format '.foo' (import: .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .fbx, .vox, .dxf, .svg, .blend; export: .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .vox, .dxf, .step, .stp, .svg, .png, .blend, .fbx)\n",
+   []
+  ],
+  [
+   "convert box.stl a.glb --to foo",
+   2,
+   "",
+   "ERR: unsupported format '.foo' (import: .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .fbx, .vox, .dxf, .svg, .blend; export: .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .vox, .dxf, .step, .stp, .svg, .png, .blend, .fbx)\n",
+   []
+  ],
+  [
+   "convert box.stl a.glb --from",
+   2,
+   "",
+   "ERR: --from requires a format (glb|gltf|obj|stl|3mf|ply|off|usda|usdz|dae|amf|x3d|wrl|fbx|vox|dxf|svg|blend|sculta)\n",
+   []
+  ],
+  [
+   "convert box.stl a.glb --to",
+   2,
+   "",
+   "ERR: --to requires a format (glb|gltf|obj|stl|3mf|ply|off|usda|usdz|dae|amf|x3d|wrl|vox|dxf|step|svg|png|blend|fbx)\n",
+   []
+  ],
+  [
+   "convert box.stl a.glb --out",
+   2,
+   "",
+   "ERR: --out requires path\n",
+   []
+  ],
+  [
+   "convert box.stl a.glb --wild",
+   2,
+   "",
+   "ERR: unknown flag '--wild' for `sculta convert`. Run `sculta help convert`.\n",
+   []
+  ],
+  [
+   "convert box.stl a.glb --from-up w",
+   2,
+   "",
+   "ERR: invalid conversion option: unknown up-axis 'w' (valid: auto, y, z)\n",
+   []
+  ],
+  [
+   "convert box.stl a.glb --to-up",
+   2,
+   "",
+   "ERR: --to-up requires value (auto|y|z)\n",
+   []
+  ],
+  [
+   "convert box.stl a.glb --from-unit mile",
+   2,
+   "",
+   "ERR: unknown unit 'mile' (valid: m, cm, mm, um, in, ft)\n",
+   []
+  ],
+  [
+   "convert box.stl a.glb -u",
+   2,
+   "",
+   "ERR: -u requires value (m|cm|mm|um|in|ft)\n",
+   []
+  ],
+  [
+   "convert box.stl a.glb --extrude 0",
+   2,
+   "",
+   "ERR: --extrude requires a non-zero finite thickness (e.g. 5.0)\n",
+   []
+  ],
+  [
+   "convert box.stl a.glb --extrude",
+   2,
+   "",
+   "ERR: --extrude requires a non-zero finite thickness (e.g. 5.0)\n",
+   []
+  ],
+  [
+   "convert box.stl a.glb --section x",
+   2,
+   "",
+   "ERR: --section requires a finite Z elevation (e.g. 0.0)\n",
+   []
+  ],
+  [
+   "convert box.stl a.glb --voxel-res 3",
+   2,
+   "",
+   "ERR: invalid --voxel-res '3': expected integer in 4..=128\n",
+   []
+  ],
+  [
+   "convert box.stl a.glb --voxel-res",
+   2,
+   "",
+   "ERR: --voxel-res requires an integer in 4..=128\n",
+   []
+  ],
+  [
+   "convert box.stl a.glb --pivot up",
+   2,
+   "",
+   "ERR: unknown pivot 'up' (expected origin, center, base, or a point (x,y,z))\n",
+   []
+  ],
+  [
+   "convert box.stl a.glb --smooth -1",
+   2,
+   "",
+   "ERR: --smooth requires an angle in degrees (e.g. 35; 0 = flat)\n",
+   []
+  ],
+  [
+   "convert box.stl a.glb --size 0",
+   2,
+   "",
+   "ERR: invalid --size '0': expected positive integer\n",
+   []
+  ],
+  [
+   "convert box.stl a.glb --size big",
+   2,
+   "",
+   "ERR: invalid --size 'big': expected positive integer up to 4294967295\n",
+   []
+  ],
+  [
+   "convert box.stl a.png --view behind",
+   1,
+   "",
+   "ERR: export failed: operation failed: unknown render view 'behind' (expected quad|front|back|right|left|top|iso)\n",
+   []
+  ],
+  [
+   "convert scene.sculta a.glb --dialect wild",
+   2,
+   "",
+   "ERR: unknown dialect 'wild' (use 'pipe' or 'compact')\n",
+   []
+  ],
+  [
+   "convert quads.glb box.stl/b.glb",
+   1,
+   "",
+   "ERR: I/O error on 'box.stl': Cannot create a file when that file already exists. (os error 183)\n",
+   []
+  ],
+  [
+   "convert quads.glb box.stl/new/b.glb",
+   1,
+   "",
+   "ERR: I/O error on 'box.stl/new': Cannot create a file when that file already exists. (os error 183)\n",
+   []
+  ]
+ ]
+}

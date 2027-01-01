@@ -50,6 +50,8 @@ pub fn Unit.meters(u: Unit) -> f64 {
 pub struct Meshes {
     items: Vec<Mesh>
     named: Vec<bool>
+    /// The shells of these are known not to overlap.
+    apart: Vec<bool>
     /// Places that nothing refers to any more.
     free: Vec<u32>
 }
@@ -59,10 +61,12 @@ pub fn Meshes.put(mut s: Meshes, move m: Mesh) -> u32 {
         let id = s.free[s.free.len() - 1]
         s.free.truncate(s.free.len() - 1)
         s.items[id.to_u64()] = move m
+        s.apart[id.to_u64()] = false
         return id
     }
     s.items.push(move m)
     s.named.push(false)
+    s.apart.push(false)
     (s.items.len() - 1).to_u32()
 }
 
@@ -84,6 +88,12 @@ fn Meshes.unproven(mut s: Meshes, id: u32) -> u32 {
     m.is_clear = false
     s.put(move m)
 }
+
+/// Whether the shells of a mesh are known not to overlap.
+fn Meshes.is_apart(s: Meshes, v: Val) -> bool { if v is .Mesh(id) { s.apart[id.to_u64()] } else { false } }
+
+/// Keep that for a mesh that was only moved, turned or scaled, unless that could close a tiny gap.
+fn Meshes.stay_apart(mut s: Meshes, v: Val) { if v is .Mesh(id) && s.at(id).is_clear { s.apart[id.to_u64()] = true } }
 
 /// What is known about nudged booleans in a mesh, which forgets it.
 fn Meshes.take_shift(mut s: Meshes, id: u32) -> Option<Shift> { s.items[id.to_u64()].shift.take() }
@@ -183,7 +193,7 @@ pub fn Scene.new() -> Scene {
     }
     Scene {
         state
-        meshes: Meshes { items: [], named: [], free: [] }
+        meshes: Meshes { items: [], named: [], apart: [], free: [] }
         checkpoints: Map.new()
         undo: []
         strict: true
@@ -276,8 +286,9 @@ fn Scene.admit(mut s: Scene, name: str, id: u32, what: str) -> (u32, Stats) need
         place = s.meshes.put(move m)
     }
     if s.strict {
-        if flaw_of(s.meshes.at(place), stats, what) is .Some(why) { fail Fault { msg: broken_promise(name, why), strict: true } }
+        if flaw_of(s.meshes.at(place), stats, what, s.meshes.apart[place.to_u64()]) is .Some(why) { fail Fault { msg: broken_promise(name, why), strict: true } }
         s.meshes.items[place.to_u64()].is_clear = true
+        s.meshes.apart[place.to_u64()] = true
     }
     s.meshes.named[place.to_u64()] = true
     (place, move stats)
@@ -288,7 +299,8 @@ const OVERLAP_HINT: str = "Split the shells into separate parts or use union=tru
 fn Stats.has_bad_edges(s: Stats) -> bool { s.boundary_edges > 0 || s.non_manifold_edges > 0 || !s.consistent_winding }
 
 /// What keeps a mesh from being the sound solid that strict mode promises every part to be.
-fn flaw_of(m: Mesh, s: Stats, what: str) -> Option<str> needs { Libm } {
+/// `is_apart` says that its shells are known not to overlap.
+fn flaw_of(m: Mesh, s: Stats, what: str, is_apart: bool) -> Option<str> needs { Libm } {
     if m.faces.is_empty() {
         if what != "result" { return .Some("empty $what") }
         return .Some("empty result: no geometry is left (for cut/intersect the tool contains the part, the operands do not overlap, or what remains is thinner than the boolean tolerance)")
@@ -304,7 +316,7 @@ fn flaw_of(m: Mesh, s: Stats, what: str) -> Option<str> needs { Libm } {
     if s.components > 1 && m.has_loose_hollow() {
         return .Some("inverted (inside-out) outer shell in multi-shell $what (${s.components} components); split shells or ensure outward winding")
     }
-    let faults = m.find_faults(s.components)
+    let faults = m.find_faults(if is_apart { 1 } else { s.components })
     if faults.shells == .Overlap {
         return .Some("overlapping/self-intersecting multi-shell $what (${s.components} components overlap). $OVERLAP_HINT")
     }

@@ -189,14 +189,14 @@ fn Mesh.turning_axis(m: Mesh) -> (V3, V3) {
 }
 
 /// The decal as glTF extras. `part` names its part.
-fn Decal.json(d: Decal, k: f64, part: Option<str>) -> str {
+fn Decal.json(d: Decal, to: Space, part: Option<str>) -> str {
     let mode = if d.mode is .Some(x) { "\"mode\":${json_text(x)}," } else { "" }
     let owner = if part is .Some(p) { "\"part\":${json_text(p)}," } else { "" }
-    "{$mode\"name\":${json_text(d.name)},\"normal\":${json_triple(y_up(d.normal))},\"origin\":${json_triple(y_up(d.at.mul(k)))},$owner\"right\":${json_triple(y_up(d.right()))},\"size\":${json_triple(d.size.mul(k))},\"up\":${json_triple(y_up(d.up))}}"
+    "{$mode\"name\":${json_text(d.name)},\"normal\":${json_triple(to.turn(d.normal))},\"origin\":${json_triple(to.point(d.at))},$owner\"right\":${json_triple(to.turn(d.right()))},\"size\":${json_triple(d.size.mul(to.k))},\"up\":${json_triple(to.turn(d.up))}}"
 }
 
-fn Mesh.decals_json(m: Mesh, k: f64, part: Option<str>) -> str {
+fn Mesh.decals_json(m: Mesh, to: Space, part: Option<str>) -> str {
     let out = Vec.new<str>()
-    for d in m.decals { out.push(d.json(k, part)) }
+    for d in m.decals { out.push(d.json(to, part)) }
     std.text.join(out, ",")
 }

@@ -1,0 +1,95 @@
+{
+ "exit": 0,
+ "runs": [
+  [
+   "convert objects.obj a.glb --json",
+   0,
+   "{\"boundary_edges\":0,\"bytes_written\":1996,\"elapsed_ms\":0,\"faces\":18,\"input\":\"objects.obj\",\"input_format\":\"obj\",\"non_manifold_edges\":0,\"ok\":true,\"output\":\"a.glb\",\"output_format\":\"glb\",\"part_names\":[\"first_one\",\"first_one_2\",\"second\"],\"parts\":3,\"size\":[7.5,2.0,1.0],\"source_unit\":\"m\",\"source_up\":\"z\",\"target_unit\":\"m\",\"target_up\":\"y\",\"tris\":36,\"verts\":24,\"warnings\":[],\"watertight\":true}\n",
+   "",
+   [
+    "a.glb"
+   ]
+  ],
+  [
+   "convert objects.obj b.glb --merge",
+   0,
+   "OK [ms] obj -> glb (m -> m, up z -> y) parts=1 V=24 F=18 WT=ok NM=0 B=0 size=[7.50,2.00,1.00] -> b.glb (2920 B)\n",
+   "",
+   [
+    "b.glb"
+   ]
+  ],
+  [
+   "convert groups.obj c.3mf --json",
+   0,
+   "{\"boundary_edges\":0,\"bytes_written\":4686,\"elapsed_ms\":0,\"faces\":24,\"input\":\"groups.obj\",\"input_format\":\"obj\",\"non_manifold_edges\":0,\"ok\":true,\"output\":\"c.3mf\",\"output_format\":\"3mf\",\"part_names\":[\"lid\",\"lid_2\",\"mesh\",\"mesh_2\"],\"parts\":4,\"size\":[10.5,1.0,2.0],\"source_unit\":\"m\",\"source_up\":\"z\",\"target_unit\":\"m\",\"target_up\":\"z\",\"tris\":48,\"verts\":32,\"warnings\":[],\"watertight\":true}\n",
+   "",
+   [
+    "c.3mf"
+   ]
+  ],
+  [
+   "convert groups.obj d.3mf --merge --json",
+   0,
+   "{\"boundary_edges\":0,\"bytes_written\":4406,\"elapsed_ms\":0,\"faces\":24,\"input\":\"groups.obj\",\"input_format\":\"obj\",\"non_manifold_edges\":0,\"ok\":true,\"output\":\"d.3mf\",\"output_format\":\"3mf\",\"part_names\":[\"groups\"],\"parts\":1,\"size\":[10.5,1.0,2.0],\"source_unit\":\"m\",\"source_up\":\"z\",\"target_unit\":\"m\",\"target_up\":\"z\",\"tris\":48,\"verts\":32,\"warnings\":[],\"watertight\":true}\n",
+   "",
+   [
+    "d.3mf"
+   ]
+  ],
+  [
+   "convert items.3mf e.glb",
+   0,
+   "OK [ms] 3mf -> glb (mm -> mm, up z -> y) parts=3 V=24 F=36 WT=ok NM=0 B=0 size=[5.75,6.50,2.00] -> e.glb (2124 B)\n",
+   "",
+   [
+    "e.glb"
+   ]
+  ],
+  [
+   "convert items.3mf f.glb --merge",
+   0,
+   "OK [ms] 3mf -> glb (mm -> mm, up z -> y) parts=1 V=24 F=36 WT=ok NM=0 B=0 size=[5.75,6.50,2.00] -> f.glb (2956 B)\n",
+   "",
+   [
+    "f.glb"
+   ]
+  ],
+  [
+   "convert copies.glb g.glb --json",
+   0,
+   "{\"boundary_edges\":0,\"bytes_written\":2044,\"elapsed_ms\":0,\"faces\":36,\"input\":\"copies.glb\",\"input_format\":\"glb\",\"non_manifold_edges\":0,\"ok\":true,\"output\":\"g.glb\",\"output_format\":\"glb\",\"part_names\":[\"bolts\",\"bolts_2\",\"bolts_3\"],\"parts\":3,\"size\":[7.0,1.9599931636094876,1.0],\"source_unit\":\"m\",\"source_up\":\"y\",\"target_unit\":\"m\",\"target_up\":\"y\",\"tris\":36,\"verts\":24,\"warnings\":[],\"watertight\":true}\n",
+   "",
+   [
+    "g.glb"
+   ]
+  ],
+  [
+   "convert copies.glb h.glb --merge --json",
+   0,
+   "{\"boundary_edges\":0,\"bytes_written\":2920,\"elapsed_ms\":0,\"faces\":36,\"input\":\"copies.glb\",\"input_format\":\"glb\",\"non_manifold_edges\":0,\"ok\":true,\"output\":\"h.glb\",\"output_format\":\"glb\",\"part_names\":[\"copies\"],\"parts\":1,\"size\":[7.0,1.9599931636094876,1.0],\"source_unit\":\"m\",\"source_up\":\"y\",\"target_unit\":\"m\",\"target_up\":\"y\",\"tris\":36,\"verts\":24,\"warnings\":[],\"watertight\":true}\n",
+   "",
+   [
+    "h.glb"
+   ]
+  ],
+  [
+   "convert scene.sculta i.glb --merge",
+   0,
+   "OK [ms] sculta -> glb (mm -> mm, up z -> y) parts=1 V=474 F=576 WT=ok NM=0 B=0 size=[15.00,6.00,4.00] -> i.glb (22116 B)\n",
+   "",
+   [
+    "i.glb"
+   ]
+  ],
+  [
+   "convert scene.sculta j.obj --json",
+   0,
+   "{\"boundary_edges\":0,\"bytes_written\":46337,\"elapsed_ms\":0,\"faces\":576,\"input\":\"scene.sculta\",\"input_format\":\"sculta\",\"non_manifold_edges\":0,\"ok\":true,\"output\":\"j.obj\",\"output_format\":\"obj\",\"part_names\":[\"body\",\"knob\",\"more_0\",\"more_1\"],\"parts\":4,\"size\":[15.0,6.0,4.0],\"source_unit\":\"mm\",\"source_up\":\"z\",\"target_unit\":\"mm\",\"target_up\":\"z\",\"tris\":936,\"verts\":474,\"warnings\":[],\"watertight\":true}\n",
+   "",
+   [
+    "j.obj"
+   ]
+  ]
+ ]
+}

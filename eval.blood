@@ -470,7 +470,9 @@ fn Eval.pipe(mut e: Eval, compares: bool) -> Val needs { Libm, std.sys.Fs } fail
             is_known = is_boolean || (is_known && is_kept)
             is_after_boolean = is_boolean || (is_after_boolean && is_kept)
             let pair = "${if head.is_empty() { e.target_or("result") } else { head }} $op ${e.operand_text(open)}"
+            let is_apart = is_kept && e.scene.meshes.is_apart(v)
             v = e.pipe_op(op, move v, args, line, pair)?
+            if is_apart && !is_boolean { e.scene.meshes.stay_apart(v) }
         }
     }
     if !head.is_empty() && e.scene.find(head) is .Some(_) {

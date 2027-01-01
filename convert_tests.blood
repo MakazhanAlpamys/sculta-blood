@@ -1,0 +1,46 @@
+namespace sculta
+
+/// The mistake in a command line, or nothing.
+fn conversion_error(line: str) -> str {
+    let _ = parse_conversion(line.split(" ")) catch { Misuse { why } => return why }
+    ""
+}
+
+const TWO_BOXES: str = "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\no left side\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\ng ignored\no left side\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n"
+
+test "the command line of convert" {
+    let c = parse_conversion(["in.obj", "-o", "a.glb, b.stl", "--to-up", "Z-up", "-u", "mm", "--ascii"])?
+    assert c.input == "in.obj" && c.outs == ["a.glb", "b.stl"]
+    assert c.to_y_up == Option<bool>.Some(false) && c.from_y_up is .None && c.as_text
+    assert conversion_error("a.obj") == "`sculta convert` requires an output path (positional or --out/-o)"
+    assert conversion_error("a.obj b.glb --voxel-res 200") == "invalid --voxel-res '200': expected integer in 4..=128"
+    assert conversion_error("a.obj b.glb --wild").starts_with("unknown flag '--wild'")
+}
+
+test "extensions stand for formats" {
+    for (ext, want) in [("GLB", "glb"), (".stp", "step"), (" vrml ", "wrl")] { assert (format_named(ext) ?? "") == want }
+    assert (try format_named("foo")) is .Err(_)
+}
+
+test "the objects of an OBJ file are parts with names of their own" {
+    let parts = read_obj_parts(std.bytes.of_str(TWO_BOXES), .None)?
+    assert parts.len() == 2 && parts[0].name == "left_side" && parts[1].name == "left_side_2"
+    assert parts[1].mesh.verts.len() == 4 && is_near(parts[1].mesh.signed_volume(), 1.0 / 6.0)
+    let one = read_obj(std.bytes.of_str(TWO_BOXES), .None, 10000, 100)?
+    assert one.faces.len() == 8
+}
+
+test "an STL file in text has a clean name and can be read again" {
+    let m = read_obj_parts(std.bytes.of_str(TWO_BOXES), .None)?[0].mesh.clone()
+    let text = m.stl_text("a b-ä")?.to_str() ?? ""
+    assert text.starts_with("solid a_b__\n  facet normal ") && text.ends_with("endsolid a_b__\n")
+    let back = read_stl(std.bytes.of_str(text), 10000, 100)?
+    assert back.faces.len() == 4 && is_near(back.signed_volume(), 1.0 / 6.0)
+}
+
+test "a broken character at the end of a text is found" {
+    let bytes = std.bytes.of_str("blo")
+    bytes.push(0xF4)
+    assert valid_length(bytes) == 3
+    assert utf8_error(bytes) == "incomplete utf-8 byte sequence from index 3"
+}

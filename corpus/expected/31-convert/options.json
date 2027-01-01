@@ -1,0 +1,113 @@
+{
+ "exit": 0,
+ "runs": [
+  [
+   "convert box.stl a.stl --ascii",
+   0,
+   "OK [ms] stl -> stl (m -> m, up z -> z) parts=1 V=8 F=12 WT=ok NM=0 B=0 size=[1.00,1.00,1.00] -> a.stl (2429 B)\n",
+   "",
+   [
+    "a.stl"
+   ]
+  ],
+  [
+   "convert both.ply b.ply --ascii",
+   0,
+   "OK [ms] ply -> ply (m -> m, up z -> z) parts=1 V=8 F=6 WT=ok NM=0 B=0 size=[1.50,1.00,2.00] -> b.ply (656 B)\n",
+   "",
+   [
+    "b.ply"
+   ]
+  ],
+  [
+   "convert both.ply c.ply --ascii --binary",
+   0,
+   "OK [ms] ply -> ply (m -> m, up z -> z) parts=1 V=8 F=6 WT=ok NM=0 B=0 size=[1.50,1.00,2.00] -> c.ply (518 B)\n",
+   "",
+   [
+    "c.ply"
+   ]
+  ],
+  [
+   "convert scene.sculta d.stl --ascii --merge",
+   0,
+   "OK [ms] sculta -> stl (mm -> mm, up z -> z) parts=1 V=474 F=576 WT=ok NM=0 B=0 size=[15.00,6.00,4.00] -> d.stl (192391 B)\n",
+   "",
+   [
+    "d.stl"
+   ]
+  ],
+  [
+   "convert scene.sculta e.glb --pivot center --smooth 0",
+   0,
+   "OK [ms] sculta -> glb (mm -> mm, up z -> y) parts=4 V=474 F=576 WT=ok NM=0 B=0 size=[15.00,6.00,4.00] -> e.glb (55568 B)\n",
+   "",
+   [
+    "e.glb"
+   ]
+  ],
+  [
+   "convert scene.sculta f.glb --smooth 60",
+   0,
+   "OK [ms] sculta -> glb (mm -> mm, up z -> y) parts=4 V=474 F=576 WT=ok NM=0 B=0 size=[15.00,6.00,4.00] -> f.glb (23744 B)\n",
+   "",
+   [
+    "f.glb"
+   ]
+  ],
+  [
+   "convert looks.glb g.glb --pivot base --smooth 300",
+   0,
+   "OK [ms] glb -> glb (m -> m, up y -> y) parts=1 V=24 F=36 WT=ok NM=0 B=0 size=[7.00,1.00,1.00] -> g.glb (5612 B)\n",
+   "WARN: GLB features not kept on import: normal maps, emissive images, extra UV sets TEXCOORD_1+, base-color images\n",
+   [
+    "g.glb"
+   ]
+  ],
+  [
+   "convert open.ply h.glb --repair",
+   0,
+   "OK [ms] ply -> glb (m -> m, up z -> y) parts=1 V=8 F=7 WT=ok NM=0 B=0 size=[1.50,1.00,2.00] -> h.glb (1616 B)\n",
+   "",
+   [
+    "h.glb"
+   ]
+  ],
+  [
+   "convert open.ply i.stl --repair --json",
+   0,
+   "{\"boundary_edges\":0,\"bytes_written\":684,\"elapsed_ms\":0,\"faces\":7,\"input\":\"open.ply\",\"input_format\":\"ply\",\"non_manifold_edges\":0,\"ok\":true,\"output\":\"i.stl\",\"output_format\":\"stl\",\"part_names\":[\"open\"],\"parts\":1,\"size\":[1.5,1.0,2.0],\"source_unit\":\"m\",\"source_up\":\"z\",\"target_unit\":\"m\",\"target_up\":\"z\",\"tris\":12,\"verts\":8,\"warnings\":[],\"watertight\":true}\n",
+   "",
+   [
+    "i.stl"
+   ]
+  ],
+  [
+   "convert scene.sculta j.glb --repair",
+   0,
+   "OK [ms] sculta -> glb (mm -> mm, up z -> y) parts=4 V=474 F=576 WT=ok NM=0 B=0 size=[15.00,6.00,4.00] -> j.glb (11792 B)\n",
+   "",
+   [
+    "j.glb"
+   ]
+  ],
+  [
+   "convert box.stl k.png --size 128 --view top",
+   0,
+   "OK [ms] stl -> png (m -> m, up z -> z) parts=1 V=8 F=12 WT=ok NM=0 B=0 size=[1.00,1.00,1.00] -> k.png ( B)\n",
+   "",
+   [
+    "k.png"
+   ]
+  ],
+  [
+   "convert plain.obj l.glb --extrude 2 --section 1 --voxel-res 8",
+   0,
+   "OK [ms] obj -> glb (m -> m, up z -> y) parts=1 V=8 F=6 WT=ok NM=0 B=0 size=[1.50,1.00,2.00] -> l.glb (1616 B)\n",
+   "",
+   [
+    "l.glb"
+   ]
+  ]
+ ]
+}

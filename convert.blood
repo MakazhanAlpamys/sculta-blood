@@ -1,0 +1,420 @@
+namespace sculta
+
+const CONVERT_FROM: str = ".glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .fbx, .vox, .dxf, .svg, .blend"
+const CONVERT_TO: str = ".glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .vox, .dxf, .step, .stp, .svg, .png, .blend, .fbx"
+
+/// What `convert` can write so far.
+const WRITTEN_FORMATS: str = "glb gltf obj stl 3mf ply off png"
+
+/// What `sculta convert` was asked for.
+struct Conversion {
+    input: str
+    outs: Vec<str>
+    /// The formats, where the names of the files do not say them.
+    from: Option<str>
+    to: Option<str>
+    from_unit: Option<Unit>
+    to_unit: Option<Unit>
+    /// Whether Y is up, if that is not as usual for the format.
+    from_y_up: Option<bool>
+    to_y_up: Option<bool>
+    merges: bool
+    repairs: bool
+    /// Write STL and PLY as text.
+    as_text: bool
+    json: bool
+    pivot: Pivot
+    smooth_deg: Option<f64>
+    shot: Shot
+}
+
+/// A model that was read, ready to be written.
+struct Converted {
+    /// It has only parts, and its unit is that of the output.
+    scene: Scene
+    format: str
+    unit: Unit
+    is_y_up: bool
+    warnings: Vec<str>
+    /// The numbers of all parts together.
+    stats: Stats
+}
+
+/// The format that an extension stands for.
+fn format_named(ext: str) -> str fails { Fault } {
+    let name = bare(ext)
+    while name.starts_with(".") { name = name[1..].clone() }
+    name = std.text.ascii_lower_str(name)
+    match name {
+        "vrml" => "wrl"
+        "stp" => "step"
+        "step" | "png" => name
+        _ => {
+            if CONVERT_FROM.split(", ").contains(".$name") { return name }
+            fail fault("unsupported format '.$name' (import: $CONVERT_FROM; export: $CONVERT_TO)")
+        }
+    }
+}
+
+/// Whether files of a format have Y up unless they say something else.
+fn has_y_up(format: str) -> bool { word_in("glb gltf blend usda usdz x3d wrl fbx", format) }
+
+fn parse_up_axis(name: str) -> Option<bool> fails { Fault } {
+    match std.text.ascii_lower_str(bare(name)) {
+        "auto" => .None
+        "y" | "yup" | "y-up" | "y_up" => .Some(true)
+        "z" | "zup" | "z-up" | "z_up" => .Some(false)
+        other => fail fault("invalid conversion option: unknown up-axis '$other' (valid: auto, y, z)")
+    }
+}
+
+/// The number after an option, or not a number.
+fn number_after(args: [str], i: u64) -> f64 {
+    let text = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
+    std.num.parse_f64(text) ?? std.f64.NAN
+}
+
+fn parse_conversion(args: [str]) -> Conversion fails { Misuse } {
+    let c = Conversion { input: "", outs: [], from: .None, to: .None, from_unit: .None, to_unit: .None, from_y_up: .None, to_y_up: .None, merges: false, repairs: false, as_text: false, json: false, pivot: .Origin, smooth_deg: .None, shot: Shot {} }
+    let files = Vec.new<str>()
+    let ended = false
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i]
+        if ended || !a.starts_with("-") {
+            files.push(a.clone())
+            i += 1
+            continue
+        }
+        let step: u64 = 2
+        match a {
+            "--" => {
+                ended = true
+                step = 1
+            }
+            "--merge" => {
+                c.merges = true
+                step = 1
+            }
+            "--repair" => {
+                c.repairs = true
+                step = 1
+            }
+            "--ascii" | "--binary" => {
+                c.as_text = a == "--ascii"
+                step = 1
+            }
+            "--json" => {
+                c.json = true
+                step = 1
+            }
+            "--from" => {
+                let name = value_of(args, i, "a format (glb|gltf|obj|stl|3mf|ply|off|usda|usdz|dae|amf|x3d|wrl|fbx|vox|dxf|svg|blend|sculta)")?
+                while bare(name).starts_with(".") { name = bare(name)[1..].clone() }
+                c.from = .Some(std.text.ascii_lower_str(bare(name)))
+            }
+            "--to" => {
+                let name = value_of(args, i, "a format (glb|gltf|obj|stl|3mf|ply|off|usda|usdz|dae|amf|x3d|wrl|vox|dxf|step|svg|png|blend|fbx)")?
+                c.to = .Some(format_named(name) catch { Fault { msg, .. } => fail Misuse { why: msg } })
+            }
+            "--dialect" | "-d" => parse_dialect(args, i)?
+            "--from-unit" | "--to-unit" | "--unit" | "-u" => {
+                let name = value_of(args, i, "value (m|cm|mm|um|in|ft)")?
+                let unit = Unit.parse(name) catch { Fault { msg, .. } => fail Misuse { why: msg } }
+                if a == "--from-unit" { c.from_unit = .Some(unit) } else { c.to_unit = .Some(unit) }
+            }
+            "--from-up" | "--to-up" => {
+                let axis = parse_up_axis(value_of(args, i, "value (auto|y|z)")?) catch { Fault { msg, .. } => fail Misuse { why: msg }, _ => ? }
+                if a == "--from-up" { c.from_y_up = axis } else { c.to_y_up = axis }
+            }
+            // These belong to formats that are not there yet. Wrong values are refused all the same.
+            "--extrude" => {
+                let depth = number_after(args, i)
+                if !depth.is_finite() || depth.abs() <= 1e-9 { fail Misuse { why: "--extrude requires a non-zero finite thickness (e.g. 5.0)" } }
+            }
+            "--section" => if !number_after(args, i).is_finite() { fail Misuse { why: "--section requires a finite Z elevation (e.g. 0.0)" } }
+            "--voxel-res" => {
+                let text = value_of(args, i, "an integer in 4..=128")?
+                let n = count_in(text)
+                if n < 4 || n > 128 { fail Misuse { why: "invalid --voxel-res '$text': expected integer in 4..=128" } }
+            }
+            "--pivot" => {
+                let name = value_of(args, i, "value (origin|center|base)")?
+                c.pivot = Pivot.parse(name) catch { Fault { msg, .. } => fail Misuse { why: msg } }
+            }
+            "--smooth" => {
+                let deg = number_after(args, i)
+                if !(deg.is_finite() && deg >= 0.0) { fail Misuse { why: "--smooth requires an angle in degrees (e.g. 35; 0 = flat)" } }
+                c.smooth_deg = .Some(deg.min(180.0))
+            }
+            "--size" => c.shot.size = parse_pixels(value_of(args, i, "pixel integer")?)?
+            "--view" => c.shot.view = value_of(args, i, "value (quad|front|back|right|left|top|iso)")?
+            "--out" | "-o" => {
+                let list = value_of(args, i, "path") catch { Misuse { .. } => fail Misuse { why: "--out requires path" } }
+                for path in list.split(",") {
+                    if bare(path).is_empty() { fail Misuse { why: "--out list contains an empty path ('$list')" } }
+                    c.outs.push(bare(path))
+                }
+            }
+            _ => fail Misuse { why: "unknown flag '$a' for `sculta convert`. Run `sculta help convert`." }
+        }
+        i += step
+    }
+    if files.is_empty() { fail Misuse { why: "`sculta convert` requires an input file and at least one output path" } }
+    if files.len() > 2 { fail Misuse { why: "unexpected extra positional argument '${files[2]}' (use --out/-o for multiple outputs)" } }
+    c.input = files[0].clone()
+    if files.len() == 2 { c.outs.push(files[1].clone()) }
+    if c.outs.is_empty() { fail Misuse { why: "`sculta convert` requires an output path (positional or --out/-o)" } }
+    let from = (c.from ?? "sculta").clone()
+    if from != "sculta" { c.from = .Some(format_named(from) catch { Fault { msg, .. } => fail Misuse { why: msg } }) }
+    c
+}
+
+/// The name of a file without folders and extension.
+fn file_stem(path: str) -> str {
+    let name = path.clone()
+    for i in 0..path.len() {
+        if path.byte(i) is '/' | '\\' { name = path[i + 1..].clone() }
+    }
+    let dot = name.rfind(".") ?? 0
+    if dot > 0 { name[0..dot].clone() } else { name }
+}
+
+/// What a part without a name of its own is called.
+fn Conversion.stem(c: Conversion) -> str {
+    let name = file_stem(c.input)
+    if bare(name).is_empty() { "mesh" } else { name }
+}
+
+/// The parts of a model file, the unit it is in, and whether it has Y up.
+fn Conversion.read_file(c: Conversion, mut s: Scene, format: str, mut warnings: Vec<str>) -> (Vec<LoadedPart>, Option<Unit>, bool) needs { Libm, std.sys.Fs } fails { Fault } {
+    if format is "step" | "png" {
+        let hint = if format == "step" { ". Convert STEP with the optional CLI `sculta-cad import-step part.step --out part.glb` or run `sculta-cad convert`" } else { "" }
+        fail fault("format '.$format' is export-only (supported inputs: $CONVERT_FROM)$hint")
+    }
+    if word_in(LATER_FILES, format) || format == "blend" { fail fault("import failed: reading .$format files: not implemented in sculta-blood yet") }
+    let path = c.input
+    let bytes = std.sys.Fs.read(path) catch { std.sys.IoError { kind, .. } => fail fault("I/O error on '$path': ${failure_text(kind, path)}") }
+    let y_up = c.from_y_up ?? has_y_up(format)
+    if format is "glb" | "gltf" {
+        let made = s.read_either(bytes, format, std.path.parent_in(std.path.host_flavor(), path) ?? "", c) catch { Fault { msg, .. } => fail fault("import failed: $msg") }
+        if !made.lost.is_empty() { warnings.push("GLB features not kept on import: ${std.text.join(made.lost, ", ")}") }
+        return (made.parts, .Some(Unit.Meter), y_up)
+    }
+    let unit = Option<Unit>.None
+    let parts = Vec.new<LoadedPart>()
+    try {
+        match format {
+            "3mf" => {
+                let (own, found) = read_threemf(bytes)?
+                unit = .Some(own)
+                parts = found
+            }
+            "obj" if !c.merges => { parts = read_obj_parts(bytes, .None)? }
+            _ => {
+                let m = match format {
+                    "obj" => read_obj(bytes, .None, s.disk.max_bytes, s.max_faces)?
+                    "stl" => read_stl(bytes, s.disk.max_bytes, s.max_faces)?
+                    "ply" => read_ply(bytes)?
+                    _ => read_off(bytes)?
+                }
+                parts.push(LoadedPart { name: c.stem(), group: "", mesh: move m })
+            }
+        }
+    } catch {
+        Fault { msg, .. } => fail fault("import failed: $msg")
+    }
+    if y_up { for p in mut parts { p.mesh.lay_down() } }
+    (parts, unit, y_up)
+}
+
+/// Read a glTF file part by part, or as one mesh if that is wanted or nothing else works.
+fn Scene.read_either(mut s: Scene, bytes: [u8], format: str, folder: str, c: Conversion) -> LoadedScene needs { Libm, std.sys.Fs } fails { Fault } {
+    let doc = if format == "glb" { GltfDoc.read_glb(bytes, s.disk.max_bytes)? } else { GltfDoc.read_json(bytes, folder, s.disk.max_bytes)? }
+    if !c.merges {
+        let made = try s.read_gltf(doc, GltfWishes { y_up: c.from_y_up, is_parted: true })
+        if made is .Ok(x) { return x }
+    }
+    s.read_gltf(doc, GltfWishes { y_up: c.from_y_up })?
+}
+
+/// Turn a mesh with Y up so that Z is up.
+fn Mesh.lay_down(mut m: Mesh) { for v in mut m.verts { v = v3(v.x, -v.z, v.y) } }
+
+/// Run a script and answer its parts and copies where they stand, and its unit.
+fn Conversion.run_script(c: Conversion, mut s: Scene) -> Vec<LoadedPart> needs { Libm, std.sys.Fs } fails { Fault } {
+    let path = c.input
+    let bytes = std.sys.Fs.read(path) catch { std.sys.IoError { kind, .. } => fail fault("I/O error on '$path': ${failure_text(kind, path)}") }
+    let src = std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => fail fault("I/O error on '$path': stream did not contain valid UTF-8") }
+    if c.from_unit is .Some(u) { s.state.unit = u }
+    let _ = s.eval(src) catch { Fault { msg, .. } => fail fault("import failed: $msg") }
+    let parts = Vec.new<LoadedPart>()
+    for x in s.exports() { parts.push(LoadedPart { name: x.name.clone(), group: x.group.clone(), mesh: s.meshes.at(x.mesh).placed(x.place) }) }
+    if parts.is_empty() { fail fault("input produced no geometry") }
+    if c.from_y_up ?? false { for p in mut parts { p.mesh.lay_down() } }
+    parts
+}
+
+/// Read the input and bring it into the unit of the output.
+fn Conversion.load(c: Conversion) -> Converted needs { Libm, std.sys.Fs, std.sys.Env } fails { Fault } {
+    let source = Scene.new()
+    source.strict = false
+    source.max_faces = usual_max_faces()
+    source.disk.max_bytes = usual_max_bytes()
+    let is_script = (c.from ?? extension_of(c.input)) == "sculta"
+    let format = if is_script { "sculta" } else { (c.from ?? format_named(extension_of(c.input))?).clone() }
+    let warnings = Vec.new<str>()
+    let (parts, own, y_up) = if is_script {
+        let found = c.run_script(mut source)?
+        (found, Option<Unit>.Some(source.state.unit), c.from_y_up ?? false)
+    } else {
+        c.read_file(mut source, format, mut warnings)?
+    }
+    let unit = c.from_unit ?? own ?? c.to_unit ?? Unit.Meter
+    let target = c.to_unit ?? unit
+    if c.merges && parts.len() > 1 {
+        let all = parts[0].mesh.clone()
+        for p in parts.view_of()[1..] { all.append(p.mesh) }
+        let name = if bare(parts[0].name).is_empty() && !is_script { c.stem() } else { parts[0].name.clone() }
+        parts = [LoadedPart { name, group: "", mesh: move all }]
+    }
+    let k = unit.meters() / target.meters()
+    if (k - 1.0).abs() > 1e-12 {
+        for p in mut parts { p.mesh.scale(v3(k, k, k)) }
+    }
+    if c.repairs {
+        for p in mut parts {
+            let (m, note) = p.mesh.healed(Repairs { weld: 0.0, fills_holes: true, turns_faces: true }, p.name)
+            if !m.stats().watertight { warnings.push(note) }
+            p.mesh = move m
+        }
+    }
+    let s = Scene.new()
+    s.strict = false
+    s.max_faces = std.u64.MAX
+    s.pictures = source.pictures.clone()
+    s.state.unit = target
+    // A script can have settings of its own, which hold if the command line gives none.
+    let has_settings = c.pivot != Pivot.Origin || c.smooth_deg is .Some(_)
+    s.state.pivot = if has_settings { c.pivot } else { source.state.pivot }
+    s.state.smooth_deg = if has_settings { c.smooth_deg } else { source.state.smooth_deg }
+    for i in 0..parts.len() {
+        let base = parts[i].name.clone()
+        if bare(base).is_empty() { base = if i == 0 && !is_script { c.stem() } else { "part_${i + 1}" } }
+        let name = base.clone()
+        let n: u64 = 2
+        while s.find(name) is .Some(_) {
+            name = "${base}_$n"
+            n += 1
+        }
+        let id = s.meshes.put(parts[i].mesh.clone())
+        s.set_part(name, id) catch { Fault { msg, .. } => fail fault("import failed: $msg") }
+        if !parts[i].group.is_empty() { s.set_group(name, parts[i].group) catch { Fault { msg, .. } => fail fault("import failed: $msg") } }
+    }
+    let stats = s.merged()?.stats()
+    Converted { scene: s, format, unit, is_y_up: y_up, warnings, stats }
+}
+
+/// The contents of a file in `format`.
+fn Converted.file(mut x: Converted, format: str, c: Conversion) -> std.bytes.Bytes needs { Libm } fails { Fault } {
+    let turns = c.to_y_up ?? has_y_up(format)
+    if format == "glb" { return x.scene.glb(turns)? }
+    if format == "gltf" { return as_gltf(x.scene.glb(turns)?) }
+    let s = x.scene.clone()
+    if turns {
+        for i in 0..s.state.parts.len() {
+            let m = s.meshes.at(s.state.parts[i].mesh).to_owned()
+            for v in mut m.verts { v = y_up(v) }
+            s.state.parts[i].mesh = s.meshes.put(move m)
+        }
+    }
+    match format {
+        "png" => s.preview(Shot { unit: s.state.unit.symbol(), ..c.shot.clone() }, .None, true)?
+        "stl" if c.as_text => s.merged()?.stl_text(s.last_part() ?? "sculta")?
+        "ply" => s.merged()?.ply(c.as_text)?
+        "stl" => s.merged()?.stl()
+        _ => s.file_for("x.$format", .None, true)?
+    }
+}
+
+/// A file that was written.
+struct Written {
+    path: str
+    format: str
+    is_y_up: bool
+    bytes: u64
+}
+
+fn up_label(is_y_up: bool) -> str { if is_y_up { "y" } else { "z" } }
+
+/// What became of the model, as `convert --json` prints it.
+fn Converted.json(x: Converted, w: Written) -> Json {
+    let t = x.stats
+    let size = t.bounds.size()
+    let names = Vec.new<str>()
+    for p in x.scene.state.parts { names.push(p.name.clone()) }
+    json_object([
+        ("boundary_edges", json_int(t.boundary_edges)), ("bytes_written", json_int(w.bytes)), ("faces", json_int(t.faces)), ("input_format", json_str(x.format))
+        ("non_manifold_edges", json_int(t.non_manifold_edges)), ("output", json_str(w.path)), ("output_format", json_str(w.format)), ("part_names", json_strs(names)), ("parts", json_int(names.len()))
+        ("size", json_list([json_real(size.x), json_real(size.y), json_real(size.z)])), ("source_unit", json_str(x.unit.symbol())), ("source_up", json_str(up_label(x.is_y_up)))
+        ("target_unit", json_str(x.scene.state.unit.symbol())), ("target_up", json_str(up_label(w.is_y_up))), ("tris", json_int(t.tris)), ("verts", json_int(t.verts))
+        ("warnings", json_strs(x.warnings)), ("watertight", .Bool(t.watertight))
+    ])
+}
+
+/// The same as a line of text.
+fn Converted.line(x: Converted, w: Written) -> str {
+    let t = x.stats
+    let size = t.bounds.size()
+    let units = "${x.unit.symbol()} -> ${x.scene.state.unit.symbol()}, up ${up_label(x.is_y_up)} -> ${up_label(w.is_y_up)}"
+    let counts = "parts=${x.scene.state.parts.len()} V=${t.verts} F=${t.faces} WT=${if t.watertight { "ok" } else { "OPEN" }} NM=${t.non_manifold_edges} B=${t.boundary_edges}"
+    "${x.format} -> ${w.format} ($units) $counts size=[${fixed(size.x, 2)},${fixed(size.y, 2)},${fixed(size.z, 2)}] -> ${w.path} (${w.bytes} B)"
+}
+
+/// Read the input and write all outputs.
+fn Conversion.run(c: Conversion) -> (Converted, Vec<Written>) needs { Libm, std.sys.Fs, std.sys.Env } fails { Fault } {
+    // Refuse a format that cannot be written before replacing any file.
+    let formats = Vec.new<str>()
+    for path in c.outs {
+        let format = (c.to ?? format_named(extension_of(path))?).clone()
+        if !word_in(WRITTEN_FORMATS, format) { fail fault("export failed: export to .$format is not implemented in sculta-blood yet (only .${WRITTEN_FORMATS.replace(" ", ", .")})") }
+        formats.push(format)
+    }
+    let x = c.load()?
+    let done = Vec.new<Written>()
+    for i in 0..c.outs.len() {
+        let path = c.outs[i]
+        let bytes = x.file(formats[i], c) catch { Fault { msg, .. } => fail fault("export failed: $msg") }
+        make_folder_of(path) catch { std.sys.IoError { kind, .. } => fail fault("I/O error on '${std.path.parent_in(std.path.host_flavor(), path) ?? ""}': ${failure_text(kind, path)}") }
+        write_file(path, bytes) catch { std.sys.IoError { kind, .. } => fail fault("I/O error on '$path': ${failure_text(kind, path)}") }
+        done.push(Written { path: path.clone(), format: formats[i].clone(), is_y_up: c.to_y_up ?? has_y_up(formats[i]), bytes: bytes.len() })
+    }
+    (x, done)
+}
+
+/// `sculta convert`.
+fn convert(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, Libm } fails { std.sys.IoError, Misuse } {
+    let c = parse_conversion(args)?
+    let start = std.perf.now_ns()
+    let (x, files) = c.run() catch {
+        Fault { msg, .. } => {
+            report_failure(msg, [], c.json)?
+            return 1
+        }
+    }
+    let ms = (std.perf.now_ns() - start).to_f64() / 1e6
+    if c.json {
+        let reports = Vec.new<Json>()
+        for w in files { reports.push(x.json(w)) }
+        let answer = if reports.len() == 1 { reports[0].clone() } else { json_object([("outputs", json_list(move reports))]) }
+        answer = answer.with("ok", .Bool(true)).with("elapsed_ms", json_real(ms)).with("input", json_str(c.input))
+        std.sys.Stdio.write_out("${answer.print()}\n")?
+        return 0
+    }
+    for i in 0..files.len() {
+        let lead = if i == 0 { "OK [${fixed(ms, 2)}ms]" } else { "  " }
+        std.sys.Stdio.write_out("$lead ${x.line(files[i])}\n")?
+    }
+    for w in x.warnings { std.sys.Stdio.eprintln("WARN: $w") }
+    0
+}

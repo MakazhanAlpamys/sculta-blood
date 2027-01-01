@@ -1,0 +1,13 @@
+# Every kind of file into every other one.
+convert quads.glb a.gltf
+convert looks.glb -o b.glb,b.gltf,b.obj,b.stl,b.3mf,b.ply,b.off,b.png --json
+convert box.stl c.glb
+convert both.ply d.3mf
+convert colors.off e.ply
+convert materials.3mf f.glb
+convert components.3mf g.obj
+convert scene.sculta -o h.glb,h.gltf,h.obj,h.stl,h.3mf,h.ply,h.off,h.png
+convert open.ply i.stl
+convert --from stl box.stl --to ply j.bin
+convert scene.sculta new/folder/k.glb
+convert -- quads.glb l.off

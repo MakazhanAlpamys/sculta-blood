@@ -1,0 +1,124 @@
+{
+ "exit": 2,
+ "runs": [
+  [
+   "inspect",
+   2,
+   "",
+   "ERR: `sculta inspect` requires a mesh or 2D file (.glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .fbx, .vox, .dxf, or .svg)\n",
+   []
+  ],
+  [
+   "inspect --json",
+   2,
+   "",
+   "ERR: `sculta inspect` requires a mesh or 2D file (.glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .fbx, .vox, .dxf, or .svg)\n",
+   []
+  ],
+  [
+   "inspect a.glb b.glb",
+   2,
+   "",
+   "ERR: unexpected extra argument 'b.glb' for `sculta inspect`\n",
+   []
+  ],
+  [
+   "inspect missing.glb",
+   1,
+   "",
+   "ERR: read missing.glb: The system cannot find the file specified. (os error 2)\n",
+   []
+  ],
+  [
+   "inspect missing.obj --json",
+   1,
+   "{\"error\":\"read missing.obj: The system cannot find the file specified. (os error 2)\",\"ok\":false}\n",
+   "",
+   []
+  ],
+  [
+   "inspect missing.3mf",
+   1,
+   "",
+   "ERR: read missing.3mf: The system cannot find the file specified. (os error 2)\n",
+   []
+  ],
+  [
+   "inspect missing.stl",
+   1,
+   "",
+   "ERR: read missing.stl: The system cannot find the file specified. (os error 2)\n",
+   []
+  ],
+  [
+   "inspect bad_index.glb",
+   1,
+   "",
+   "ERR: GLB index exceeds POSITION count\n",
+   []
+  ],
+  [
+   "inspect cut_off.ply",
+   1,
+   "",
+   "ERR: truncated binary PLY payload\n",
+   []
+  ],
+  [
+   "inspect high.obj",
+   1,
+   "",
+   "ERR: OBJ vertex index 99 out of bounds (8)\n",
+   []
+  ],
+  [
+   "inspect high.obj --json",
+   1,
+   "{\"error\":\"OBJ vertex index 99 out of bounds (8)\",\"ok\":false}\n",
+   "",
+   []
+  ],
+  [
+   "inspect inspect.args",
+   1,
+   "",
+   "ERR: read inspect.args: The system cannot find the file specified. (os error 2)\n",
+   []
+  ],
+  [
+   "inspect part.step",
+   1,
+   "",
+   "ERR: read part.step: The system cannot find the file specified. (os error 2)\n",
+   []
+  ],
+  [
+   "inspect quads",
+   1,
+   "",
+   "ERR: read quads: The system cannot find the file specified. (os error 2)\n",
+   []
+  ],
+  [
+   "inspect quads.glb --wild",
+   2,
+   "",
+   "ERR: unknown flag '--wild' for `sculta inspect`. Run `sculta --help`.\n",
+   []
+  ],
+  [
+   "inspect quads.glb -u",
+   2,
+   "",
+   "ERR: --unit requires value (m|cm|mm|um|in|ft)\n",
+   []
+  ],
+  [
+   "inspect quads.glb -u mile",
+   2,
+   "",
+   "ERR: unknown unit 'mile' (valid: m, cm, mm, um, in, ft)\n",
+   []
+  ]
+ ]
+}

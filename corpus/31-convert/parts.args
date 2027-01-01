@@ -1,0 +1,10 @@
+convert objects.obj a.glb --json
+convert objects.obj b.glb --merge
+convert groups.obj c.3mf --json
+convert groups.obj d.3mf --merge --json
+convert items.3mf e.glb
+convert items.3mf f.glb --merge
+convert copies.glb g.glb --json
+convert copies.glb h.glb --merge --json
+convert scene.sculta i.glb --merge
+convert scene.sculta j.obj --json

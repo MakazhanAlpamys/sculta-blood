@@ -43,6 +43,8 @@ sculta (Blood) - headless 3D modelling
   sculta eval [OPTIONS] [FILE]           run a Sculta-Pipe script; without FILE it is read from stdin
   sculta lint [OPTIONS] [FILE]           the same, and look for probable mistakes
   sculta render [OPTIONS] -o PNG [FILE]  the same, and draw a preview
+  sculta convert [OPTIONS] IN OUT        turn a model file or a script into another format
+  sculta inspect [OPTIONS] FILE          measure a model file: parts, planes, round holes and walls
   sculta spec [TOPIC] [--gbnf]           describe the language: in short, one topic or as a grammar
   sculta mcp [OPTIONS]                   serve the engine to a coding agent over stdin and stdout
   sculta version
@@ -65,6 +67,16 @@ sculta (Blood) - headless 3D modelling
   --contact-tolerance X  report gaps between parts below X (default: a share of their size)
   --report-disjoint      list the distance between separate parts too
   --raw-box              report plain boxes without rounded edges
+
+  convert also takes:
+  --from FMT, --to FMT   the formats, if the names of the files do not say them
+  --from-unit, --to-unit what a unit of the input is and of the output shall be
+  --from-up, --to-up     which axis is up: auto (default), y or z
+  --merge                join all parts
+  --repair               close holes and cracks and drop bad faces
+  --ascii                write .stl and .ply as text
+
+  inspect also takes --yup and --no-yup, which say how the file lies
 
 Exit codes: 0 done, 1 script or file error, 2 wrong usage, 3 a part broke a promise of strict mode.
 
@@ -102,6 +114,13 @@ fn count_in(text: str) -> u64 {
 fn parse_limit(flag: str, text: str) -> u64 fails { Misuse } {
     let n = count_in(text)
     if n == 0 { fail Misuse { why: "$flag must be a positive integer (got '$text')" } }
+    n
+}
+
+fn parse_pixels(text: str) -> u64 fails { Misuse } {
+    let n = std.num.parse_u64(text) catch { std.Malformed { .. } | std.Overflow { .. } => std.u64.MAX }
+    if n > std.u32.MAX.to_u64() { fail Misuse { why: "invalid --size '$text': expected positive integer up to 4294967295" } }
+    if n == 0 { fail Misuse { why: "invalid --size '0': expected positive integer" } }
     n
 }
 
@@ -165,10 +184,7 @@ fn parse_options(args: [str], verb: Verb) -> Options needs { std.sys.Stdio } fai
                 i += 1
             }
             "--size" => {
-                let text = value_of(args, i - 1, "pixel integer")?
-                let n = std.num.parse_u64(text) catch { std.Malformed { .. } | std.Overflow { .. } => std.u64.MAX }
-                if n > std.u32.MAX.to_u64() { fail Misuse { why: "invalid --size '$text': expected positive integer up to 4294967295" } }
-                if n == 0 { fail Misuse { why: "invalid --size '0': expected positive integer" } }
+                let n = parse_pixels(value_of(args, i - 1, "pixel integer")?)?
                 if preview_size(n) != n { std.sys.Stdio.eprintln("WARN: --size $n is outside 128 to 2048; previews are rendered at ${preview_size(n)} px") }
                 o.shot.size = n
                 i += 1

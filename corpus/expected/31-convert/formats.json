@@ -1,0 +1,127 @@
+{
+ "exit": 0,
+ "runs": [
+  [
+   "convert quads.glb a.gltf",
+   0,
+   "OK [ms] glb -> gltf (m -> m, up y -> y) parts=1 V=8 F=6 WT=ok NM=0 B=0 size=[1.00,1.00,1.00] -> a.gltf (1847 B)\n",
+   "",
+   [
+    "a.gltf"
+   ]
+  ],
+  [
+   "convert looks.glb -o b.glb,b.gltf,b.obj,b.stl,b.3mf,b.ply,b.off,b.png --json",
+   0,
+   "{\"elapsed_ms\":0,\"input\":\"looks.glb\",\"ok\":true,\"outputs\":[{\"boundary_edges\":0,\"bytes_written\":6804,\"faces\":36,\"input_format\":\"glb\",\"non_manifold_edges\":0,\"output\":\"b.glb\",\"output_format\":\"glb\",\"part_names\":[\"look\"],\"parts\":1,\"size\":[7.0,1.0,1.0],\"source_unit\":\"m\",\"source_up\":\"y\",\"target_unit\":\"m\",\"target_up\":\"y\",\"tris\":36,\"verts\":24,\"warnings\":[\"GLB features not kept on import: normal maps, emissive images, extra UV sets TEXCOORD_1+, base-color images\"],\"watertight\":true},{\"boundary_edges\":0,\"bytes_written\":7982,\"faces\":36,\"input_format\":\"glb\",\"non_manifold_edges\":0,\"output\":\"b.gltf\",\"output_format\":\"gltf\",\"part_names\":[\"look\"],\"parts\":1,\"size\":[7.0,1.0,1.0],\"source_unit\":\"m\",\"source_up\":\"y\",\"target_unit\":\"m\",\"target_up\":\"y\",\"tris\":36,\"verts\":24,\"warnings\":[\"GLB features not kept on import: normal maps, emissive images, extra UV sets TEXCOORD_1+, base-color images\"],\"watertight\":true},{\"boundary_edges\":0,\"bytes_written\":1903,\"faces\":36,\"input_format\":\"glb\",\"non_manifold_edges\":0,\"output\":\"b.obj\",\"output_format\":\"obj\",\"part_names\":[\"look\"],\"parts\":1,\"size\":[7.0,1.0,1.0],\"source_unit\":\"m\",\"source_up\":\"y\",\"target_unit\":\"m\",\"target_up\":\"z\",\"tris\":36,\"verts\":24,\"warnings\":[\"GLB features not kept on import: normal maps, emissive images, extra UV sets TEXCOORD_1+, base-color images\"],\"watertight\":true},{\"boundary_edges\":0,\"bytes_written\":1884,\"faces\":36,\"input_format\":\"glb\",\"non_manifold_edges\":0,\"output\":\"b.stl\",\"output_format\":\"stl\",\"part_names\":[\"look\"],\"parts\":1,\"size\":[7.0,1.0,1.0],\"source_unit\":\"m\",\"source_up\":\"y\",\"target_unit\":\"m\",\"target_up\":\"z\",\"tris\":36,\"verts\":24,\"warnings\":[\"GLB features not kept on import: normal maps, emissive images, extra UV sets TEXCOORD_1+, base-color images\"],\"watertight\":true},{\"boundary_edges\":0,\"bytes_written\":3620,\"faces\":36,\"input_format\":\"glb\",\"non_manifold_edges\":0,\"output\":\"b.3mf\",\"output_format\":\"3mf\",\"part_names\":[\"look\"],\"parts\":1,\"size\":[7.0,1.0,1.0],\"source_unit\":\"m\",\"source_up\":\"y\",\"target_unit\":\"m\",\"target_up\":\"z\",\"tris\":36,\"verts\":24,\"warnings\":[\"GLB features not kept on import: normal maps, emissive images, extra UV sets TEXCOORD_1+, base-color images\"],\"watertight\":true},{\"boundary_edges\":0,\"bytes_written\":1142,\"faces\":36,\"input_format\":\"glb\",\"non_manifold_edges\":0,\"output\":\"b.ply\",\"output_format\":\"ply\",\"part_names\":[\"look\"],\"parts\":1,\"size\":[7.0,1.0,1.0],\"source_unit\":\"m\",\"source_up\":\"y\",\"target_unit\":\"m\",\"target_up\":\"z\",\"tris\":36,\"verts\":24,\"warnings\":[\"GLB features not kept on import: normal maps, emissive images, extra UV sets TEXCOORD_1+, base-color images\"],\"watertight\":true},{\"boundary_edges\":0,\"bytes_written\":1403,\"faces\":36,\"input_format\":\"glb\",\"non_manifold_edges\":0,\"output\":\"b.off\",\"output_format\":\"off\",\"part_names\":[\"look\"],\"parts\":1,\"size\":[7.0,1.0,1.0],\"source_unit\":\"m\",\"source_up\":\"y\",\"target_unit\":\"m\",\"target_up\":\"z\",\"tris\":36,\"verts\":24,\"warnings\":[\"GLB features not kept on import: normal maps, emissive images, extra UV sets TEXCOORD_1+, base-color images\"],\"watertight\":true},{\"boundary_edges\":0,\"bytes_written\":,\"faces\":36,\"input_format\":\"glb\",\"non_manifold_edges\":0,\"output\":\"b.png\",\"output_format\":\"png\",\"part_names\":[\"look\"],\"parts\":1,\"size\":[7.0,1.0,1.0],\"source_unit\":\"m\",\"source_up\":\"y\",\"target_unit\":\"m\",\"target_up\":\"z\",\"tris\":36,\"verts\":24,\"warnings\":[\"GLB features not kept on import: normal maps, emissive images, extra UV sets TEXCOORD_1+, base-color images\"],\"watertight\":true}]}\n",
+   "",
+   [
+    "b.3mf",
+    "b.glb",
+    "b.gltf",
+    "b.obj",
+    "b.off",
+    "b.ply",
+    "b.png",
+    "b.stl"
+   ]
+  ],
+  [
+   "convert box.stl c.glb",
+   0,
+   "OK [ms] stl -> glb (m -> m, up z -> y) parts=1 V=8 F=12 WT=ok NM=0 B=0 size=[1.00,1.00,1.00] -> c.glb (1584 B)\n",
+   "",
+   [
+    "c.glb"
+   ]
+  ],
+  [
+   "convert both.ply d.3mf",
+   0,
+   "OK [ms] ply -> 3mf (m -> m, up z -> z) parts=1 V=8 F=6 WT=ok NM=0 B=0 size=[1.50,1.00,2.00] -> d.3mf (1998 B)\n",
+   "",
+   [
+    "d.3mf"
+   ]
+  ],
+  [
+   "convert colors.off e.ply",
+   0,
+   "OK [ms] off -> ply (m -> m, up z -> z) parts=1 V=8 F=6 WT=ok NM=0 B=0 size=[1.50,1.00,2.00] -> e.ply (518 B)\n",
+   "",
+   [
+    "e.ply"
+   ]
+  ],
+  [
+   "convert materials.3mf f.glb",
+   0,
+   "OK [ms] 3mf -> glb (mm -> mm, up z -> y) parts=1 V=8 F=12 WT=ok NM=0 B=0 size=[1.50,1.00,2.00] -> f.glb (3276 B)\n",
+   "",
+   [
+    "f.glb"
+   ]
+  ],
+  [
+   "convert components.3mf g.obj",
+   0,
+   "OK [ms] 3mf -> obj (mm -> mm, up z -> z) parts=1 V=24 F=36 WT=ok NM=0 B=0 size=[6.50,4.00,17.00] -> g.obj (1647 B)\n",
+   "",
+   [
+    "g.obj"
+   ]
+  ],
+  [
+   "convert scene.sculta -o h.glb,h.gltf,h.obj,h.stl,h.3mf,h.ply,h.off,h.png",
+   0,
+   "OK [ms] sculta -> glb (mm -> mm, up z -> y) parts=4 V=474 F=576 WT=ok NM=0 B=0 size=[15.00,6.00,4.00] -> h.glb (23744 B)\n   sculta -> gltf (mm -> mm, up z -> y) parts=4 V=474 F=576 WT=ok NM=0 B=0 size=[15.00,6.00,4.00] -> h.gltf (30065 B)\n   sculta -> obj (mm -> mm, up z -> z) parts=4 V=474 F=576 WT=ok NM=0 B=0 size=[15.00,6.00,4.00] -> h.obj (46337 B)\n   sculta -> stl (mm -> mm, up z -> z) parts=4 V=474 F=576 WT=ok NM=0 B=0 size=[15.00,6.00,4.00] -> h.stl (46884 B)\n   sculta -> 3mf (mm -> mm, up z -> z) parts=4 V=474 F=576 WT=ok NM=0 B=0 size=[15.00,6.00,4.00] -> h.3mf (57899 B)\n   sculta -> ply (mm -> mm, up z -> z) parts=4 V=474 F=576 WT=ok NM=0 B=0 size=[15.00,6.00,4.00] -> h.ply (16804 B)\n   sculta -> off (mm -> mm, up z -> z) parts=4 V=474 F=576 WT=ok NM=0 B=0 size=[15.00,6.00,4.00] -> h.off (29623 B)\n   sculta -> png (mm -> mm, up z -> z) parts=4 V=474 F=576 WT=ok NM=0 B=0 size=[15.00,6.00,4.00] -> h.png ( B)\n",
+   "",
+   [
+    "h.3mf",
+    "h.glb",
+    "h.gltf",
+    "h.obj",
+    "h.off",
+    "h.ply",
+    "h.png",
+    "h.stl"
+   ]
+  ],
+  [
+   "convert open.ply i.stl",
+   0,
+   "OK [ms] ply -> stl (m -> m, up z -> z) parts=1 V=8 F=5 WT=OPEN NM=0 B=4 size=[1.50,1.00,2.00] -> i.stl (584 B)\n",
+   "",
+   [
+    "i.stl"
+   ]
+  ],
+  [
+   "convert --from stl box.stl --to ply j.bin",
+   0,
+   "OK [ms] stl -> ply (m -> m, up z -> z) parts=1 V=8 F=12 WT=ok NM=0 B=0 size=[1.00,1.00,1.00] -> j.bin (460 B)\n",
+   "",
+   [
+    "j.bin"
+   ]
+  ],
+  [
+   "convert scene.sculta new/folder/k.glb",
+   0,
+   "OK [ms] sculta -> glb (mm -> mm, up z -> y) parts=4 V=474 F=576 WT=ok NM=0 B=0 size=[15.00,6.00,4.00] -> new/folder/k.glb (23744 B)\n",
+   "",
+   [
+    "new/folder/k.glb"
+   ]
+  ],
+  [
+   "convert -- quads.glb l.off",
+   0,
+   "OK [ms] glb -> off (m -> m, up y -> z) parts=1 V=8 F=6 WT=ok NM=0 B=0 size=[1.00,1.00,1.00] -> l.off (290 B)\n",
+   "",
+   [
+    "l.off"
+   ]
+  ]
+ ]
+}

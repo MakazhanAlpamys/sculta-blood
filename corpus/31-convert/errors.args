@@ -1,0 +1,44 @@
+convert
+convert box.stl
+convert a b c
+convert missing.stl a.glb
+convert missing.stl a.glb --json
+convert nowhere/missing.stl a.glb
+convert cut_off.ply a.glb
+convert zero.obj a.glb
+convert high.obj a.glb
+convert back.obj a.glb
+convert high.obj a.glb --merge
+convert wrong.sculta a.glb
+convert hidden.sculta a.glb
+convert box.stl a.foo
+convert box.stl a
+convert box.stl -o a.glb,b.foo
+convert box.stl -o a.glb,,b.glb
+convert box.step a.glb
+convert box.png a.glb
+convert box.foo a.glb
+convert box.stl a.glb --from ply
+convert box.stl a.glb --from foo
+convert box.stl a.glb --to foo
+convert box.stl a.glb --from
+convert box.stl a.glb --to
+convert box.stl a.glb --out
+convert box.stl a.glb --wild
+convert box.stl a.glb --from-up w
+convert box.stl a.glb --to-up
+convert box.stl a.glb --from-unit mile
+convert box.stl a.glb -u
+convert box.stl a.glb --extrude 0
+convert box.stl a.glb --extrude
+convert box.stl a.glb --section x
+convert box.stl a.glb --voxel-res 3
+convert box.stl a.glb --voxel-res
+convert box.stl a.glb --pivot up
+convert box.stl a.glb --smooth -1
+convert box.stl a.glb --size 0
+convert box.stl a.glb --size big
+convert box.stl a.png --view behind
+convert scene.sculta a.glb --dialect wild
+convert quads.glb box.stl/b.glb
+convert quads.glb box.stl/new/b.glb

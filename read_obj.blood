@@ -11,6 +11,21 @@ struct ObjReader {
     max_faces: u64
     is_y_up: bool
     tags: u32
+    parts: ObjParts
+}
+
+/// The objects of an OBJ file. Without any, its groups count.
+struct ObjParts {
+    /// Whether they stay apart.
+    is_on: bool
+    done: Vec<LoadedPart>
+    names: Set<str>
+    /// The name of the current one.
+    name: Option<str>
+    has_objects: bool
+    /// It has a face in the file, and the points that its faces use.
+    has_face: bool
+    used: Vec<u64>
 }
 
 /// The end of the line that starts at `from`, and where the next one starts.
@@ -56,9 +71,25 @@ fn record_end(text: str, b: [u8], from: u64, to: u64) -> u64 {
 
 /// Read a mesh from an OBJ file: points and faces, which may count backwards.
 fn read_obj(bytes: [u8], y_up: Option<bool>, max_bytes: u64, max_faces: u64) -> Mesh fails { Fault } {
+    let r = scan_obj(bytes, y_up, max_bytes, max_faces, false)?
+    if r.mesh.faces.is_empty() { fail fault("OBJ contained no valid faces") }
+    let m = move r.mesh
+    m.turn_outward_if_closed()
+    m
+}
+
+/// Read every object of an OBJ file as a part.
+fn read_obj_parts(bytes: [u8], y_up: Option<bool>) -> Vec<LoadedPart> fails { Fault } {
+    let r = scan_obj(bytes, y_up, MAX_IMPORT, MAX_FACES, true)?
+    r.close_part()
+    if r.parts.done.is_empty() { fail fault("OBJ contained no valid faces") }
+    r.parts.done.clone()
+}
+
+fn scan_obj(bytes: [u8], y_up: Option<bool>, max_bytes: u64, max_faces: u64, splits: bool) -> ObjReader fails { Fault } {
     if bytes.len() > max_bytes { fail fault("OBJ exceeds max size ($max_bytes bytes)") }
     let text = std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => fail fault("OBJ invalid UTF-8: ${utf8_error(bytes)}") }
-    let r = ObjReader { mesh: Mesh.new(), welder: Welder.new(), points: [], verts: [], faces: 0, max_faces, is_y_up: y_up ?? obj_up_axis(text) ?? false, tags: 0 }
+    let r = ObjReader { mesh: Mesh.new(), welder: Welder.new(), points: [], verts: [], faces: 0, max_faces, is_y_up: y_up ?? obj_up_axis(text) ?? false, tags: 0, parts: ObjParts { is_on: splits, done: [], names: Set.new(), name: .None, has_objects: false, has_face: false, used: [] } }
     r.tags = r.mesh.tag_set(["imported"])
     let words = Vec.new<(u64, u64)>()
     let at: u64 = 0
@@ -84,10 +115,33 @@ fn read_obj(bytes: [u8], y_up: Option<bool>, max_bytes: u64, max_faces: u64) -> 
         }
         r.record(whole, std.bytes.of_str(whole), (0, whole.len()), mut words)?
     }
-    if r.mesh.faces.is_empty() { fail fault("OBJ contained no valid faces") }
-    let m = move r.mesh
+    r
+}
+
+/// Put the faces since the last name away as a part.
+fn ObjReader.close_part(mut r: ObjReader) {
+    if !r.parts.has_face { return }
+    r.parts.has_face = false
+    let own = (r.parts.name ?? "mesh").clone()
+    r.parts.name = .None
+    for v in r.parts.used { r.verts[v] = NONE }
+    r.parts.used.clear()
+    r.welder = Welder.new()
+    let m = std.mem.replace(mut r.mesh, Mesh.new())
+    r.tags = r.mesh.tag_set(["imported"])
+    if m.faces.is_empty() { return }
     m.turn_outward_if_closed()
-    m
+    r.parts.done.push(LoadedPart { name: unique_name(.Some(own), "part", mut r.parts.names), group: "", mesh: move m })
+}
+
+/// A record that names an object or a group.
+fn ObjReader.start_part(mut r: ObjReader, text: str, words: [(u64, u64)], is_object: bool) {
+    if !r.parts.is_on || (r.parts.has_objects && !is_object) { return }
+    r.close_part()
+    let name = Vec.new<str>()
+    for (from, to) in words[1..words.len()] { name.push(text[from..to].clone()) }
+    if is_object { r.parts.has_objects = true }
+    if is_object || !name.is_empty() { r.parts.name = .Some(if name.is_empty() { "mesh" } else { std.text.join(name, "_") }) }
 }
 
 fn ObjReader.record(mut r: ObjReader, text: str, b: [u8], span: (u64, u64), mut words: Vec<(u64, u64)>) fails { Fault } {
@@ -96,6 +150,8 @@ fn ObjReader.record(mut r: ObjReader, text: str, b: [u8], span: (u64, u64), mut 
     match b[words[0].0] {
         'v' => r.point(b, words)?
         'f' => r.face(text, b, words)?
+        'o' => r.start_part(text, words, true)
+        'g' => r.start_part(text, words, false)
         _ => {}
     }
 }
@@ -107,6 +163,7 @@ fn ObjReader.point(mut r: ObjReader, b: [u8], words: [(u64, u64)]) fails { Fault
     let y = read_real(b, words[2], "OBJ v y")?
     if words.len() < 4 { fail fault("OBJ v missing z") }
     let z = read_real(b, words[3], "OBJ v z")?
+    if r.parts.is_on && r.points.len() >= MAX_FACES * 3 { fail fault("OBJ exceeds max vertex budget (${MAX_FACES * 3})") }
     if !v3(x, y, z).is_finite() { fail fault("OBJ contains non-finite vertex coordinate") }
     r.points.push(if r.is_y_up { v3(x, -z, y) } else { v3(x, y, z) })
     r.verts.push(NONE)
@@ -124,18 +181,22 @@ fn ObjReader.face(mut r: ObjReader, text: str, b: [u8], words: [(u64, u64)]) fai
             .Ok(n) => n
             .Err(why) => fail fault("OBJ face index '${text[from..to]}': $why")
         }
-        if n == 0 { fail fault("OBJ vertex index 0 is invalid") }
+        if n == 0 { fail fault(if r.parts.is_on { "OBJ 0 vertex index is invalid" } else { "OBJ vertex index 0 is invalid" }) }
         let back = if n < 0 { (0 - (n + 1)).to_u64() + 1 } else { 0 }
-        if back > count { fail fault("OBJ negative vertex index $n out of range") }
+        if back > count { fail fault(if r.parts.is_on { "OBJ negative vertex index out of range" } else { "OBJ negative vertex index $n out of range" }) }
         let v = if n < 0 { count - back } else { n.to_u64() - 1 }
-        if v >= count { fail fault("OBJ vertex index $n out of range") }
+        if v >= count { fail fault("OBJ vertex index $n ${if r.parts.is_on { "out of bounds ($count)" } else { "out of range" }}") }
         corners.push(v)
     }
     if corners.len() < 3 { return }
     r.faces += 1
+    r.parts.has_face = true
     let ring = Vec.with_capacity<u32>(corners.len())
     for c in corners {
-        if r.verts[c] == NONE { r.verts[c] = r.welder.exact(mut r.mesh, r.points[c]) }
+        if r.verts[c] == NONE {
+            r.verts[c] = r.welder.exact(mut r.mesh, r.points[c])
+            if r.parts.is_on { r.parts.used.push(c) }
+        }
         if ring.is_empty() || ring[ring.len() - 1] != r.verts[c] { ring.push(r.verts[c]) }
     }
     if ring.len() >= 3 && ring[0] == ring[ring.len() - 1] { ring.truncate(ring.len() - 1) }

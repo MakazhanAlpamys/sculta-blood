@@ -13,6 +13,8 @@ sculta eval wall.sculta                          # check the parts and print the
 sculta eval wall.sculta --scene --out wall.glb   # also export them; .gltf .stl .obj .3mf .ply .off work too
 sculta render wall.sculta --scene --out wall.png # draw a preview; see --view and --mode
 sculta lint wall.sculta                          # look for probable mistakes and for parts that collide
+sculta convert part.3mf part.glb                 # from one format to another; also takes scripts
+sculta inspect part.stl                          # measure a model file: parts, planes, round holes and walls
 sculta spec                                      # describe the language; also: sculta spec patterns
 ```
 

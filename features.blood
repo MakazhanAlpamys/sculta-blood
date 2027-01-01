@@ -140,6 +140,8 @@ struct Round {
     height: f64
     /// How much of the full turn there is, in degrees.
     arc: f64
+    /// The number of its faces.
+    count: u64
 }
 
 /// The direction of `a` with its largest component positive.
@@ -332,7 +334,7 @@ fn Mesh.known_rounds(m: Mesh, facts: Faces, flat_of: [u32], diag: f64, mut flats
             if at != NONE { flats[at.to_u64()].is_taken = true }
         }
         let middle = s.origin.add(axis.mul(0.5 * (lo + hi) - s.origin.dot(axis)))
-        out.push(Round { is_bore: !w.same_sense, axis, middle, radius: s.radius, height: hi - lo, arc })
+        out.push(Round { is_bore: !w.same_sense, axis, middle, radius: s.radius, height: hi - lo, arc, count: w.faces.len() })
     }
     out
 }
@@ -453,7 +455,7 @@ fn Finder.fit(s: Finder, m: Mesh, flats: [Flat], group: [u32], first: V3, diag: 
         sign += p.area * (x * p.normal.dot(u) + y * p.normal.dot(v))
     }
     if arc < 175.0 { return .None }
-    .Some(Round { is_bore: sign < 0.0, axis, middle: u.mul(c.x).add(v.mul(c.y)).add(axis.mul(0.5 * (lo + hi))), radius, height, arc })
+    .Some(Round { is_bore: sign < 0.0, axis, middle: u.mul(c.x).add(v.mul(c.y)).add(axis.mul(0.5 * (lo + hi))), radius, height, arc, count: faces.len() })
 }
 
 /// Whether all of the flat area `p` lies on the wall of `r`.
@@ -522,7 +524,9 @@ fn Mesh.rounds(m: Mesh, facts: Faces, links: Web, flat_of: [u32], diag: f64, mut
     // Slivers that a boolean left on a round wall.
     for i in 0..flats.len() {
         if flats[i].is_taken { continue }
-        if out.any({ r => r.carries(m, flats[i], diag) }) { flats[i].is_taken = true }
+        let .Some(k) = out.find_index({ r => r.carries(m, flats[i], diag) }) else { continue }
+        flats[i].is_taken = true
+        out[k].count += flats[i].faces.len()
     }
     // An insertion sort, as equal ones have to stay in order.
     for end in 1..out.len() {

@@ -1,0 +1,144 @@
+namespace sculta
+
+/// What `sculta inspect` was asked for.
+struct Inspection {
+    file: str
+    unit: Unit
+    y_up: Option<bool>
+    json: bool
+}
+
+fn parse_inspection(args: [str]) -> Inspection fails { Misuse } {
+    let o = Inspection { file: "", unit: .Meter, y_up: .None, json: false }
+    let has_file = false
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i]
+        i += 1
+        match a {
+            "--unit" | "-u" => {
+                let name = value_of(args, i - 1, "") catch { Misuse { .. } => fail Misuse { why: "--unit requires value (m|cm|mm|um|in|ft)" } }
+                o.unit = Unit.parse(name) catch { Fault { msg, .. } => fail Misuse { why: msg } }
+                i += 1
+            }
+            "--json" => { o.json = true }
+            "--yup" => { o.y_up = .Some(true) }
+            "--no-yup" => { o.y_up = .Some(false) }
+            _ => {
+                if a.starts_with("-") { fail Misuse { why: "unknown flag '$a' for `sculta inspect`. Run `sculta --help`." } }
+                if has_file { fail Misuse { why: "unexpected extra argument '$a' for `sculta inspect`" } }
+                o.file = a.clone()
+                has_file = true
+            }
+        }
+    }
+    if !has_file { fail Misuse { why: "`sculta inspect` requires a mesh or 2D file (${MODEL_FILES.replace(", .svg", ", or .svg")})" } }
+    o
+}
+
+/// The parts of a model file, or the one mesh of a format without parts, in the unit of the scene.
+fn Scene.read_named(mut s: Scene, path: str, y_up: Option<bool>) -> Vec<LoadedPart> needs { Libm, std.sys.Fs } fails { Fault } {
+    let flavor = std.path.host_flavor()
+    let ext = std.text.ascii_lower_str(std.path.extension_in(flavor, path) ?? "")
+    if ext is "glb" | "gltf" {
+        // A file with nothing but helper shapes has no parts, but still a mesh.
+        let parts = try s.read_model_parts(path, ext, y_up)
+        if parts is .Ok(found) { return found }
+    }
+    if ext is "obj" | "3mf" {
+        let bytes = std.sys.Fs.read(path) catch { std.sys.IoError { kind, .. } => fail fault("read $path: ${failure_text(kind, path)}") }
+        if ext == "obj" { return read_obj_parts(bytes, y_up)? }
+        let (unit, parts) = read_threemf(bytes)?
+        let k = unit.meters() / s.state.unit.meters()
+        if (k - 1.0).abs() > 1e-12 {
+            for p in mut parts { p.mesh.scale(v3(k, k, k)) }
+        }
+        return parts
+    }
+    [LoadedPart { name: "", group: "", mesh: s.load_mesh(path, y_up, "")? }]
+}
+
+fn Scene.read_model_parts(mut s: Scene, path: str, ext: str, y_up: Option<bool>) -> Vec<LoadedPart> needs { Libm, std.sys.Fs } fails { Fault } {
+    let (bytes, at) = s.disk.read_model(path)?
+    let doc = if ext == "glb" { GltfDoc.read_glb(bytes, s.disk.max_bytes)? } else { GltfDoc.read_json(bytes, std.path.parent_in(std.path.host_flavor(), at) ?? "", s.disk.max_bytes)? }
+    s.read_gltf(doc, GltfWishes { y_up, is_parted: true })?.parts
+}
+
+fn json_point(p: V3) -> Json { json_list([json_real(p.x), json_real(p.y), json_real(p.z)]) }
+
+/// The numbers of a mesh as JSON.
+fn Stats.json(s: Stats) -> Json {
+    let w = std.json.Writer.new()
+    s.put(mut w)
+    parse_our_json(w.finish())
+}
+
+fn Plane.json(p: Plane) -> Json {
+    json_object([
+        ("orientation", json_str(p.label)), ("normal", json_point(p.normal)), ("offset", json_real(p.offset)), ("area", json_real(p.area)), ("centroid", json_point(p.middle))
+        ("bbox_min", json_point(p.box.min)), ("bbox_max", json_point(p.box.max)), ("span", json_point(p.box.size())), ("face_count", json_int(p.count))
+    ])
+}
+
+fn Round.json(r: Round) -> Json {
+    let name = direction_name(r.axis)
+    json_object([
+        ("kind", json_str(if r.is_bore { "bore" } else { "boss" })), ("axis_label", json_str(if name == "oblique" { name } else { "+${name[1..]}" })), ("axis", json_point(r.axis))
+        ("center", json_point(r.middle)), ("radius", json_real(r.radius)), ("diameter", json_real(2.0 * r.radius)), ("height", json_real(r.height)), ("arc_deg", json_real(r.arc)), ("face_count", json_int(r.count))
+    ])
+}
+
+/// Everything that `Mesh.features` found as JSON.
+fn Facts.json(f: Facts) -> Json {
+    let planes = Vec.new<Json>()
+    for p in f.planes { planes.push(p.json()) }
+    let rounds = Vec.new<Json>()
+    for r in f.rounds { rounds.push(r.json()) }
+    let walls = Json.Null
+    if f.walls is .Some(w) { walls = json_object([("min", json_real(w.least)), ("p01", json_real(w.p01)), ("median", json_real(w.median)), ("samples", json_int(w.count))]) }
+    json_object([
+        ("bbox_min", json_point(f.box.min)), ("bbox_max", json_point(f.box.max)), ("size", json_point(f.box.size())), ("center", json_point(f.box.center())), ("surface_area", json_real(f.area))
+        ("symmetry", json_list([.Bool(f.symmetry[0]), .Bool(f.symmetry[1]), .Bool(f.symmetry[2])])), ("wall_thickness", move walls), ("planes", json_list(move planes)), ("cylinders", json_list(move rounds))
+    ])
+}
+
+/// `sculta inspect`.
+fn inspect(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, Libm } fails { std.sys.IoError, Misuse } {
+    let o = parse_inspection(args)?
+    let start = std.perf.now_ns()
+    let s = Scene.new()
+    s.state.unit = o.unit
+    s.max_faces = usual_max_faces()
+    s.disk.max_bytes = usual_max_bytes()
+    let parts = s.read_named(o.file, o.y_up) catch {
+        Fault { msg, .. } => {
+            report_failure(msg, [], o.json)?
+            return 1
+        }
+    }
+    let all = parts[0].mesh.clone()
+    let lines = ""
+    let list = Vec.new<Json>()
+    if parts.len() > 1 {
+        for i in 0..parts.len() {
+            let t = parts[i].mesh.stats()
+            lines.push("\n  ${t.line(parts[i].name).split("\n")[0]}")
+            list.push(json_object([("name", json_str(parts[i].name)), ("invariants", t.json())]))
+            if i > 0 { all.append(parts[i].mesh) }
+        }
+    }
+    let t = all.stats()
+    let facts = all.features()
+    let name = file_stem(o.file)
+    let ms = (std.perf.now_ns() - start).to_f64() / 1e6
+    let text = "OK [${fixed(ms, 2)}ms]\n${t.line(name)}$lines\n${facts.text(name, o.unit)}"
+    if o.json {
+        let answer = json_object([
+            ("ok", Json.Bool(true)), ("elapsed_ms", json_real(ms)), ("part", json_str(name)), ("unit", json_str(o.unit.symbol())), ("invariants", t.json()), ("features", facts.json()), ("text", json_str(text))
+        ])
+        if !list.is_empty() { answer = answer.with("parts", json_list(move list)) }
+        text = answer.print()
+    }
+    std.sys.Stdio.write_out("$text\n")?
+    0
+}

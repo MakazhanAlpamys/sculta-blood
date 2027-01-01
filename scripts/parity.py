@@ -19,6 +19,7 @@ equal, and so do the files that the servers write; pictures are compared by thei
 
 An `.args` file holds command lines. Each runs in a new folder with a copy of the files next to it, and
 `< FILE` at the end gives it a file as input. Exit codes, output, messages and written files have to be equal.
+Only the size in bytes that `convert` prints for a PNG is left out, because the compression differs.
 
 Two programs that fail in the same way match too. So the last line also says how many scripts make a
 model in the reference, and how many exported files it wrote: a folder where these are 0 tests only errors.
@@ -225,12 +226,17 @@ def commands(binary, script):
             given = before[source] if source else b""
             p = subprocess.run([str(binary), *shlex.split(command)], input=given, capture_output=True, cwd=folder, timeout=300)
             files = {name: data for name, data in files_in(folder).items() if before.get(name) != data}
-        out.append((line, p.returncode, *(without_times(o.decode("utf-8").replace("\r\n", "\n")) for o in (p.stdout, p.stderr)), files))
+        out.append((line, p.returncode, *(without_png_sizes(without_times(o.decode("utf-8").replace("\r\n", "\n"))) for o in (p.stdout, p.stderr)), files))
     return out
+
+def without_png_sizes(text):
+    text = re.sub(r"(\.png \()\d+( B\))", r"\1\2", text)
+    return re.sub(r'("bytes_written":)\d+(,[^{}]*"output_format":"png")', r"\1\2", text)
 
 def compare_commands(script):
     out = []
     for want, got in zip(commands(ORACLE, script), commands(OURS, script)):
+        WRITTEN.extend(want[4])
         if want[1:4] != got[1:4]:
             out.append(f"{want[0]}: {want[1]} and {got[1]}, {first_change(want[2] + want[3], got[2] + got[3])}")
         out += [f"{want[0]}: file {name}" for name in sorted(set(want[4]) | set(got[4])) if want[4].get(name) != got[4].get(name)]

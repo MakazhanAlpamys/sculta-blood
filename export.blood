@@ -97,19 +97,19 @@ struct Model {
 }
 
 /// Everything in one glTF file. Parts with the same shape share a mesh.
-fn Scene.glb(mut s: Scene) -> std.bytes.Bytes needs { Libm } fails { Fault } {
+fn Scene.glb(mut s: Scene, y_up: bool) -> std.bytes.Bytes needs { Libm } fails { Fault } {
     let exports = s.exports()
     let origins = s.group_origins(exports)
     let may_share = s.state.pivot == Pivot.Origin
-    let k = s.state.unit.meters()
+    let to = Space { k: s.state.unit.meters(), is_y_up: y_up }
     let decals = Vec.new<str>()
     for i in 0..s.state.parts.len() {
         let given = s.meshes.at(exports[i].mesh)
         if given.pivot is .Some(_) || !given.decals.is_empty() { may_share = false }
-        if !given.decals.is_empty() { decals.push(given.decals_json(k, .Some(exports[i].name.clone()))) }
+        if !given.decals.is_empty() { decals.push(given.decals_json(to, .Some(exports[i].name.clone()))) }
         let (id, pivot) = s.prepare(exports[i].mesh)
         let m = s.meshes.at(id)
-        exports[i].extras = s.state.parts[i].stats.node_extras(m.pivot ?? s.state.pivot, m.decals_json(k, .None))
+        exports[i].extras = s.state.parts[i].stats.node_extras(m.pivot ?? s.state.pivot, m.decals_json(to, .None))
         exports[i].mesh = id
         exports[i].place = Placement.moved(pivot)
     }
@@ -134,37 +134,37 @@ fn Scene.glb(mut s: Scene) -> std.bytes.Bytes needs { Libm } fails { Fault } {
             known = .Some(i)
         }
         if known is .None {
-            models.push(Model { owner: x.owner, mesh: x.mesh, slot: g.put_mesh(m, x.name, k, .Wide)?, frame: .None })
+            models.push(Model { owner: x.owner, mesh: x.mesh, slot: g.put_mesh(m, x.name, to, .Wide)?, frame: .None })
             known = .Some(models.len() - 1)
         }
         let .Some(mesh) = models[known ?? 0].slot else { continue }
-        let parent = g.group_node(x.group, origins, k)
-        let node = GltfNode { name: x.name.clone(), mesh: .Some(mesh), children: [], place: local_place(place, x.group, origins, k), extras: x.extras.clone() }
+        let parent = g.group_node(x.group, origins, to)
+        let node = GltfNode { name: x.name.clone(), mesh: .Some(mesh), children: [], place: local_place(place, x.group, origins, to), extras: x.extras.clone() }
         let _ = g.attach(move node, parent)
     }
     if g.nodes.is_empty() { fail fault("operation failed: ${if exports.is_empty() { "cannot export empty scene to GLB" } else { "scene had no non-empty meshes to export" }}") }
     g.put_pictures(s.pictures)
-    g.finish(s.state, true)
+    g.finish(s.state, to, true)
 }
 
 /// One mesh as a glTF file with one node.
 fn Scene.single_glb(mut s: Scene, id: u32, name: str, is_named: bool) -> std.bytes.Bytes needs { Libm } fails { Fault } {
     let (ready, pivot) = s.prepare(id)
     let g = Gltf.new()
-    let k = s.state.unit.meters()
+    let to = Space { k: s.state.unit.meters() }
     let m = s.meshes.at(ready)
     // Upstream writes a part without a pivot by a shorter route.
     let is_plain = pivot == ZERO
-    let mesh = g.put_mesh(m, name, k, if is_plain { .Short } else { .Wide })?
+    let mesh = g.put_mesh(m, name, to, if is_plain { .Short } else { .Wide })?
     if mesh is .None { fail fault("operation failed: cannot export empty mesh to GLB") }
     // Adding zero turns -0 into 0, as upstream does here.
-    let place = Placement.moved(pivot.add(ZERO)).to_gltf(k)
+    let place = Placement.moved(pivot.add(ZERO)).to_gltf(to)
     let extras = ""
     if !m.decals.is_empty() {
-        extras = "{\"sculta\":{\"decal_anchors\":[${m.decals_json(k, .None)}]}}"
+        extras = "{\"sculta\":{\"decal_anchors\":[${m.decals_json(to, .None)}]}}"
         // With a pivot upstream adds the decals of the scene to the finished file, which costs the rest
         // one more trip through its JSON library. Without one all decals make the first trip.
-        g.decals = s.meshes.at(if is_plain { ready } else { id }).decals_json(k, .Some(name.clone()))
+        g.decals = s.meshes.at(if is_plain { ready } else { id }).decals_json(to, .Some(name.clone()))
         g.has_late_decals = !is_plain
         if is_plain {
             extras = reprinted_json(extras)
@@ -173,7 +173,7 @@ fn Scene.single_glb(mut s: Scene, id: u32, name: str, is_named: bool) -> std.byt
     }
     let _ = g.attach(GltfNode { name: name.clone(), mesh, children: [], place, extras }, .None)
     g.put_pictures(s.pictures)
-    g.finish(s.state, is_named)
+    g.finish(s.state, to, is_named)
 }
 
 /// All parts and instances as one mesh.
@@ -337,12 +337,14 @@ fn Scene.file_for(mut s: Scene, path: str, part: Option<str>, whole_scene: bool)
     let ext = extension_of(path)
     if whole_scene {
         return match ext {
-            "glb" => s.glb()?
+            "glb" => s.glb(true)?
             "obj" => s.obj()?
             "stl" => s.merged()?.stl()
-            "gltf" => as_gltf(s.glb()?)
-            "ply" => s.merged()?.ply(false) catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
-            "off" => s.merged()?.off() catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
+            "gltf" => as_gltf(s.glb(true)?)
+            "ply" | "off" => {
+                let all = s.merged()?
+                try { if ext == "ply" { all.ply(false)? } else { all.off()? } } catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
+            }
             "3mf" => s.threemf()?
             _ => {
                 check_format(path, true) catch { Fault { msg, .. } => fail fault("operation failed: $msg") }

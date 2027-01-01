@@ -1,0 +1,5 @@
+units("mm")
+holes = union([cyl(25, 300) | move(-220 + 440 * (i % 2), -140 + 280 * floor(i / 2), 0) for i in range(4)])
+plate = box(600, 400, 80, z0=0) | bevel("vertical", 20, segs=4) | cut(holes)
+rib = box(560, 30, 200, z0=75) | bevel("top", 5) | add(cyl(60, 240, z0=75, segs=64))
+plate = plate | add(rib) | cut(cyl(35, 900, segs=48))

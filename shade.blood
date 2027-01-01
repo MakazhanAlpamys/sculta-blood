@@ -203,6 +203,11 @@ pub fn Mesh.corner_normals(m: Mesh) -> Vec<V3> needs { Libm } {
                 out[c] = m.borrowed_normal(fans, face_of, faces, own_area, f, v.to_u32())
                 continue
             }
+            // Without smoothing a face keeps its own normal, down to the sign of a zero.
+            if faces[f].limit is .None {
+                out[c] = faces[f].normal
+                continue
+            }
             // Neighbours in a flat area have the same answer.
             let known = false
             for k in 0..i {

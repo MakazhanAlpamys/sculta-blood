@@ -90,8 +90,10 @@ fn Placement.after(p: Placement, inner: Placement) -> Option<Placement> {
     Placement.from_matrix(m.times(inner.matrix()), m.apply(inner.at).add(p.at))
 }
 
-/// The placement in glTF space: Y up, metres. `k` is the length of a model unit.
-fn Placement.to_gltf(p: Placement, k: f64) -> Placement {
+/// The placement in the space of a glTF file.
+fn Placement.to_gltf(p: Placement, to: Space) -> Placement {
+    let k = to.k
+    if !to.is_y_up { return Placement { at: p.at.mul(k), ..p.clone() } }
     let turn = AT_ORIGIN.turn
     if p.is_turned() {
         let r = turn_matrix(p.turn)

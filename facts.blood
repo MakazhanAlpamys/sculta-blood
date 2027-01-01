@@ -7,7 +7,9 @@ struct Plane {
     offset: f64
     area: f64
     middle: V3
-    span: V3
+    box: Bounds
+    /// The number of its faces.
+    count: u64
 }
 
 /// How thick the walls of a solid are.
@@ -16,11 +18,14 @@ struct WallSizes {
     least: f64
     p01: f64
     median: f64
+    /// How many faces were measured.
+    count: u64
 }
 
 /// What `features(part)` finds out about a mesh.
 struct Facts {
     box: Bounds
+    area: f64
     symmetry: [bool; 3]
     walls: Option<WallSizes>
     planes: Vec<Plane>
@@ -69,7 +74,7 @@ fn Mesh.planes(m: Mesh, flats: [Flat], least: f64, diag: f64) -> Vec<Plane> {
     for p in flats {
         if p.is_taken || !(p.area >= least) { continue }
         let (normal, offset) = p.exact(m, diag) ?? (p.normal, p.normal.dot(p.middle))
-        out.push(Plane { label: direction_name(normal), normal, offset, area: p.area, middle: p.middle, span: p.box.size() })
+        out.push(Plane { label: direction_name(normal), normal, offset, area: p.area, middle: p.middle, box: p.box, count: p.faces.len() })
     }
     out.sort_by { a, b => if a.goes_before(b) { Ordering.Less } else if b.goes_before(a) { Ordering.Greater } else { Ordering.Equal } }
     out.truncate(16)
@@ -235,7 +240,7 @@ fn Block.thickness(h: Block, facts: Faces, total: f64, diag: f64) -> Option<Wall
     }
     if found.is_empty() { return .None }
     sort_numbers(mut found)
-    .Some(WallSizes { least: found[0], p01: quantile(found, 0.01), median: quantile(found, 0.5) })
+    .Some(WallSizes { least: found[0], p01: quantile(found, 0.01), median: quantile(found, 0.5), count: found.len() })
 }
 
 fn quantile(sorted: [f64], q: f64) -> f64 {
@@ -247,7 +252,7 @@ fn quantile(sorted: [f64], q: f64) -> f64 {
 
 /// Find the planes, round walls, symmetry and wall thickness of a mesh.
 fn Mesh.features(m: Mesh) -> Facts needs { Libm } {
-    let out = Facts { box: Bounds { min: ZERO, max: ZERO }, symmetry: [false; 3], walls: .None, planes: [], rounds: [] }
+    let out = Facts { box: Bounds { min: ZERO, max: ZERO }, area: 0.0, symmetry: [false; 3], walls: .None, planes: [], rounds: [] }
     let facts = m.face_facts()
     let box = Bounds.empty()
     for f in 0..m.faces.len() {
@@ -262,6 +267,7 @@ fn Mesh.features(m: Mesh) -> Facts needs { Libm } {
     for a in facts.area {
         if a.is_finite() { total += a }
     }
+    out.area = total
     let links = m.neighbours(facts.is_valid)
     let (flats, flat_of) = m.flats(facts, links, diag)
     out.rounds = m.rounds(facts, links, flat_of, diag, mut flats)
@@ -288,7 +294,7 @@ fn Plane.text(p: Plane) -> str {
         "-x" | "-y" | "-z" => "${p.label[1..]}=${tidy(-p.offset)}"
         _ => "n=[${tidy2(p.normal.x)},${tidy2(p.normal.y)},${tidy2(p.normal.z)}] d=${tidy(p.offset)}"
     }
-    "    ${p.label} @ $place area=${tidy(p.area)} center=${tidy3(p.middle)} span=${tidy3(p.span)}"
+    "    ${p.label} @ $place area=${tidy(p.area)} center=${tidy3(p.middle)} span=${tidy3(p.box.size())}"
 }
 
 fn Round.text(r: Round) -> str {

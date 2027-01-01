@@ -1,0 +1,17 @@
+inspect
+inspect --json
+inspect a.glb b.glb
+inspect missing.glb
+inspect missing.obj --json
+inspect missing.3mf
+inspect missing.stl
+inspect bad_index.glb
+inspect cut_off.ply
+inspect high.obj
+inspect high.obj --json
+inspect inspect.args
+inspect part.step
+inspect quads
+inspect quads.glb --wild
+inspect quads.glb -u
+inspect quads.glb -u mile
