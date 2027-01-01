@@ -1,12 +1,18 @@
+# Made by `blood build`
 .blood/
-*.exe
-*.dll
-*.pdb
-*.lib
-*.exp
-*.o
-*.obj
 /sculta
-reference/
-oracle/
+/*.exe
+/*.obj
+/*.pdb
+/*.lib
+/*.exp
+/*.dll
+/spike/*.exe
+
+# The original program and its source, see "Compare with the original" in README.md
+/reference/
+/oracle/
+
 __pycache__/
+/CLAUDE.local.md
+/.claude/settings.local.json
