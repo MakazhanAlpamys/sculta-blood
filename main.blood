@@ -1,15 +1,22 @@
 namespace sculta
 
 fn read_script(file: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
-    let bytes = if file == "-" {
-        std.sys.Stdio.read_all_bytes(std.u64.MAX) catch { std.sys.IoError { kind, .. } => fail fault("stdin read failed: ${kind.message()}") }
-    } else {
-        std.bytes.Bytes.from_vec(std.sys.Fs.read(file) catch { std.sys.IoError { kind, .. } => fail fault("cannot read '$file': ${failure_text(kind, file)}") })
-    }
-    let b = bytes.view_of()
-    let start: u64 = if b.len() >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF { 3 } else { 0 }
-    std.text.from_utf8_slice(b[start..]) catch { std.Malformed { .. } => fail fault("${if file == "-" { "stdin read failed" } else { "cannot read '$file'" }}: stream did not contain valid UTF-8") }
+    let text = read_text_of(file) catch { Fault { msg, .. } => fail unreadable(file, msg) }
+    // A byte order mark.
+    if text.starts_with("\u{FEFF}") { text[3..].clone() } else { text }
 }
+
+/// Read a file, or the standard input for `-`. The message of a failure is only the reason.
+fn read_text_of(file: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let bytes = if file == "-" {
+        std.sys.Stdio.read_all_bytes(std.u64.MAX) catch { std.sys.IoError { kind, .. } => fail fault(kind.message()) }
+    } else {
+        std.bytes.Bytes.from_vec(std.sys.Fs.read(file) catch { std.sys.IoError { kind, .. } => fail fault(failure_text(kind, file)) })
+    }
+    bytes.to_str() catch { std.Malformed { .. } => fail fault("stream did not contain valid UTF-8") }
+}
+
+fn unreadable(file: str, why: str) -> Fault { fault(if file == "-" { "stdin read failed: $why" } else { "cannot read '$file': $why" }) }
 
 /// Print an error where scripts look for it, after the warnings that came before it.
 fn report_failure(msg: str, warnings: [str], json: bool) needs { std.sys.Stdio } fails { std.sys.IoError } {
@@ -176,15 +183,13 @@ fn needs_help(args: [str]) -> bool {
     false
 }
 
-const VERBS: [str; 9] = ["eval", "lint", "render", "draw", "convert", "inspect", "spec", "mcp", "version"]
-
-/// Commands of the original that a later phase brings.
-const LATER_VERBS: [str; 2] = ["ledger", "doctor"]
+const VERBS: [str; 10] = ["eval", "lint", "render", "draw", "convert", "inspect", "ledger", "spec", "mcp", "version"]
 
 fn is_in(name: str, names: [str]) -> bool { names.any({ x => x == name }) }
 
 fn unknown_verb(name: str) -> Misuse {
-    if is_in(name, LATER_VERBS) { return not_yet("`sculta $name`") }
+    // It looks for the WASM build of the original and for a Node to run it.
+    if name == "doctor" { return not_yet("`sculta doctor`") }
     Misuse { why: "unknown subcommand '$name'. Run ${if name == "docs" { "`sculta spec` for the language reference or " } else { "" }}`sculta --help`${if name == "docs" { " for usage" } else { "" }}." }
 }
 
@@ -207,6 +212,7 @@ fn dispatch(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, L
         "draw" => return evaluate(parse_options(rest, .Draw)?)?
         "convert" => return convert(rest)?
         "inspect" => return inspect(rest)?
+        "ledger" => return ledger(rest)?
         "mcp" => {
             let server = Server.new(rest)?
             server.serve()

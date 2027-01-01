@@ -1,0 +1,8 @@
+{"rec": "r", "tool": "eval", "ok": false, "args": {"code": "x"}, "text": "ERR: 9 exceeds the limit"}
+{"rec": "r", "tool": "eval", "ok": false, "args": {"code": "x"}, "text": "ERR: part is not watertight"}
+{"rec": "r", "tool": "eval", "ok": false, "args": {"code": "x"}, "text": "ERR: failed writing 'a.glb'"}
+{"rec": "r", "tool": "eval", "ok": false, "args": {"code": "x"}, "text": "ERR: line 1: expected a name"}
+{"rec": "r", "tool": "eval", "ok": false, "args": {"code": "x"}, "text": "ERR: no"}
+{"rec": "r", "tool": "export", "ok": false, "args": {}, "text": "ERR: no"}
+{"rec": "r", "tool": "eval", "ok": true, "args": {"code": "a = box(1, 1, 1)"}, "text": "OK", "telemetry": {"is_retry": true}}
+{"rec": "r", "tool": "eval", "ok": true, "args": {"code": "a = box(1, 1, 1)", "strict": false}, "text": "OK"}

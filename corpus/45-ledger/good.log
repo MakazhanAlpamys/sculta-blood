@@ -1,0 +1,5 @@
+{"rec": "r", "tool": "eval", "ok": true, "args": {"code": "a = box(2, 2, 2)\nb = box(2, 2, 2) | move(0.5, 0, 0)"}, "text": "OK [1.00ms] parts=2\nlint[WARN|PART_INTERSECTION]: a<->b: clash"}
+{"rec": "r", "tool": "eval", "ok": true, "args": {"code": "b = box(2, 2, 2) | move(3, 0, 0)", "out": ["größe.glb"]}, "text": "OK [1.00ms] parts=2\nOK exported 'größe.glb' V=16", "images": 2, "telemetry": {"image_dims": [[2048, 1024], [64, 64]]}}
+
+{"rec": "r", "tool": "print_check", "ok": true, "args": {"out": "a.stl"}, "text": "fine", "server": "sculta-print"}
+{"rec": "r", "tool": "print_profiles", "ok": true, "args": {}, "text": "a list"}

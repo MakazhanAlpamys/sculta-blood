@@ -1,0 +1,10 @@
+ledger session.log
+ledger session.log --json
+ledger good.log
+ledger good.log --json --vision-tokens-per-image 1000
+ledger causes.log --schema-tokens 0
+ledger causes.log --json
+ledger --transcript host.log --skill-file skill.md session.log
+ledger --transcript host.log --transcript host.log --skill-file skill.md --skill-file skill.md --json good.log
+ledger empty.log
+ledger empty.log --schema-tokens 0 --json

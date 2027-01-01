@@ -1,0 +1,4 @@
+{"type": "assistant", "message": {"role": "assistant", "usage": {"input_tokens": 1200, "output_tokens": 80, "cache_read_input_tokens": 1000}, "content": [{"type": "text", "text": "Let me look."}, {"type": "tool_use", "id": "t1", "name": "Read", "input": {"file_path": "SKILL.md"}}, {"type": "tool_use", "id": "t2", "name": "Bash", "input": {"command": "ls"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": [{"type": "text", "text": "# Skill\nUse sculta."}]}, {"type": "tool_result", "tool_use_id": "t2", "content": "a b c"}]}}
+{"role": "assistant", "tool_calls": [{"id": "c1", "function": {"name": "grep", "arguments": "{\"pattern\":\"box\"}"}}], "usage": {"prompt_tokens": 900, "completion_tokens": 30, "prompt_tokens_details": {"cached_tokens": 512}}}
+{"role": "tool", "tool_call_id": "c1", "content": "box(x, y, z)"}

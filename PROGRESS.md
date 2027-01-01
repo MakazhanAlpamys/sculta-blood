@@ -194,7 +194,7 @@ Known differences:
   that work. `help` and `version` have their own texts.
 - `spec` prints line ends as LF; the Windows build of upstream has CRLF in `spec --gbnf`.
 - `spec` describes the whole language of upstream, also what belongs to phase 6 here. Calling that fails with "not implemented
-  in sculta-blood yet". `doctor` and `ledger` are refused with exit code 2.
+  in sculta-blood yet". `doctor` is refused with exit code 2.
 - With `--root` we also refuse `a.stl:stream` and take `C:a.stl` relative to the first root folder.
 - If the program itself crashes in a tool call, the server ends. Upstream catches that and answers with an error.
 - Upstream remembers finished operations (32 MB), so a script that is sent again with a small change only redoes what
@@ -301,6 +301,9 @@ Done, with corpus folder and kind of `fuzz.py`:
   or spline of an edge; `step` writes that, `step_flat` the flat faces of a mesh that is no such solid, and `step_scene` the file
   with its groups and colours. `parity.py` compares STEP files of the whole corpus byte for byte. 16,000 random scripts of 21
   kinds: one difference, fixed (a quad that could be split both ways; upstream measures its diagonals in two ways).
+- `sculta ledger` (`45-ledger`, `journals`): `ledger` counts what a session has spent its tokens on, from the journal of
+  `mcp --log` and transcripts of the agent. 1700 random sets of commands: no difference.
+- `sculta doctor` is refused. It looks for the WASM build of the original, and for Node to run it; we have neither.
 - A solid whose triangles are all too thin for a boolean (a needle 1e13 times as long as wide) now gives way to the other
   solid as upstream's does (`03-booleans/needles`); we had left out the tag, and kept the part in `cut`.
 - `power.blood`: the `pow` of `ucrtbase.dll` gives another last bit than the one that upstream has linked statically, for 267 of

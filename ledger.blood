@@ -1,0 +1,424 @@
+namespace sculta
+
+/// What the tools of an MCP server cost before the first call, and a picture of unknown size.
+const SCHEMA_TOKENS: u64 = 900
+const PICTURE_TOKENS: u64 = 350
+
+/// What `sculta ledger` has been asked for.
+struct LedgerOptions {
+    json: bool
+    schema: u64
+    skills: Vec<str>
+    transcripts: Vec<str>
+    per_picture: Option<u64>
+    file: str
+}
+
+/// What a session has spent its tokens on.
+@derive(Copy)
+struct Spending {
+    docs: u64
+    scripts: u64
+    repairs: u64
+    views: u64
+    exports: u64
+}
+
+fn Spending.entries(s: Spending) -> [(str, u64); 5] {
+    [("skill_docs", s.docs), ("script_source", s.scripts), ("retries_after_errors", s.repairs), ("diagnostics_renders", s.views), ("exports", s.exports)]
+}
+
+fn Spending.total(s: Spending) -> u64 { s.docs + s.scripts + s.repairs + s.views + s.exports }
+
+/// The transcript of the agent that used the server.
+@derive(Copy)
+struct HostUse {
+    turns: u64
+    reads: u64
+    read_tokens: u64
+    sent: u64
+    received: u64
+    cached: u64
+}
+
+/// An account of the calls in the journal of an MCP server.
+struct Ledger {
+    spent: Spending
+    calls: u64
+    errors: u64
+    retries: u64
+    fixes: u64
+    pictures: u64
+    /// The last call left a picture or a file that is older than the scene.
+    old_picture: bool
+    old_export: bool
+    was_strict: bool
+    was_loose: bool
+    used_others: bool
+    is_broken: bool
+    tools: Map<str, u64>
+    causes: Map<str, u64>
+    servers: Map<str, u64>
+    /// All tokens so far, which every further call sends again.
+    context: u64
+    all_sent: u64
+    sent_again: u64
+    after_error: bool
+    after_warning: bool
+    skills: Vec<(str, u64, u64)>
+    host: Option<HostUse>
+}
+
+/// About four bytes make a token.
+fn tokens_in(text: str) -> u64 { (text.len() + 3) / 4 }
+
+fn tally(mut counts: Map<str, u64>, key: str) { counts.insert(key.clone(), (counts.lookup(key) ?? 0) + 1) }
+
+fn parse_ledger(args: [str]) -> LedgerOptions fails { Misuse } {
+    let o = LedgerOptions { json: false, schema: SCHEMA_TOKENS, skills: [], transcripts: [], per_picture: .None, file: "" }
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i]
+        i += 1
+        match a {
+            "--json" => o.json = true
+            "--schema-tokens" | "--vision-tokens-per-image" => {
+                let word = value_of(args, i - 1, "a non-negative integer")?
+                let n = read_count(word, std.u64.MAX, a) catch { Fault { .. } => fail Misuse { why: "invalid $a '$word' (expected integer >= 0)" } }
+                if a == "--schema-tokens" { o.schema = n } else { o.per_picture = .Some(n) }
+                i += 1
+            }
+            "--skill-file" => {
+                o.skills.push(value_of(args, i - 1, "a file path")?)
+                i += 1
+            }
+            "--transcript" => {
+                o.transcripts.push(value_of(args, i - 1, "a host agent JSONL transcript path")?)
+                i += 1
+            }
+            _ => {
+                if a.starts_with("-") && a != "-" { fail Misuse { why: "unknown flag '$a' for `sculta ledger`. Run `sculta help ledger`." } }
+                if !o.file.is_empty() { fail Misuse { why: "unexpected extra input file '$a' (only one script file is accepted)" } }
+                o.file = a.clone()
+            }
+        }
+    }
+    if o.file.is_empty() { o.file = "-" }
+    o
+}
+
+/// `sculta ledger`.
+fn ledger(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Misuse } {
+    let o = parse_ledger(args)?
+    let journal = read_text_of(o.file) catch {
+        Fault { msg, .. } => {
+            std.sys.Stdio.eprintln("ERR: ${unreadable(o.file, msg).msg}")
+            return 1
+        }
+    }
+    let l = Ledger.of(journal, o) catch {
+        Fault { msg, .. } => {
+            report_failure(msg, [], o.json)?
+            return 1
+        }
+    }
+    std.sys.Stdio.write_out("${if o.json { l.json().print() } else { l.text() }}\n")?
+    0
+}
+
+fn Ledger.of(journal: str, o: LedgerOptions) -> Ledger needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let l = Ledger {
+        spent: Spending { docs: o.schema, scripts: 0, repairs: 0, views: 0, exports: 0 }
+        calls: 0, errors: 0, retries: 0, fixes: 0, pictures: 0, old_picture: false, old_export: false, was_strict: false, was_loose: false, used_others: false, is_broken: false
+        tools: Map.new(), causes: Map.new(), servers: Map.new(), context: 0, all_sent: 0, sent_again: 0, after_error: false, after_warning: false, skills: [], host: .None
+    }
+    for path in o.skills {
+        let text = read_text_of(path) catch { Fault { msg, .. } => fail fault("cannot read skill file '$path': $msg") }
+        l.spent.docs += tokens_in(text)
+        l.skills.push((path.clone(), text.len(), tokens_in(text)))
+    }
+    if !o.transcripts.is_empty() {
+        let h = HostUse { turns: 0, reads: 0, read_tokens: 0, sent: 0, received: 0, cached: 0 }
+        for path in o.transcripts {
+            let text = read_text_of(path) catch { Fault { msg, .. } => fail fault("cannot read transcript '$path': $msg") }
+            h.add_transcript(text)?
+        }
+        l.spent.docs += h.read_tokens
+        l.host = .Some(h)
+    }
+    l.context = l.spent.docs
+    l.all_sent = l.spent.docs
+    let n: u64 = 0
+    for line in journal.lines() {
+        n += 1
+        if bare(line).is_empty() { continue }
+        let call = parse_json(bare(line)) catch { Fault { msg, .. } => fail fault("invalid JSON on journal line $n: $msg") }
+        l.add_call(call, o.per_picture)
+    }
+    l
+}
+
+/// Take a call of a tool into account.
+fn Ledger.add_call(mut l: Ledger, call: Json, per_picture: Option<u64>) {
+    l.calls += 1
+    tally(mut l.servers, call.text_at("server") ?? "sculta-mcp")
+    let tool = call.text_at("tool") ?? "unknown"
+    tally(mut l.tools, tool)
+    let args = call.field("args")
+    let text = call.text_at("text") ?? ""
+    let pictures = call.whole_at("images") ?? 0
+    l.old_picture = call.is_yes("stale_render")
+    l.old_export = call.is_yes("stale_export")
+    let asked = tokens_in(args.print())
+    let told = tokens_in(text)
+    let seen = call.picture_tokens(pictures, per_picture)
+    l.pictures += pictures
+    l.sent_again += l.context
+    l.all_sent += l.context + asked + told + seen
+    l.context += asked + told + seen
+    if call.get("ok") is .Some(.Bool(false)) {
+        l.errors += 1
+        tally(mut l.causes, cause_of(tool, text))
+        l.spent.repairs += asked + told
+        l.after_error = true
+        return
+    }
+    if l.after_error || call.field("telemetry").is_yes("is_retry") { l.retries += 1 }
+    l.after_error = false
+    match tool {
+        "eval" => l.add_eval(args, text, asked, seen)
+        "inspect" => {
+            if !bare(args.text_at("topic") ?? "").is_empty() {
+                l.spent.docs += asked + told
+            } else {
+                if text.contains("WT=BAD") || text.contains("ERR [") { l.is_broken = true }
+                l.spent.views += asked + told + seen
+            }
+        }
+        "export" | "print_export" => {
+            if tool == "print_export" { l.used_others = true }
+            let (views, rest) = split_lines(text, ["OK rendered "])
+            l.spent.exports += asked + rest
+            l.spent.views += views + seen
+        }
+        "print_profiles" | "cad_iso_fit" => {
+            l.used_others = true
+            l.spent.docs += asked + told
+        }
+        "print_check" | "print_prep" | "cad_cnc_check" | "cad_inspect_step" | "cad_import_step" | "cad_params" | "cad_probe" => {
+            l.used_others = true
+            let out = tokens_in(args.text_at("out") ?? "")
+            l.spent.exports += out
+            l.spent.views += (if asked > out { asked - out } else { 0 }) + told + seen
+        }
+        "tx" => l.spent.views += asked + told
+        _ => l.spent.views += asked + told + seen
+    }
+}
+
+fn Ledger.add_eval(mut l: Ledger, args: Json, text: str, asked: u64, seen: u64) {
+    if args.get("strict") is .Some(.Bool(false)) { l.was_loose = true } else { l.was_strict = true }
+    l.is_broken = text.contains("WT=BAD") || text.contains("ERR [")
+    let is_fix = l.after_warning
+    if is_fix {
+        l.fixes += 1
+        tally(mut l.causes, "lint_fix")
+    }
+    l.after_warning = text.contains("lint[WARN|")
+    let code = tokens_in(args.text_at("code") ?? "")
+    let out: u64 = if args.get("out") is .Some(v) { tokens_in(v.print()) } else { 0 }
+    let source = if asked > code + out { asked - out } else { code }
+    if is_fix { l.spent.repairs += source } else { l.spent.scripts += source }
+    let (exports, rest) = split_lines(text, ["OK exported ", "OK drew ", "NOTE: exported last part", "note: scene includes "])
+    l.spent.exports += out + exports
+    l.spent.views += rest + seen
+}
+
+/// The tokens of the lines that start with one of the words, and of all others.
+fn split_lines(text: str, starts: [str]) -> (u64, u64) {
+    let found: u64 = 0
+    let rest: u64 = 0
+    for line in text.lines() {
+        if starts.any({ s => line.starts_with(s) }) { found += line.len() + 1 } else { rest += line.len() + 1 }
+    }
+    ((found + 3) / 4, (rest + 3) / 4)
+}
+
+/// What the pictures in an answer cost, by their size where the journal has it.
+fn Json.picture_tokens(call: Json, count: u64, each: Option<u64>) -> u64 {
+    if count == 0 { return 0 }
+    if each is .Some(n) { return count * n }
+    let sizes = call.field("telemetry").field("image_dims").items()
+    if sizes.is_empty() { return count * PICTURE_TOKENS }
+    let sum: u64 = 0
+    for s in sizes {
+        let sides: [u64; 2] = [512, 512]
+        for k in 0..2 {
+            if s is .List(xs) && xs.get_view(k) is .Some(x) { sides[k] = (x.as_whole() ?? 512) & 0xFFFF_FFFF }
+        }
+        let pixels = sides[0] * sides[1]
+        sum += if pixels == 0 { PICTURE_TOKENS } else { std.num.max((pixels + 749) / 750, 85) }
+    }
+    sum
+}
+
+/// What was wrong, from the words of an error.
+fn cause_of(tool: str, text: str) -> str {
+    let low = std.text.ascii_lower_str(text)
+    let has = ["exceeds limit", "exceeded face limit", "exceeding safety budget", "exceeding max_faces_per_part", "exceeds max subdiv", "statement limit"].any({ w => low.contains(w) })
+    if has || (low.contains("exceeds ") && low.contains("limit")) { return "limit_hit" }
+    if ["invariant violation", "sculta_boolean_approximate", "non-manifold", "watertight"].any({ w => low.contains(w) }) { return "strict_manifold" }
+    if tool == "export" || tool == "print_export" || ["export '", "failed writing", "outside the allowed --root"].any({ w => low.contains(w) }) { return "export_error" }
+    if ["line ", "unknown argument", "unknown keyword", "unknown identifier", "expected ", "unexpected ", "missing ", "must be ", "parse error"].any({ w => low.contains(w) }) { return "syntax_error" }
+    "other_error"
+}
+
+/// Whether a tool of the agent reads or searches files.
+fn reads_files(tool: str) -> bool { is_in(std.text.ascii_lower_str(tool), ["read", "read_file", "view_file", "glob", "grep", "grep_search", "find_by_name", "list_dir", "ls"]) }
+
+/// Take the transcript of an agent into account, as Claude Code or the API of OpenAI writes it.
+fn HostUse.add_transcript(mut h: HostUse, text: str) fails { Fault } {
+    let known = Set.new<str>()
+    let n: u64 = 0
+    for line in text.lines() {
+        n += 1
+        if bare(line).is_empty() { continue }
+        let entry = parse_json(bare(line)) catch { Fault { msg, .. } => fail fault("invalid JSON on transcript line $n: $msg") }
+        let message = if entry.get("message") is .Some(m) { m.to_owned() } else { entry.clone() }
+        let usage = if entry.get("usage") is .Some(u) { u.to_owned() } else { entry.field("message").field("usage") }
+        let sent = (if usage.get("prompt_tokens") is .Some(x) { x.as_whole() } else { usage.whole_at("input_tokens") }) ?? 0
+        let received = (if usage.get("completion_tokens") is .Some(x) { x.as_whole() } else { usage.whole_at("output_tokens") }) ?? 0
+        if sent > 0 || received > 0 {
+            h.turns += 1
+            h.sent += sent
+            h.received += received
+            h.cached += usage.whole_at("cache_read_input_tokens") ?? usage.field("prompt_tokens_details").whole_at("cached_tokens") ?? 0
+        }
+        for call in message.field("tool_calls").items() {
+            let f = call.field("function")
+            if !reads_files(f.text_at("name") ?? call.text_at("name") ?? "") { continue }
+            h.reads += 1
+            if f.get("arguments") is .Some(a) { h.read_tokens += tokens_in(a.print()) }
+            if call.text_at("id") is .Some(id) { let _ = known.insert(id) }
+        }
+        for block in message.field("content").items() {
+            let kind = block.text_at("type") ?? ""
+            if kind == "tool_use" && reads_files(block.text_at("name") ?? "") {
+                h.reads += 1
+                if block.get("input") is .Some(a) { h.read_tokens += tokens_in(a.print()) }
+                if block.text_at("id") is .Some(id) { let _ = known.insert(id) }
+            }
+            if kind == "tool_result" && known.contains(block.text_at("tool_use_id") ?? "") { h.read_tokens += tokens_in(block.field("content").all_text()) }
+        }
+        if message.says("role", "tool") && known.contains(message.text_at("tool_call_id") ?? "") { h.read_tokens += tokens_in(message.field("content").all_text()) }
+    }
+}
+
+/// The text in the content of a message.
+fn Json.all_text(j: Json) -> str {
+    match j {
+        .Text(s) => s.clone()
+        .Object(_) => j.text_at("text") ?? j.print()
+        .List(xs) => {
+            let out = ""
+            for x in xs {
+                if x.text_at("text") is .Some(t) {
+                    out.push(t)
+                    out.push("\n")
+                } else if x.get("content") is .Some(c) { out.push(c.all_text()) }
+            }
+            out
+        }
+        _ => ""
+    }
+}
+
+fn spaces(n: u64) -> str {
+    let out = ""
+    for _ in 0..n { out.push(" ") }
+    out
+}
+
+/// `text` at the right end of a column.
+fn right_in(text: str, width: u64) -> str { "${spaces(if text.len() < width { width - text.len() } else { 0 })}$text" }
+
+/// Every eval of the session was strict, and its last result sound and up to date.
+fn Ledger.is_verified(l: Ledger) -> bool { (l.was_strict || l.used_others) && !l.was_loose && !l.is_broken && !l.old_picture && !l.old_export }
+
+/// What most tokens were spent on, and its share in percent.
+fn Ledger.largest(l: Ledger) -> (str, f64) {
+    let name = "none"
+    let most: u64 = 0
+    for (key, n) in l.spent.entries() {
+        if n == 0 || n < most { continue }
+        name = key.clone()
+        most = n
+    }
+    let total = l.spent.total()
+    (name, if total > 0 { (most.to_f64() / total.to_f64() * 1000.0).round() / 10.0 } else { 0.0 })
+}
+
+/// All tokens if the repeated ones cost a tenth.
+fn Ledger.cached_cost(l: Ledger) -> u64 { l.spent.total() + (l.sent_again + 9) / 10 }
+
+fn counts_json(counts: Map<str, u64>) -> Json {
+    let fields = Vec.new<(str, Json)>()
+    for k in counts.keys_view() { fields.push((k.clone(), json_int(counts.lookup(k) ?? 0))) }
+    json_object(move fields)
+}
+
+/// `name=count` for every name, in order.
+fn counts_text(counts: Map<str, u64>) -> str {
+    let names = counts.keys()
+    names.sort()
+    let out = Vec.new<str>()
+    for k in names { out.push("$k=${counts.lookup(k) ?? 0}") }
+    std.text.join(out, " ")
+}
+
+fn Ledger.json(l: Ledger) -> Json {
+    let total = l.spent.total()
+    let (name, share) = l.largest()
+    let is_sound = l.is_verified()
+    let servers = l.servers.keys()
+    servers.sort()
+    let buckets = Vec.new<(str, Json)>()
+    for (key, n) in l.spent.entries() { buckets.push((key.clone(), json_int(n))) }
+    let skills = Vec.new<Json>()
+    for (path, size, n) in l.skills { skills.push(json_object([("path", json_str(path)), ("bytes", json_int(size)), ("tokens", json_int(n))])) }
+    let out = json_object([
+        ("records", json_int(l.calls)), ("servers", json_strs(servers)), ("strict_verified", Json.Bool(is_sound)), ("errors", json_int(l.errors)), ("retries", json_int(l.retries))
+        ("lint_fix_turns", json_int(l.fixes)), ("inline_images", json_int(l.pictures)), ("stale_render_end", .Bool(l.old_picture)), ("stale_export_end", .Bool(l.old_export))
+        ("buckets", json_object(move buckets)), ("total_direct_tokens", json_int(total)), ("estimated_cumulative_tokens", json_int(l.all_sent)), ("cached_prefix_replay_tokens", json_int(l.sent_again))
+        ("estimated_cached_effective_tokens", json_int(l.cached_cost())), ("largest_bucket", json_str(name)), ("largest_bucket_pct", json_real(share))
+        ("tokens_per_verified_result", if is_sound { json_int(total) } else { .Null }), ("cumulative_tokens_per_verified_result", if is_sound { json_int(l.all_sent) } else { .Null })
+        ("tool_counts", counts_json(l.tools)), ("error_taxonomy", counts_json(l.causes)), ("skill_files", json_list(move skills)), ("token_estimator", json_str("utf8_bytes_div_4_plus_png_area_750"))
+    ])
+    let .Some(h) = l.host else { return out }
+    out.with("host_transcript", json_object([
+        ("turns", json_int(h.turns)), ("doc_read_calls", json_int(h.reads)), ("doc_read_tokens", json_int(h.read_tokens)), ("api_prompt_tokens", json_int(h.sent))
+        ("api_completion_tokens", json_int(h.received)), ("api_cached_tokens", json_int(h.cached))
+    ]))
+}
+
+fn Ledger.text(l: Ledger) -> str {
+    let total = l.spent.total()
+    let (name, share) = l.largest()
+    let lines: Vec<str> = [
+        "TOKEN LEDGER | calls=${l.calls} errors=${l.errors} retries=${l.retries} lint_fixes=${l.fixes} images=${l.pictures} strict_verified=${if l.is_verified() { "PASS" } else { "FAIL" }}"
+        "TOTAL: direct=$total tok | est_cumulative=${l.all_sent} tok (cached_90pct=${l.cached_cost()} tok) | largest=$name (${fixed(share, 1)}%)"
+    ]
+    for (key, n) in l.spent.entries() {
+        let part = if total > 0 { n.to_f64() / total.to_f64() * 100.0 } else { 0.0 }
+        lines.push("  $key${spaces(22 - key.len())} ${right_in("$n", 7)} tok (${right_in(fixed(part, 1), 5)}%)")
+    }
+    if l.causes.len() > 0 { lines.push("error_taxonomy: ${counts_text(l.causes)}") }
+    if l.host is .Some(h) { lines.push("host_transcript: turns=${h.turns} api_prompt=${h.sent} api_comp=${h.received} api_cached=${h.cached} doc_reads=${h.reads} (${h.read_tokens} tok)") }
+    if !l.skills.is_empty() {
+        let files = Vec.new<str>()
+        for (path, _, n) in l.skills { files.push("$path ($n tok)") }
+        lines.push("skill_files: ${std.text.join(files, ", ")}")
+    }
+    if l.tools.len() > 0 { lines.push("tools: ${counts_text(l.tools)}") }
+    std.text.join(lines, "\n")
+}

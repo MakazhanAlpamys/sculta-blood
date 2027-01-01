@@ -55,6 +55,7 @@ sculta (Blood) - headless 3D modelling
   sculta draw [OPTIONS] -o SVG [FILE]    the same, and make a technical drawing
   sculta convert [OPTIONS] IN OUT        turn a model file or a script into another format
   sculta inspect [OPTIONS] FILE          measure a model file: parts, planes, round holes and walls
+  sculta ledger [OPTIONS] [FILE]         count the tokens of a session from the journal that `mcp --log` writes
   sculta spec [TOPIC] [--gbnf]           describe the language: in short, one topic or as a grammar
   sculta mcp [OPTIONS]                   serve the engine to a coding agent over stdin and stdout
   sculta version
@@ -113,7 +114,7 @@ fn value_of(args: [str], i: u64, need: str) -> str fails { Misuse } {
     v
 }
 
-/// Every kind of file that belongs to a later phase says so instead of being ignored.
+/// What the original can do and this program cannot.
 fn not_yet(what: str) -> Misuse { Misuse { why: "$what is not implemented in sculta-blood yet" } }
 
 /// How a script is written: as expressions, or as short commands.

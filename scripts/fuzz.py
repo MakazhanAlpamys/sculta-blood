@@ -693,6 +693,61 @@ def conversions(r):
     return "\n".join(lines) + "\n", files
 
 
+def journals(r):
+    """Commands of `ledger`, and journals of made-up sessions for them."""
+    words = ["ERR: line 3: box(): expected (x,y,z)", "ERR: array count 300 exceeds limit (256)", "ERR: invariant violation on 'a'", "ERR: export 'a.glb' failed", "ERR: disk full", "ERR: EXCEEDS MAX SUBDIV",
+             "OK [1.20ms] parts=1\n- p: V=8 F=6 WT=ok NM=0", "- p: V=8 WT=BAD", "ERR [2.0ms] parts=2", "lint[WARN|PART_INTERSECTION]: a<->b: clash", "OK exported 'part.glb' V=8", "OK rendered 64x64 iso preview 'a.png'",
+             "OK drew 'a.svg'", "NOTE: exported last part 'a'", "note: scene includes 3 parts", "größe — ünïcode", "\ttab \"quote\" \\ slash", "", "Sculta-Pipe // Curves: bezier(), sweep()"]
+    text = lambda: "\n".join(r.choice(words) for _ in range(r.randint(0, 5))) + r.choice(["", "", "\n", "\r\n"])
+    odd = lambda x: x if r.random() < 0.96 else r.choice([None, 3, -1, 2.5, "x", True, [], {}, [1], {"text": "t"}])
+    def call():
+        tool = r.choice(["eval"] * 6 + ["inspect", "inspect", "export", "tx", "print_export", "print_check", "cad_iso_fit", "cad_params", "wild"])
+        args = {}
+        if tool == "eval":
+            args["code"] = odd(r.choice(["a = box(1, 1, 1)", "p = cyl(1, 2) | cut(cyl(0.5, 3))\nq = sphere(1e-3)", "", "x = 1.50"]) * r.randint(1, 4))
+        for key, values in [("strict", [True, True, False]), ("out", ["a.glb", ["a.glb", "b.png"], "größe.stl"]), ("topic", ["curves", " ", ""]), ("size", [128, 1e3, 0.1, 1.0]), ("view", ["iso"])]:
+            if r.random() < 0.3:
+                args[key] = odd(r.choice(values))
+        made = {"rec": "r", "tool": odd(tool), "rev": 1, "ms": round(r.random() * 9, 3), "ok": odd(r.random() < 0.75), "stale_render": r.random() < 0.1, "stale_export": r.random() < 0.1, "args": odd(args), "text": odd(text())}
+        if r.random() < 0.4:
+            made["images"] = odd(r.randint(0, 3))
+        if r.random() < 0.5:
+            made["telemetry"] = odd({"is_retry": odd(r.random() < 0.3), "image_dims": odd([odd([r.choice([64, 512, 2048, 0, 5000000000]), 512]) for _ in range(r.randint(0, 2))])})
+        if r.random() < 0.3:
+            made["server"] = odd(r.choice(["sculta-mcp", "sculta-cad", "a b"]))
+        for key in [k for k in made if r.random() < 0.04]:
+            del made[key]
+        return made
+    def turn():
+        name, ident = r.choice(["Read", "grep", "Bash", "view_file", "LS"]), f"t{r.randint(0, 4)}"
+        block = lambda: odd(r.choice([{"type": "text", "text": text()}, {"type": "tool_use", "name": odd(name), "id": odd(ident), "input": {"path": text()}},
+                                      {"type": "tool_result", "tool_use_id": ident, "content": odd(r.choice([text(), [{"type": "text", "text": text()}, {"content": [{"text": "x"}, text()]}, "y"], {"a": 1, "B": [1.0, None]}]))}]))
+        message = r.choice([{"role": "assistant", "content": [block() for _ in range(r.randint(0, 3))]}, {"role": "assistant", "tool_calls": [odd({"id": ident, "function": odd({"name": name, "arguments": odd('{"path":"a"}')}), "name": "read"})]},
+                            {"role": "tool", "tool_call_id": ident, "content": odd(text())}])
+        usage = odd({r.choice(["prompt_tokens", "input_tokens"]): odd(r.randint(0, 5000)), r.choice(["completion_tokens", "output_tokens"]): r.randint(0, 900), **r.choice([{}, {"cache_read_input_tokens": 99}, {"prompt_tokens_details": {"cached_tokens": 7}}])})
+        made = {"message": message} if r.random() < 0.7 else dict(message)
+        if r.random() < 0.7:
+            (made["message"] if "message" in made and r.random() < 0.5 else made)["usage"] = usage
+        return made
+    def lines(make):
+        out = [json.dumps(make(), ensure_ascii=r.random() < 0.5) for _ in range(r.randint(0, 12))]
+        if r.random() < 0.08:
+            out.insert(r.randint(0, len(out)), r.choice(["{", "[1, 2]", "nope", '{"a": 1} x', "3"]))
+        if r.random() < 0.3:
+            out.insert(r.randint(0, len(out)), r.choice(["", "  ", "\t"]))
+        return r.choice(["\n", "\n", "\r\n"]).join(out).encode() + r.choice([b"", b"\n"])
+    files = {"a.jsonl": lines(call), "b.jsonl": lines(call), "host.jsonl": lines(turn), "more.jsonl": lines(turn), "skill.md": (text() * 40).encode(), "bytes.md": b"ab\xff", "marked.jsonl": b"\xef\xbb\xbf" + lines(call)}
+    out = []
+    for name in ["a.jsonl", "a.jsonl", "b.jsonl", "b.jsonl", "marked.jsonl"]:
+        line = f"ledger {name}"
+        for option, chance in [("--json", 0.5), ("--schema-tokens " + r.choice(["0", "12", "+5", "-1", "x", "1.5"][:r.choice([2, 2, 2, 6])]), 0.2), ("--skill-file skill.md", 0.3), ("--skill-file " + r.choice(["bytes.md", "missing.md"]), 0.05),
+                               ("--transcript host.jsonl", 0.4), ("--transcript more.jsonl", 0.2), ("--transcript missing.jsonl", 0.03), ("--vision-tokens-per-image " + r.choice(["0", "77", "", "--json"][:r.choice([2, 2, 4])]), 0.2), ("extra.jsonl", 0.02), ("--wild", 0.02)]:
+            if r.random() < chance:
+                line += " " + option
+        out.append(line)
+    return "\n".join(out + r.choice([[], [], ["ledger missing.jsonl"], ["ledger bytes.md --json"]])) + "\n", files
+
+
 def camera(r, size):
     """The JSON of a camera, which is often close to the model or inside it, and now and then wrong."""
     def spot(k):
@@ -845,7 +900,7 @@ def compact(r):
 
 
 # These kinds get a folder of their own with the files that their commands read.
-COMMANDS = (conversions, cameras, blueprints)
+COMMANDS = (conversions, cameras, blueprints, journals)
 
 
 SIZES = [1000, 1000, 25.4, 0.001, 300.7]
@@ -889,7 +944,7 @@ def check(script):
     return want["exit"], out
 
 KINDS = {"models": models, "rounds": rounds, "cameras": cameras, "compact": compact, "profiles": profiles, "blueprints": blueprints, "unwraps": unwraps, "booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "warps": warps, "remakes": remakes, "drawings": drawings, "queries": queries, "fits": fits, "exports": exports, "coats": coats, "bisect": bisect,
-         "assembly": assembly, "mistakes": mistakes, "sessions": sessions, "conversions": conversions}
+         "assembly": assembly, "mistakes": mistakes, "sessions": sessions, "conversions": conversions, "journals": journals}
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]

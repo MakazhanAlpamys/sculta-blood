@@ -1,0 +1,2 @@
+{"rec": "r", "tool": "eval", "ok": true, "args": {"code": "a = box(1, 1, 1)"}, "text": "OK"}
+{"tool": "eval", }

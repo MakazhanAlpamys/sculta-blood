@@ -1,0 +1,12 @@
+ledger broken.log
+ledger broken.log --json
+ledger missing.log
+ledger good.log --transcript broken.log
+ledger good.log --skill-file missing.md
+ledger good.log --skill-file
+ledger good.log --transcript --json
+ledger good.log --schema-tokens -1
+ledger good.log --schema-tokens many
+ledger good.log --vision-tokens-per-image
+ledger good.log causes.log
+ledger --wild

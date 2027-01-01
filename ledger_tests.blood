@@ -1,0 +1,24 @@
+namespace sculta
+
+fn account(journal: str) -> str needs { std.sys.Fs, std.sys.Stdio } {
+    let o = LedgerOptions { json: false, schema: 0, skills: [], transcripts: [], per_picture: .None, file: "-" }
+    let l = Ledger.of(journal, o) catch { Fault { msg, .. } => return msg }
+    l.text()
+}
+
+test "a ledger charges a failed call to repairs and the next one as a retry" {
+    provide { std.sys.Host } {
+        let bad = "{\"tool\":\"eval\",\"ok\":false,\"args\":{\"code\":\"a\"},\"text\":\"ERR: line 1: no\"}"
+        let good = "{\"tool\":\"eval\",\"args\":{\"code\":\"a = box(1, 1, 1)\"},\"text\":\"OK\"}"
+        let text = account("$bad\n$good\n")
+        assert text.starts_with("TOKEN LEDGER | calls=2 errors=1 retries=1 lint_fixes=0 images=0 strict_verified=PASS\n")
+        assert text.contains("\n  retries_after_errors         7 tok (")
+        assert text.contains("\nerror_taxonomy: syntax_error=1\n")
+    }
+}
+
+test "a broken line of a journal is named" {
+    provide { std.sys.Host } {
+        assert account("{}\n{").starts_with("invalid JSON on journal line 2: ")
+    }
+}
