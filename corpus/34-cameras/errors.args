@@ -1,0 +1,39 @@
+render smooth.sculta --camera no_eye.json -o a.png
+render smooth.sculta --camera two_eyes.json -o a.png
+render smooth.sculta --camera unknown.json -o a.png
+render smooth.sculta --camera short.json -o a.png
+render smooth.sculta --camera long.json -o a.png
+render smooth.sculta --camera text.json -o a.png
+render smooth.sculta --camera half.json -o a.png
+render smooth.sculta --camera minus.json -o a.png
+render smooth.sculta --camera comma.json -o a.png
+render smooth.sculta --camera open.json -o a.png
+render smooth.sculta --camera number.json -o a.png
+render smooth.sculta --camera flat_up.json -o a.png
+render smooth.sculta --camera same_spot.json -o a.png
+render smooth.sculta --camera too_wide.json -o a.png
+render smooth.sculta --camera both.json -o a.png
+render smooth.sculta --camera neither.json -o a.png
+render smooth.sculta --camera flat_angle.json -o a.png
+render smooth.sculta --camera empty.json -o a.png
+render smooth.sculta --camera missing.json -o a.png
+render smooth.sculta --camera no_eye.json -o a.png --json
+render smooth.sculta --camera
+render smooth.sculta --camera --scene -o a.png
+render smooth.sculta --camera outside.json
+render smooth.sculta --camera outside.json -o a.jpg
+render smooth.sculta --camera outside.json -o a.png --size 100
+render smooth.sculta --camera outside.json -o a.png --view iso
+render smooth.sculta --camera outside.json -o a.png --mode wire
+render smooth.sculta --camera outside.json -o a.png --aa
+render smooth.sculta --camera outside.json -o nowhere/a.png
+render nothing.sculta --camera outside.json -o a.png
+render nothing.sculta --turntable 3
+eval smooth.sculta --camera outside.json
+eval smooth.sculta --turntable 3
+render smooth.sculta --turntable
+render smooth.sculta --turntable 0
+render smooth.sculta --turntable 3601
+render smooth.sculta --turntable two
+render smooth.sculta --turntable -3
+render smooth.sculta --turntable +2 --size 64

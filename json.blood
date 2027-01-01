@@ -290,20 +290,22 @@ fn JsonReader.number(mut r: JsonReader) -> JsonNum fails { Fault } {
     JsonNum { value, text: if r.is_ours { text } else { reprinted(text) } }
 }
 
+/// Whether another item follows in a list. Stays in front of it or of the closing bracket.
+fn JsonReader.has_item(mut r: JsonReader, is_first: bool) -> bool fails { Fault } {
+    let .Some(c) = r.next_byte() else { fail r.wrong_here("EOF while parsing a list") }
+    if c == ']' { return false }
+    if is_first { return true }
+    if c != ',' { fail r.wrong_here("expected `,` or `]`") }
+    r.at += 1
+    let .Some(next) = r.next_byte() else { fail r.wrong_here("EOF while parsing a value") }
+    if next == ']' { fail r.wrong_here("trailing comma") }
+    true
+}
+
 fn JsonReader.list(mut r: JsonReader) -> Json fails { Fault } {
     r.enter()?
     let out = Vec.new<Json>()
-    loop {
-        let .Some(c) = r.next_byte() else { fail r.wrong_here("EOF while parsing a list") }
-        if c == ']' { break }
-        if !out.is_empty() {
-            if c != ',' { fail r.wrong_here("expected `,` or `]`") }
-            r.at += 1
-            let .Some(next) = r.next_byte() else { fail r.wrong_here("EOF while parsing a value") }
-            if next == ']' { fail r.wrong_here("trailing comma") }
-        }
-        out.push(r.value()?)
-    }
+    while r.has_item(out.is_empty())? { out.push(r.value()?) }
     r.at += 1
     r.depth -= 1
     .List(move out)
@@ -316,27 +318,33 @@ fn JsonReader.enter(mut r: JsonReader) fails { Fault } {
     r.at += 1
 }
 
+/// The next key of an object, or nothing in front of its closing bracket.
+fn JsonReader.key(mut r: JsonReader, is_first: bool) -> Option<str> fails { Fault } {
+    let .Some(c) = r.next_byte() else { fail r.wrong_here("EOF while parsing an object") }
+    if c == '}' { return .None }
+    if !is_first {
+        if c != ',' { fail r.wrong_here("expected `,` or `}`") }
+        r.at += 1
+        let .Some(next) = r.next_byte() else { fail r.wrong_here("EOF while parsing a value") }
+        if next == '}' { fail r.wrong_here("trailing comma") }
+        c = next
+    }
+    if c != '"' { fail r.wrong_here("key must be a string") }
+    r.at += 1
+    .Some(r.string()?)
+}
+
+fn JsonReader.colon(mut r: JsonReader) fails { Fault } {
+    let .Some(c) = r.next_byte() else { fail r.wrong_here("EOF while parsing an object") }
+    if c != ':' { fail r.wrong_here("expected `:`") }
+    r.at += 1
+}
+
 fn JsonReader.object(mut r: JsonReader) -> Json fails { Fault } {
     r.enter()?
     let out = Map.new<str, Json>()
-    let is_first = true
-    loop {
-        let .Some(c) = r.next_byte() else { fail r.wrong_here("EOF while parsing an object") }
-        if c == '}' { break }
-        if !is_first {
-            if c != ',' { fail r.wrong_here("expected `,` or `}`") }
-            r.at += 1
-            let .Some(next) = r.next_byte() else { fail r.wrong_here("EOF while parsing a value") }
-            if next == '}' { fail r.wrong_here("trailing comma") }
-            c = next
-        }
-        is_first = false
-        if c != '"' { fail r.wrong_here("key must be a string") }
-        r.at += 1
-        let key = r.string()?
-        let .Some(colon) = r.next_byte() else { fail r.wrong_here("EOF while parsing an object") }
-        if colon != ':' { fail r.wrong_here("expected `:`") }
-        r.at += 1
+    while r.key(out.is_empty())? is .Some(key) {
+        r.colon()?
         let value = r.value()?
         out.insert(key, move value)
     }

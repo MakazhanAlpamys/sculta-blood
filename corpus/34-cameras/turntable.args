@@ -1,0 +1,6 @@
+render room.sculta --scene --turntable 5 --size 200
+render painted.sculta --scene --turntable 3 -o turn/table --size 96
+render smooth.sculta --turntable 1 --size 30 --json
+render smooth.sculta --turntable 2 --size 5000 -o big.png
+render smooth.sculta --turntable 2 -o outside.json
+render smooth.sculta --turntable 2 --camera missing.json -o out --render other

@@ -368,6 +368,20 @@ fn Framing.pane(f: Framing, pane: Pane) -> Pane {
     Pane { x0: (f.x - w).floor().to_i64() - 2, y0: (f.y - h).floor().to_i64() - 2, x1: (f.x + w).ceil().to_i64() + 2, y1: (f.y + h).ceil().to_i64() + 2 }.meet(pane)
 }
 
+/// The same triangle, told from its `n`th corner on.
+fn Shard.turned(t: Shard, n: u64) -> Shard {
+    if n == 0 { return t }
+    let c = t.corners
+    Shard { corners: [c[n], c[(n + 1) % 3], c[(n + 2) % 3]], ..t }
+}
+
+/// The corner to count from. Next to a camera a corner can lie so far outside the picture that the
+/// others would be one point as seen from there.
+@inline
+fn farthest_corner(p: [[f32; 3]; 3]) -> u64 {
+    if p[0][2] >= 0.0 || p[0][2] >= p[1][2].max(p[2][2]) { 0 } else if p[1][2] >= p[2][2] { 1 } else { 2 }
+}
+
 /// A see-through triangle that waits until everything behind it is drawn.
 @derive(Copy)
 struct Later {
@@ -387,10 +401,29 @@ fn Later.before(a: Later, b: Later) -> std.Ordering {
 /// a vertex of a smooth surface mostly want the same colour there.
 struct Shader {
     lights: Studio
+    /// The direction of view.
+    ahead: V3
     /// The direction to the camera.
     toward: [f32; 3]
+    /// A camera with perspective, which sees every triangle from another direction.
+    sight: Option<Sight>
     corner: Vec<u32>
     color: Vec<[f32; 3]>
+}
+
+fn Shader.of(lens: Lens, sight: Option<Sight>, count: u64) -> Shader needs { Libm } {
+    Shader {
+        lights: Studio.around(lens), ahead: lens.ahead, toward: direction32(to_f32s(lens.ahead.neg())), sight
+        corner: Vec.filled(count, NONE), color: Vec.filled(count, [0.0, 0.0, 0.0])
+    }
+}
+
+/// Look at a triangle that has `p` as its first corner.
+@inline
+fn Shader.look_at(mut s: Shader, p: V3) {
+    let .Some(e) = s.sight else { return }
+    s.ahead = p.sub(e.eye).normalized()
+    s.toward = direction32(to_f32s(s.ahead.neg()))
 }
 
 fn Shader.flat(s: Shader, finish: Finish, n: V3, is_back: bool) -> [f32; 3] {
@@ -413,12 +446,13 @@ fn Shader.corners(mut s: Shader, model: Subject, t: Shard, coat: Coat, is_back: 
         let v = model.mesh.loops[c].to_u64()
         let last = s.corner[v]
         // A corner seen from behind is rare, so it is not remembered.
-        if !is_back && last != NONE && model.corner_normals[last.to_u64()] == n && model.corner_mats[last.to_u64()] == mat {
+        let is_known = !is_back && s.sight is .None
+        if is_known && last != NONE && model.corner_normals[last.to_u64()] == n && model.corner_mats[last.to_u64()] == mat {
             out[i] = s.color[v]
             continue
         }
         out[i] = s.flat(coat.finish, n, is_back)
-        if !is_back {
+        if is_known {
             s.corner[v] = t.corners[i]
             s.color[v] = out[i]
         }
@@ -429,10 +463,35 @@ fn Shader.corners(mut s: Shader, model: Subject, t: Shard, coat: Coat, is_back: 
 /// Draw the model as `f` places it, inside `pane`.
 fn Canvas.draw(mut c: Canvas, s: Subject, f: Framing, pane: Pane, has_shadow: bool) needs { Libm } {
     let spots = f.spots(s.mesh.verts)
-    let shader = Shader {
-        lights: Studio.around(f.lens), toward: direction32(to_f32s(f.lens.ahead.neg()))
-        corner: Vec.filled(spots.len(), NONE), color: Vec.filled(spots.len(), [0.0, 0.0, 0.0])
+    let shader = Shader.of(f.lens, .None, spots.len())
+    let later = c.draw_solid(s, spots, mut shader, pane)
+    c.outline(f.pane(pane))
+    if has_shadow { c.ground_shadow(s, f, pane) }
+    c.draw_clear(s, spots, mut shader, pane, move later)
+}
+
+/// Draw the model as a camera sees it.
+fn Canvas.draw_sight(mut c: Canvas, s: Subject, e: Sight) needs { Libm } {
+    let spots = Vec.with_capacity<[f32; 3]>(s.mesh.verts.len())
+    for p in s.mesh.verts { spots.push(e.spot(p)) }
+    let shader = Shader.of(e.lens, if e.is_wide { .Some(e) } else { .None }, spots.len())
+    let later = c.draw_solid(s, spots, mut shader, c.all())
+    c.outline(c.all())
+    c.draw_clear(s, spots, mut shader, c.all(), move later)
+}
+
+/// Draw a triangle with a colour for every corner.
+fn Canvas.shade(mut c: Canvas, shape: Shape, p: [[f32; 3]; 3], colors: [[f32; 3]; 3], is_mixed: bool, sight: Option<Sight>, alpha: f32) {
+    // Shades may blend evenly over the picture, but the colours of a part have to stay in their place.
+    if is_mixed && sight is .Some(e) && !(p[0][2] == p[1][2] && p[1][2] == p[2][2]) {
+        c.glaze(shape, Glaze.of(p, [e.nearness(p[0][2]), e.nearness(p[1][2]), e.nearness(p[2][2])], colors), alpha)
+    } else {
+        c.blend(shape, colors, alpha)
     }
+}
+
+/// Draw the solid faces and the edges. Answers the see-through triangles, which have to wait.
+fn Canvas.draw_solid(mut c: Canvas, s: Subject, spots: [[f32; 3]], mut shader: Shader, pane: Pane) -> Vec<Later> {
     let depths = s.patch_depths(spots)
     let later = Vec.new<Later>()
     for i in 0..s.shards.len() {
@@ -440,7 +499,8 @@ fn Canvas.draw(mut c: Canvas, s: Subject, f: Framing, pane: Pane, has_shadow: bo
         let face = t.face.to_u64()
         let n = s.normals[face]
         if n.len_sq() < 0.5 { continue }
-        let is_back = n.dot(f.lens.ahead) > 0.05
+        shader.look_at(s.mesh.at(s.mesh.loops[t.corners[0].to_u64()]))
+        let is_back = n.dot(shader.ahead) > 0.05
         let coat = s.coat(face)
         if is_back && !coat.two_sided { continue }
         if coat.is_clear() {
@@ -448,30 +508,44 @@ fn Canvas.draw(mut c: Canvas, s: Subject, f: Framing, pane: Pane, has_shadow: bo
             later.push(Later { depth: depths[group.to_u64()].to_f32(), group, shard: i.to_u32(), is_back })
             continue
         }
-        let .Some(shape) = Shape.of(s.shard_spots(t, spots), pane) else { continue }
+        let p = s.shard_spots(t, spots)
+        let first = farthest_corner(p)
+        if first > 0 {
+            t = t.turned(first)
+            p = s.shard_spots(t, spots)
+        }
+        let .Some(shape) = Shape.of(p, pane) else { continue }
         if s.look == .Section && s.mesh.has_tag(face, "bisect_cap") {
             c.hatch(shape, [238, 146, 108], [72, 38, 30])
             continue
         }
         if !c.shows(shape) { continue }
         if t.is_round || t.is_mixed {
-            c.blend(shape, shader.corners(s, t, coat, is_back), 1.0)
+            c.shade(shape, p, shader.corners(s, t, coat, is_back), t.is_mixed, shader.sight, 1.0)
         } else {
             let color = shader.flat(s.finish_at(t.corners[0].to_u64(), coat), n, is_back)
             c.fill(shape, [color[0].to_u8(), color[1].to_u8(), color[2].to_u8()])
         }
     }
     let ink: [u8; 3] = if s.look == .Wire { [26, 34, 46] } else { [32, 42, 58] }
-    for (a, b) in s.edges { c.line(spots[a.to_u64()], spots[b.to_u64()], ink, pane) }
-    c.outline(f.pane(pane))
-    if has_shadow { c.ground_shadow(s, f, pane) }
+    let sky: f32 = if shader.sight is .Some(e) { e.depth_at(std.f64.INFINITY).to_f32() } else { std.f32.INFINITY }
+    for (a, b) in s.edges { c.line(spots[a.to_u64()], spots[b.to_u64()], ink, sky, pane) }
+    later
+}
+
+/// Draw the see-through triangles, those at the back first.
+fn Canvas.draw_clear(mut c: Canvas, s: Subject, spots: [[f32; 3]], mut shader: Shader, pane: Pane, move later: Vec<Later>) {
     later.sort_by({ a, b => a.before(b) })
     for l in later {
         let t = s.shards[l.shard.to_u64()]
         let coat = s.coat(t.face.to_u64())
-        let .Some(shape) = Shape.of(s.shard_spots(t, spots), pane) else { continue }
+        if coat.alpha <= 1e-4 { continue }
+        shader.look_at(s.mesh.at(s.mesh.loops[t.corners[0].to_u64()]))
+        t = t.turned(farthest_corner(s.shard_spots(t, spots)))
+        let p = s.shard_spots(t, spots)
+        let .Some(shape) = Shape.of(p, pane) else { continue }
         if t.is_round || t.is_mixed {
-            c.blend(shape, shader.corners(s, t, coat, l.is_back), coat.alpha)
+            c.shade(shape, p, shader.corners(s, t, coat, l.is_back), t.is_mixed, shader.sight, coat.alpha)
         } else {
             let color = shader.flat(s.finish_at(t.corners[0].to_u64(), coat), s.normals[t.face.to_u64()], l.is_back)
             c.blend(shape, [color, color, color], coat.alpha)

@@ -49,11 +49,46 @@ fn export_files(mut s: Scene, o: Options) needs { std.sys.Fs, Libm } fails { Fau
         let bytes = s.file_for(path, .None, o.whole_scene) catch { Fault { msg, .. } => fail fault("$what failed: $msg") }
         write_file(path, bytes) catch { std.sys.IoError { kind, .. } => fail fault("$what failed: operation failed: ${if o.whole_scene { "" } else { "create $path: " }}${failure_text(kind, path)}") }
     }
+    if o.frames > 0 { return draw_turntable(mut s, o)? }
+    if o.camera is .Some(camera) {
+        for path in o.renders { draw_from_camera(mut s, camera, path, o.whole_scene)? }
+        return
+    }
     for path in o.renders { draw_preview(mut s, shot, path, o.whole_scene)? }
+}
+
+/// Draw what the camera in the file `camera` sees.
+fn draw_from_camera(mut s: Scene, camera: str, path: str, whole_scene: bool) needs { std.sys.Fs, Libm } fails { Fault } {
+    let m = s.seen(.None, whole_scene) catch { Fault { msg, .. } => fail fault("render failed: $msg") }
+    let bytes = std.sys.Fs.read(camera) catch { std.sys.IoError { kind, .. } => fail fault("render failed: read $camera: ${failure_text(kind, camera)}") }
+    let cam = read_camera(bytes) catch { Fault { msg, .. } => fail fault("render failed: camera $camera: $msg") }
+    let c = Subject.of(move m, .Shaded).picture(cam) catch { Fault { msg, .. } => fail fault("render failed: $msg") }
+    write_preview(c.png(), path)?
+}
+
+/// Draw the scene from `o.frames` directions around it, into a folder.
+fn draw_turntable(mut s: Scene, o: Options) needs { std.sys.Fs, Libm } fails { Fault } {
+    let m = s.seen(.None, o.whole_scene) catch { Fault { msg, .. } => fail fault("turntable render failed: $msg") }
+    let b = m.bounds()
+    if !b.is_valid() { fail fault("turntable render failed: operation failed: turntable: scene has empty bounding box") }
+    let folder = if o.renders.is_empty() { "frames" } else { o.renders[0].clone() }
+    std.sys.Fs.make_dir_all(folder) catch { std.sys.IoError { kind, .. } => fail fault("turntable render failed: operation failed: create $folder: ${failure_text(kind, folder)}") }
+    let subject = Subject.of(move m, .Shaded)
+    for i in 0..o.frames {
+        let c = subject.picture(Camera.around(b, i, o.frames, std.num.clamp(o.shot.size, 64, 2048))) catch { Fault { msg, .. } => fail fault("turntable render failed: operation failed: $msg") }
+        let digits = "$i"
+        while digits.len() < 4 { digits = "0$digits" }
+        let path = std.path.join_in(std.path.host_flavor(), folder, "frame_$digits.png")
+        write_file(path, c.png()) catch { std.sys.IoError { kind, .. } => fail fault("turntable render failed: operation failed: write $path: ${failure_text(kind, path)}") }
+    }
 }
 
 fn draw_preview(mut s: Scene, shot: Shot, path: str, whole_scene: bool) needs { std.sys.Fs, Libm } fails { Fault } {
     let bytes = s.preview(shot, .None, whole_scene) catch { Fault { msg, .. } => fail fault("render failed: $msg") }
+    write_preview(bytes, path)?
+}
+
+fn write_preview(bytes: [u8], path: str) needs { std.sys.Fs } fails { Fault } {
     write_file(path, bytes) catch { std.sys.IoError { kind, .. } => fail fault("render failed: write $path: ${failure_text(kind, path)}") }
 }
 
@@ -91,11 +126,11 @@ fn evaluate(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, Li
             std.sys.Stdio.eprintln("NOTE: $note")
             if o.json { report.warnings.push(note) }
         }
-        export_files(mut s, o) catch {
-            Fault { msg, .. } => {
-                report_failure(msg, report.warnings, o.json)?
-                return 1
-            }
+    }
+    export_files(mut s, o) catch {
+        Fault { msg, .. } => {
+            report_failure(msg, report.warnings, o.json)?
+            return 1
         }
     }
     std.sys.Stdio.write_out("${s.answer(report, o)}\n")?

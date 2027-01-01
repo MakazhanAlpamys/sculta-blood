@@ -1,0 +1,281 @@
+{
+ "exit": 2,
+ "runs": [
+  [
+   "render smooth.sculta --camera no_eye.json -o a.png",
+   1,
+   "",
+   "NOTE: scene has 4 objects, but exported/rendered only the last part ('d') because --scene was not set (omitted: a, b, c). Pass --scene to export/render all 4 objects together.\nERR: render failed: camera no_eye.json: missing field `eye` at line 1 column 86\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera two_eyes.json -o a.png",
+   1,
+   "",
+   "NOTE: scene has 4 objects, but exported/rendered only the last part ('d') because --scene was not set (omitted: a, b, c). Pass --scene to export/render all 4 objects together.\nERR: render failed: camera two_eyes.json: duplicate field `eye` at line 1 column 24\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera unknown.json -o a.png",
+   1,
+   "",
+   "NOTE: scene has 4 objects, but exported/rendered only the last part ('d') because --scene was not set (omitted: a, b, c). Pass --scene to export/render all 4 objects together.\nERR: render failed: camera unknown.json: unknown field `roll`, expected one of `eye`, `target`, `up`, `width`, `height`, `ortho_height`, `fov_y_degrees` at line 1 column 25\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera short.json -o a.png",
+   1,
+   "",
+   "NOTE: scene has 4 objects, but exported/rendered only the last part ('d') because --scene was not set (omitted: a, b, c). Pass --scene to export/render all 4 objects together.\nERR: render failed: camera short.json: invalid length 2, expected an array of length 3 at line 1 column 14\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera long.json -o a.png",
+   1,
+   "",
+   "NOTE: scene has 4 objects, but exported/rendered only the last part ('d') because --scene was not set (omitted: a, b, c). Pass --scene to export/render all 4 objects together.\nERR: render failed: camera long.json: trailing characters at line 1 column 19\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera text.json -o a.png",
+   1,
+   "",
+   "NOTE: scene has 4 objects, but exported/rendered only the last part ('d') because --scene was not set (omitted: a, b, c). Pass --scene to export/render all 4 objects together.\nERR: render failed: camera text.json: invalid type: string \"2\", expected f64 at line 1 column 15\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera half.json -o a.png",
+   1,
+   "",
+   "NOTE: scene has 4 objects, but exported/rendered only the last part ('d') because --scene was not set (omitted: a, b, c). Pass --scene to export/render all 4 objects together.\nERR: render failed: camera half.json: invalid type: floating point `64.5`, expected usize at line 1 column 70\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera minus.json -o a.png",
+   1,
+   "",
+   "NOTE: scene has 4 objects, but exported/rendered only the last part ('d') because --scene was not set (omitted: a, b, c). Pass --scene to export/render all 4 objects together.\nERR: render failed: camera minus.json: invalid value: integer `-64`, expected usize at line 1 column 69\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera comma.json -o a.png",
+   1,
+   "",
+   "NOTE: scene has 4 objects, but exported/rendered only the last part ('d') because --scene was not set (omitted: a, b, c). Pass --scene to export/render all 4 objects together.\nERR: render failed: camera comma.json: trailing comma at line 1 column 40\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera open.json -o a.png",
+   1,
+   "",
+   "NOTE: scene has 4 objects, but exported/rendered only the last part ('d') because --scene was not set (omitted: a, b, c). Pass --scene to export/render all 4 objects together.\nERR: render failed: camera open.json: EOF while parsing an object at line 2 column 0\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera number.json -o a.png",
+   1,
+   "",
+   "NOTE: scene has 4 objects, but exported/rendered only the last part ('d') because --scene was not set (omitted: a, b, c). Pass --scene to export/render all 4 objects together.\nERR: render failed: camera number.json: invalid type: integer `7`, expected struct Camera at line 1 column 1\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera flat_up.json -o a.png",
+   1,
+   "",
+   "NOTE: scene has 4 objects, but exported/rendered only the last part ('d') because --scene was not set (omitted: a, b, c). Pass --scene to export/render all 4 objects together.\nERR: render failed: eye, target and up must define a finite camera frame\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera same_spot.json -o a.png",
+   1,
+   "",
+   "NOTE: scene has 4 objects, but exported/rendered only the last part ('d') because --scene was not set (omitted: a, b, c). Pass --scene to export/render all 4 objects together.\nERR: render failed: eye, target and up must define a finite camera frame\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera too_wide.json -o a.png",
+   1,
+   "",
+   "NOTE: scene has 4 objects, but exported/rendered only the last part ('d') because --scene was not set (omitted: a, b, c). Pass --scene to export/render all 4 objects together.\nERR: render failed: camera width and height must each be in 1..=2048\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera both.json -o a.png",
+   1,
+   "",
+   "NOTE: scene has 4 objects, but exported/rendered only the last part ('d') because --scene was not set (omitted: a, b, c). Pass --scene to export/render all 4 objects together.\nERR: render failed: supply one positive ortho_height or fov_y_degrees in (0, 180)\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera neither.json -o a.png",
+   1,
+   "",
+   "NOTE: scene has 4 objects, but exported/rendered only the last part ('d') because --scene was not set (omitted: a, b, c). Pass --scene to export/render all 4 objects together.\nERR: render failed: supply one positive ortho_height or fov_y_degrees in (0, 180)\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera flat_angle.json -o a.png",
+   1,
+   "",
+   "NOTE: scene has 4 objects, but exported/rendered only the last part ('d') because --scene was not set (omitted: a, b, c). Pass --scene to export/render all 4 objects together.\nERR: render failed: supply one positive ortho_height or fov_y_degrees in (0, 180)\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera empty.json -o a.png",
+   1,
+   "",
+   "NOTE: scene has 4 objects, but exported/rendered only the last part ('d') because --scene was not set (omitted: a, b, c). Pass --scene to export/render all 4 objects together.\nERR: render failed: camera empty.json: EOF while parsing a value at line 1 column 0\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera missing.json -o a.png",
+   1,
+   "",
+   "NOTE: scene has 4 objects, but exported/rendered only the last part ('d') because --scene was not set (omitted: a, b, c). Pass --scene to export/render all 4 objects together.\nERR: render failed: read missing.json: The system cannot find the file specified. (os error 2)\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera no_eye.json -o a.png --json",
+   1,
+   "{\"error\":\"render failed: camera no_eye.json: missing field `eye` at line 1 column 86\",\"ok\":false,\"warnings\":[\"scene has 4 objects, but exported/rendered only the last part ('d') because --scene was not set (omitted: a, b, c). Pass --scene to export/render all 4 objects together.\"]}\n",
+   "NOTE: scene has 4 objects, but exported/rendered only the last part ('d') because --scene was not set (omitted: a, b, c). Pass --scene to export/render all 4 objects together.\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera",
+   2,
+   "",
+   "ERR: --camera requires a JSON file\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera --scene -o a.png",
+   2,
+   "",
+   "ERR: --camera requires a JSON file\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera outside.json",
+   2,
+   "",
+   "ERR: `sculta render` requires `--out preview.png` or `--turntable N`\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera outside.json -o a.jpg",
+   2,
+   "",
+   "ERR: --out expects a .png path (got 'a.jpg')\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera outside.json -o a.png --size 100",
+   2,
+   "",
+   "WARN: --size 100 is outside 128 to 2048; previews are rendered at 128 px\nERR: --camera supplies both view and image dimensions\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera outside.json -o a.png --view iso",
+   2,
+   "",
+   "ERR: --camera supplies both view and image dimensions\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera outside.json -o a.png --mode wire",
+   2,
+   "",
+   "ERR: --camera supplies both view and image dimensions\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera outside.json -o a.png --aa",
+   2,
+   "",
+   "ERR: --camera supplies both view and image dimensions\n",
+   []
+  ],
+  [
+   "render smooth.sculta --camera outside.json -o nowhere/a.png",
+   1,
+   "",
+   "NOTE: scene has 4 objects, but exported/rendered only the last part ('d') because --scene was not set (omitted: a, b, c). Pass --scene to export/render all 4 objects together.\nERR: render failed: write nowhere/a.png: The system cannot find the path specified. (os error 3)\n",
+   []
+  ],
+  [
+   "render nothing.sculta --camera outside.json -o a.png",
+   1,
+   "",
+   "ERR: render failed: scene has no parts to export\n",
+   []
+  ],
+  [
+   "render nothing.sculta --turntable 3",
+   1,
+   "",
+   "ERR: turntable render failed: scene has no parts to export\n",
+   []
+  ],
+  [
+   "eval smooth.sculta --camera outside.json",
+   2,
+   "",
+   "ERR: unknown flag '--camera'. Run `sculta --help`.\n",
+   []
+  ],
+  [
+   "eval smooth.sculta --turntable 3",
+   2,
+   "",
+   "ERR: unknown flag '--turntable'. Run `sculta --help`.\n",
+   []
+  ],
+  [
+   "render smooth.sculta --turntable",
+   2,
+   "",
+   "ERR: --turntable requires a positive frame count (e.g. --turntable 36)\n",
+   []
+  ],
+  [
+   "render smooth.sculta --turntable 0",
+   2,
+   "",
+   "ERR: --turntable must be an integer in 1..=3600 (got '0')\n",
+   []
+  ],
+  [
+   "render smooth.sculta --turntable 3601",
+   2,
+   "",
+   "ERR: --turntable must be an integer in 1..=3600 (got '3601')\n",
+   []
+  ],
+  [
+   "render smooth.sculta --turntable two",
+   2,
+   "",
+   "ERR: --turntable must be an integer in 1..=3600 (got 'two')\n",
+   []
+  ],
+  [
+   "render smooth.sculta --turntable -3",
+   2,
+   "",
+   "ERR: --turntable must be an integer in 1..=3600 (got '-3')\n",
+   []
+  ],
+  [
+   "render smooth.sculta --turntable +2 --size 64",
+   0,
+   "OK [ms] parts=4\n- a: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-4.00,-1.00,-2.00]..[-2.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- b: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-1.00,-1.00,-2.00]..[1.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- c: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[2.00,-1.00,-2.00]..[4.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- d: V=288 F=288 WT=ok NM=0 B=0 g=1 vol=4.472 bbox=[-1.90,2.10,-0.40]..[1.90,5.90,0.40] size=[3.80,3.80,0.80]\n  tags: surface(288)\ndiff: +a (vol=12.000); +b (vol=12.000); +c (vol=12.000); +d (vol=4.472)\n",
+   "WARN: --size 64 is outside 128 to 2048; previews are rendered at 128 px\n",
+   [
+    "frames/frame_0000.png",
+    "frames/frame_0001.png"
+   ]
+  ]
+ ]
+}

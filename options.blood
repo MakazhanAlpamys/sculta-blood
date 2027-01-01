@@ -29,6 +29,10 @@ struct Options {
     /// The previews to draw, besides the PNG files in `outs`.
     renders: Vec<str>
     shot: Shot
+    /// A file with the camera for the previews, instead of what `shot` says.
+    camera: Option<str>
+    /// How many pictures to draw all around the model.
+    frames: u64
     /// Look for probable mistakes in the finished scene.
     critique: bool
     lint: LintOptions
@@ -60,6 +64,9 @@ sculta (Blood) - headless 3D modelling
   --mode NAME            shaded (default), section, wire or scale
   --size PIXELS          width and height of previews, 128 to 2048 (default 512)
   --aa                   smooth previews
+  --camera FILE          let render look through a camera: a JSON object with eye, target, up, width,
+                         height and either ortho_height or fov_y_degrees
+  --turntable N          let render draw N frames all around the model into the folder -o (default: frames)
   -u, --unit UNIT        m, cm, mm, um, in or ft
   --chord-tol X          give round shapes enough sides to stay within X of the true surface
   --critique             let eval and render print the findings of lint as well
@@ -138,8 +145,9 @@ fn usual_max_faces() -> u64 needs { std.sys.Env } {
 
 fn parse_options(args: [str], verb: Verb) -> Options needs { std.sys.Stdio } fails { Misuse } {
     let is_render = verb == .Render
-    let o = Options { file: "-", strict: true, json: false, unit: .None, chord_tol: .None, outs: [], whole_scene: false, pivot: .Origin, smooth_deg: .None, renders: [], shot: Shot {}, verb, critique: verb == .Lint, lint: LintOptions {}, max_faces: .None, max_bytes: .None, disk: Disk.new() }
+    let o = Options { file: "-", strict: true, json: false, unit: .None, chord_tol: .None, outs: [], whole_scene: false, pivot: .Origin, smooth_deg: .None, renders: [], shot: Shot {}, camera: .None, frames: 0, verb, critique: verb == .Lint, lint: LintOptions {}, max_faces: .None, max_bytes: .None, disk: Disk.new() }
     let has_raw_box = false
+    let has_preset = false
     let lists_apart = false
     let tolerance = Option<f64>.None
     let ended = false
@@ -175,22 +183,37 @@ fn parse_options(args: [str], verb: Verb) -> Options needs { std.sys.Stdio } fai
                 i += 1
             }
             "--view" => {
+                has_preset = true
                 o.shot.view = value_of(args, i - 1, "value (quad|front|back|right|left|top|iso)")?
                 i += 1
             }
             "--mode" => {
+                has_preset = true
                 let name = value_of(args, i - 1, "value (shaded|section|wire|scale)")?
                 o.shot.look = Look.parse(name) catch { Fault { msg, .. } => fail Misuse { why: msg } }
                 i += 1
             }
             "--size" => {
+                has_preset = true
                 let n = parse_pixels(value_of(args, i - 1, "pixel integer")?)?
                 if preview_size(n) != n { std.sys.Stdio.eprintln("WARN: --size $n is outside 128 to 2048; previews are rendered at ${preview_size(n)} px") }
                 o.shot.size = n
                 i += 1
             }
-            "--aa" => { o.shot.is_fine = true }
-            "--camera" | "--turntable" if is_render => fail not_yet(a)
+            "--aa" => {
+                has_preset = true
+                o.shot.is_fine = true
+            }
+            "--camera" if is_render => {
+                o.camera = .Some(value_of(args, i - 1, "a JSON file")?)
+                i += 1
+            }
+            "--turntable" if is_render => {
+                let text = value_of(args, i - 1, "a positive frame count (e.g. --turntable 36)")?
+                o.frames = count_in(text)
+                if o.frames == 0 || o.frames > 3600 { fail Misuse { why: "--turntable must be an integer in 1..=3600 (got '$text')" } }
+                i += 1
+            }
             "--draw" | "--callouts" | "--fit" => fail not_yet(a)
             "--no-fs" => { o.disk.is_open = false }
             "--allow-import-dir" | "--fs-root" => {
@@ -249,8 +272,10 @@ fn parse_options(args: [str], verb: Verb) -> Options needs { std.sys.Stdio } fai
             _ => fail Misuse { why: "unknown flag '$a'. Run `sculta --help`." }
         }
     }
-    if is_render && o.renders.is_empty() { fail Misuse { why: "`sculta render` requires `--out preview.png` or `--turntable N`" } }
+    if is_render && o.renders.is_empty() && o.frames == 0 { fail Misuse { why: "`sculta render` requires `--out preview.png` or `--turntable N`" } }
+    if has_preset && o.camera is .Some(_) { fail Misuse { why: "--camera supplies both view and image dimensions" } }
     for path in o.renders {
+        if o.frames > 0 { break }
         if extension_of(path) != "png" { fail Misuse { why: "${if is_render { "--out" } else { "--render" }} expects a .png path (got '$path')" } }
     }
     o.lint.has_raw_box = has_raw_box

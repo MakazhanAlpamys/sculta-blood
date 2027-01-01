@@ -1,0 +1,6 @@
+# A room with things in it, seen from outside and from within.
+walls = box(8, 8, 3) | shell(0.2, open_top=true) | mat("plaster", (0.85, 0.82, 0.77), roughness=0.9)
+room = walls | cut(box(1.2, 1, 2.2) | move(0, -4, -0.3))
+table = cyl(1, 0.1, segs=48) | move(0, 0, -0.5) | add(cyl(0.1, 0.9, segs=16) | move(0, 0, -0.95)) | mat("wood", (0.54, 0.35, 0.17))
+globe = sphere(0.4, segs=32, rings=16) | mat("glass", (0.3, 0.6, 1, 0.4), roughness=0.1)
+lamp = cone(0.5, 0.2, 0.4, segs=24) | move(1.8, 1.5, 0.6) | mat("lamp", (1, 0.8, 0.33))

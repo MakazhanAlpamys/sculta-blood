@@ -1,0 +1,375 @@
+{
+ "exit": 0,
+ "runs": [
+  [
+   "render room.sculta --scene --camera outside.json -o room-outside.png",
+   0,
+   "OK [ms] parts=5\n- globe: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=0.264 bbox=[-0.40,-0.40,-0.40]..[0.40,0.40,0.40] size=[0.80,0.80,0.80]\n  tags: surface(512)\n- lamp: V=48 F=26 WT=ok NM=0 B=0 g=0 vol=0.162 bbox=[1.30,1.00,0.40]..[2.30,2.00,0.80] size=[1.00,1.00,0.40]\n  tags: bottom(1) side(24) top(1)\n- room: V=28 F=56 WT=ok NM=0 B=0 g=1 vol=29.708 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(4) bool:cavity(18) bottom(10) front(8) left(6) right(6) side(12) top(10)\n- table: V=128 F=252 WT=ok NM=0 B=0 g=0 vol=0.339 bbox=[-1.00,-1.00,-1.40]..[1.00,1.00,-0.45] size=[2.00,2.00,0.95]\n  tags: bottom(78) side(128) top(46)\n- walls: V=24 F=18 WT=ok NM=0 B=0 g=0 vol=30.272 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(1) bool:cavity(5) bottom(2) front(1) left(1) right(1) side(4) top(8)\ndiff: +globe (vol=0.264); +lamp (vol=0.162); +room (vol=29.708); +table (vol=0.339); +walls (vol=30.272)\n",
+   "NOTE: --scene includes 1 consumed helper part(s) [walls]; prefix helpers with '_' or call del() to omit them from multi-part exports.\n",
+   [
+    "room-outside.png"
+   ]
+  ],
+  [
+   "render room.sculta --scene --camera inside.json -o room-inside.png",
+   0,
+   "OK [ms] parts=5\n- globe: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=0.264 bbox=[-0.40,-0.40,-0.40]..[0.40,0.40,0.40] size=[0.80,0.80,0.80]\n  tags: surface(512)\n- lamp: V=48 F=26 WT=ok NM=0 B=0 g=0 vol=0.162 bbox=[1.30,1.00,0.40]..[2.30,2.00,0.80] size=[1.00,1.00,0.40]\n  tags: bottom(1) side(24) top(1)\n- room: V=28 F=56 WT=ok NM=0 B=0 g=1 vol=29.708 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(4) bool:cavity(18) bottom(10) front(8) left(6) right(6) side(12) top(10)\n- table: V=128 F=252 WT=ok NM=0 B=0 g=0 vol=0.339 bbox=[-1.00,-1.00,-1.40]..[1.00,1.00,-0.45] size=[2.00,2.00,0.95]\n  tags: bottom(78) side(128) top(46)\n- walls: V=24 F=18 WT=ok NM=0 B=0 g=0 vol=30.272 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(1) bool:cavity(5) bottom(2) front(1) left(1) right(1) side(4) top(8)\ndiff: +globe (vol=0.264); +lamp (vol=0.162); +room (vol=29.708); +table (vol=0.339); +walls (vol=30.272)\n",
+   "NOTE: --scene includes 1 consumed helper part(s) [walls]; prefix helpers with '_' or call del() to omit them from multi-part exports.\n",
+   [
+    "room-inside.png"
+   ]
+  ],
+  [
+   "render room.sculta --scene --camera in_table.json -o room-in_table.png",
+   0,
+   "OK [ms] parts=5\n- globe: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=0.264 bbox=[-0.40,-0.40,-0.40]..[0.40,0.40,0.40] size=[0.80,0.80,0.80]\n  tags: surface(512)\n- lamp: V=48 F=26 WT=ok NM=0 B=0 g=0 vol=0.162 bbox=[1.30,1.00,0.40]..[2.30,2.00,0.80] size=[1.00,1.00,0.40]\n  tags: bottom(1) side(24) top(1)\n- room: V=28 F=56 WT=ok NM=0 B=0 g=1 vol=29.708 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(4) bool:cavity(18) bottom(10) front(8) left(6) right(6) side(12) top(10)\n- table: V=128 F=252 WT=ok NM=0 B=0 g=0 vol=0.339 bbox=[-1.00,-1.00,-1.40]..[1.00,1.00,-0.45] size=[2.00,2.00,0.95]\n  tags: bottom(78) side(128) top(46)\n- walls: V=24 F=18 WT=ok NM=0 B=0 g=0 vol=30.272 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(1) bool:cavity(5) bottom(2) front(1) left(1) right(1) side(4) top(8)\ndiff: +globe (vol=0.264); +lamp (vol=0.162); +room (vol=29.708); +table (vol=0.339); +walls (vol=30.272)\n",
+   "NOTE: --scene includes 1 consumed helper part(s) [walls]; prefix helpers with '_' or call del() to omit them from multi-part exports.\n",
+   [
+    "room-in_table.png"
+   ]
+  ],
+  [
+   "render room.sculta --scene --camera in_globe.json -o room-in_globe.png",
+   0,
+   "OK [ms] parts=5\n- globe: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=0.264 bbox=[-0.40,-0.40,-0.40]..[0.40,0.40,0.40] size=[0.80,0.80,0.80]\n  tags: surface(512)\n- lamp: V=48 F=26 WT=ok NM=0 B=0 g=0 vol=0.162 bbox=[1.30,1.00,0.40]..[2.30,2.00,0.80] size=[1.00,1.00,0.40]\n  tags: bottom(1) side(24) top(1)\n- room: V=28 F=56 WT=ok NM=0 B=0 g=1 vol=29.708 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(4) bool:cavity(18) bottom(10) front(8) left(6) right(6) side(12) top(10)\n- table: V=128 F=252 WT=ok NM=0 B=0 g=0 vol=0.339 bbox=[-1.00,-1.00,-1.40]..[1.00,1.00,-0.45] size=[2.00,2.00,0.95]\n  tags: bottom(78) side(128) top(46)\n- walls: V=24 F=18 WT=ok NM=0 B=0 g=0 vol=30.272 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(1) bool:cavity(5) bottom(2) front(1) left(1) right(1) side(4) top(8)\ndiff: +globe (vol=0.264); +lamp (vol=0.162); +room (vol=29.708); +table (vol=0.339); +walls (vol=30.272)\n",
+   "NOTE: --scene includes 1 consumed helper part(s) [walls]; prefix helpers with '_' or call del() to omit them from multi-part exports.\n",
+   [
+    "room-in_globe.png"
+   ]
+  ],
+  [
+   "render room.sculta --scene --camera low.json -o room-low.png",
+   0,
+   "OK [ms] parts=5\n- globe: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=0.264 bbox=[-0.40,-0.40,-0.40]..[0.40,0.40,0.40] size=[0.80,0.80,0.80]\n  tags: surface(512)\n- lamp: V=48 F=26 WT=ok NM=0 B=0 g=0 vol=0.162 bbox=[1.30,1.00,0.40]..[2.30,2.00,0.80] size=[1.00,1.00,0.40]\n  tags: bottom(1) side(24) top(1)\n- room: V=28 F=56 WT=ok NM=0 B=0 g=1 vol=29.708 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(4) bool:cavity(18) bottom(10) front(8) left(6) right(6) side(12) top(10)\n- table: V=128 F=252 WT=ok NM=0 B=0 g=0 vol=0.339 bbox=[-1.00,-1.00,-1.40]..[1.00,1.00,-0.45] size=[2.00,2.00,0.95]\n  tags: bottom(78) side(128) top(46)\n- walls: V=24 F=18 WT=ok NM=0 B=0 g=0 vol=30.272 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(1) bool:cavity(5) bottom(2) front(1) left(1) right(1) side(4) top(8)\ndiff: +globe (vol=0.264); +lamp (vol=0.162); +room (vol=29.708); +table (vol=0.339); +walls (vol=30.272)\n",
+   "NOTE: --scene includes 1 consumed helper part(s) [walls]; prefix helpers with '_' or call del() to omit them from multi-part exports.\n",
+   [
+    "room-low.png"
+   ]
+  ],
+  [
+   "render room.sculta --scene --camera parallel.json -o room-parallel.png",
+   0,
+   "OK [ms] parts=5\n- globe: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=0.264 bbox=[-0.40,-0.40,-0.40]..[0.40,0.40,0.40] size=[0.80,0.80,0.80]\n  tags: surface(512)\n- lamp: V=48 F=26 WT=ok NM=0 B=0 g=0 vol=0.162 bbox=[1.30,1.00,0.40]..[2.30,2.00,0.80] size=[1.00,1.00,0.40]\n  tags: bottom(1) side(24) top(1)\n- room: V=28 F=56 WT=ok NM=0 B=0 g=1 vol=29.708 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(4) bool:cavity(18) bottom(10) front(8) left(6) right(6) side(12) top(10)\n- table: V=128 F=252 WT=ok NM=0 B=0 g=0 vol=0.339 bbox=[-1.00,-1.00,-1.40]..[1.00,1.00,-0.45] size=[2.00,2.00,0.95]\n  tags: bottom(78) side(128) top(46)\n- walls: V=24 F=18 WT=ok NM=0 B=0 g=0 vol=30.272 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(1) bool:cavity(5) bottom(2) front(1) left(1) right(1) side(4) top(8)\ndiff: +globe (vol=0.264); +lamp (vol=0.162); +room (vol=29.708); +table (vol=0.339); +walls (vol=30.272)\n",
+   "NOTE: --scene includes 1 consumed helper part(s) [walls]; prefix helpers with '_' or call del() to omit them from multi-part exports.\n",
+   [
+    "room-parallel.png"
+   ]
+  ],
+  [
+   "render room.sculta --scene --camera cutting.json -o room-cutting.png",
+   0,
+   "OK [ms] parts=5\n- globe: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=0.264 bbox=[-0.40,-0.40,-0.40]..[0.40,0.40,0.40] size=[0.80,0.80,0.80]\n  tags: surface(512)\n- lamp: V=48 F=26 WT=ok NM=0 B=0 g=0 vol=0.162 bbox=[1.30,1.00,0.40]..[2.30,2.00,0.80] size=[1.00,1.00,0.40]\n  tags: bottom(1) side(24) top(1)\n- room: V=28 F=56 WT=ok NM=0 B=0 g=1 vol=29.708 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(4) bool:cavity(18) bottom(10) front(8) left(6) right(6) side(12) top(10)\n- table: V=128 F=252 WT=ok NM=0 B=0 g=0 vol=0.339 bbox=[-1.00,-1.00,-1.40]..[1.00,1.00,-0.45] size=[2.00,2.00,0.95]\n  tags: bottom(78) side(128) top(46)\n- walls: V=24 F=18 WT=ok NM=0 B=0 g=0 vol=30.272 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(1) bool:cavity(5) bottom(2) front(1) left(1) right(1) side(4) top(8)\ndiff: +globe (vol=0.264); +lamp (vol=0.162); +room (vol=29.708); +table (vol=0.339); +walls (vol=30.272)\n",
+   "NOTE: --scene includes 1 consumed helper part(s) [walls]; prefix helpers with '_' or call del() to omit them from multi-part exports.\n",
+   [
+    "room-cutting.png"
+   ]
+  ],
+  [
+   "render room.sculta --scene --camera close_up.json -o room-close_up.png",
+   0,
+   "OK [ms] parts=5\n- globe: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=0.264 bbox=[-0.40,-0.40,-0.40]..[0.40,0.40,0.40] size=[0.80,0.80,0.80]\n  tags: surface(512)\n- lamp: V=48 F=26 WT=ok NM=0 B=0 g=0 vol=0.162 bbox=[1.30,1.00,0.40]..[2.30,2.00,0.80] size=[1.00,1.00,0.40]\n  tags: bottom(1) side(24) top(1)\n- room: V=28 F=56 WT=ok NM=0 B=0 g=1 vol=29.708 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(4) bool:cavity(18) bottom(10) front(8) left(6) right(6) side(12) top(10)\n- table: V=128 F=252 WT=ok NM=0 B=0 g=0 vol=0.339 bbox=[-1.00,-1.00,-1.40]..[1.00,1.00,-0.45] size=[2.00,2.00,0.95]\n  tags: bottom(78) side(128) top(46)\n- walls: V=24 F=18 WT=ok NM=0 B=0 g=0 vol=30.272 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(1) bool:cavity(5) bottom(2) front(1) left(1) right(1) side(4) top(8)\ndiff: +globe (vol=0.264); +lamp (vol=0.162); +room (vol=29.708); +table (vol=0.339); +walls (vol=30.272)\n",
+   "NOTE: --scene includes 1 consumed helper part(s) [walls]; prefix helpers with '_' or call del() to omit them from multi-part exports.\n",
+   [
+    "room-close_up.png"
+   ]
+  ],
+  [
+   "render room.sculta --scene --camera far_lens.json -o room-far_lens.png",
+   0,
+   "OK [ms] parts=5\n- globe: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=0.264 bbox=[-0.40,-0.40,-0.40]..[0.40,0.40,0.40] size=[0.80,0.80,0.80]\n  tags: surface(512)\n- lamp: V=48 F=26 WT=ok NM=0 B=0 g=0 vol=0.162 bbox=[1.30,1.00,0.40]..[2.30,2.00,0.80] size=[1.00,1.00,0.40]\n  tags: bottom(1) side(24) top(1)\n- room: V=28 F=56 WT=ok NM=0 B=0 g=1 vol=29.708 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(4) bool:cavity(18) bottom(10) front(8) left(6) right(6) side(12) top(10)\n- table: V=128 F=252 WT=ok NM=0 B=0 g=0 vol=0.339 bbox=[-1.00,-1.00,-1.40]..[1.00,1.00,-0.45] size=[2.00,2.00,0.95]\n  tags: bottom(78) side(128) top(46)\n- walls: V=24 F=18 WT=ok NM=0 B=0 g=0 vol=30.272 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(1) bool:cavity(5) bottom(2) front(1) left(1) right(1) side(4) top(8)\ndiff: +globe (vol=0.264); +lamp (vol=0.162); +room (vol=29.708); +table (vol=0.339); +walls (vol=30.272)\n",
+   "NOTE: --scene includes 1 consumed helper part(s) [walls]; prefix helpers with '_' or call del() to omit them from multi-part exports.\n",
+   [
+    "room-far_lens.png"
+   ]
+  ],
+  [
+   "render room.sculta --scene --camera wide_lens.json -o room-wide_lens.png",
+   0,
+   "OK [ms] parts=5\n- globe: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=0.264 bbox=[-0.40,-0.40,-0.40]..[0.40,0.40,0.40] size=[0.80,0.80,0.80]\n  tags: surface(512)\n- lamp: V=48 F=26 WT=ok NM=0 B=0 g=0 vol=0.162 bbox=[1.30,1.00,0.40]..[2.30,2.00,0.80] size=[1.00,1.00,0.40]\n  tags: bottom(1) side(24) top(1)\n- room: V=28 F=56 WT=ok NM=0 B=0 g=1 vol=29.708 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(4) bool:cavity(18) bottom(10) front(8) left(6) right(6) side(12) top(10)\n- table: V=128 F=252 WT=ok NM=0 B=0 g=0 vol=0.339 bbox=[-1.00,-1.00,-1.40]..[1.00,1.00,-0.45] size=[2.00,2.00,0.95]\n  tags: bottom(78) side(128) top(46)\n- walls: V=24 F=18 WT=ok NM=0 B=0 g=0 vol=30.272 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(1) bool:cavity(5) bottom(2) front(1) left(1) right(1) side(4) top(8)\ndiff: +globe (vol=0.264); +lamp (vol=0.162); +room (vol=29.708); +table (vol=0.339); +walls (vol=30.272)\n",
+   "NOTE: --scene includes 1 consumed helper part(s) [walls]; prefix helpers with '_' or call del() to omit them from multi-part exports.\n",
+   [
+    "room-wide_lens.png"
+   ]
+  ],
+  [
+   "render room.sculta --scene --camera skewed.json -o room-skewed.png",
+   0,
+   "OK [ms] parts=5\n- globe: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=0.264 bbox=[-0.40,-0.40,-0.40]..[0.40,0.40,0.40] size=[0.80,0.80,0.80]\n  tags: surface(512)\n- lamp: V=48 F=26 WT=ok NM=0 B=0 g=0 vol=0.162 bbox=[1.30,1.00,0.40]..[2.30,2.00,0.80] size=[1.00,1.00,0.40]\n  tags: bottom(1) side(24) top(1)\n- room: V=28 F=56 WT=ok NM=0 B=0 g=1 vol=29.708 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(4) bool:cavity(18) bottom(10) front(8) left(6) right(6) side(12) top(10)\n- table: V=128 F=252 WT=ok NM=0 B=0 g=0 vol=0.339 bbox=[-1.00,-1.00,-1.40]..[1.00,1.00,-0.45] size=[2.00,2.00,0.95]\n  tags: bottom(78) side(128) top(46)\n- walls: V=24 F=18 WT=ok NM=0 B=0 g=0 vol=30.272 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(1) bool:cavity(5) bottom(2) front(1) left(1) right(1) side(4) top(8)\ndiff: +globe (vol=0.264); +lamp (vol=0.162); +room (vol=29.708); +table (vol=0.339); +walls (vol=30.272)\n",
+   "NOTE: --scene includes 1 consumed helper part(s) [walls]; prefix helpers with '_' or call del() to omit them from multi-part exports.\n",
+   [
+    "room-skewed.png"
+   ]
+  ],
+  [
+   "render painted.sculta --scene --camera outside.json -o painted-outside.png",
+   0,
+   "OK [ms] parts=3\n- ball: V=266 F=288 WT=ok NM=0 B=0 g=0 vol=2.084 bbox=[-1.80,-0.80,0.20]..[-0.20,0.80,1.80] size=[1.60,1.60,1.60]\n  tags: surface(288)\n- floor: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=7.200 bbox=[-3.00,-3.00,-0.10]..[3.00,3.00,0.10] size=[6.00,6.00,0.20]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\n- pane: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=0.600 bbox=[0.95,-1.50,0.20]..[1.05,1.50,2.20] size=[0.10,3.00,2.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +ball (vol=2.084); +floor (vol=7.200); +pane (vol=0.600)\n",
+   "",
+   [
+    "painted-outside.png"
+   ]
+  ],
+  [
+   "render painted.sculta --scene --camera inside.json -o painted-inside.png",
+   0,
+   "OK [ms] parts=3\n- ball: V=266 F=288 WT=ok NM=0 B=0 g=0 vol=2.084 bbox=[-1.80,-0.80,0.20]..[-0.20,0.80,1.80] size=[1.60,1.60,1.60]\n  tags: surface(288)\n- floor: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=7.200 bbox=[-3.00,-3.00,-0.10]..[3.00,3.00,0.10] size=[6.00,6.00,0.20]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\n- pane: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=0.600 bbox=[0.95,-1.50,0.20]..[1.05,1.50,2.20] size=[0.10,3.00,2.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +ball (vol=2.084); +floor (vol=7.200); +pane (vol=0.600)\n",
+   "",
+   [
+    "painted-inside.png"
+   ]
+  ],
+  [
+   "render painted.sculta --scene --camera in_table.json -o painted-in_table.png",
+   0,
+   "OK [ms] parts=3\n- ball: V=266 F=288 WT=ok NM=0 B=0 g=0 vol=2.084 bbox=[-1.80,-0.80,0.20]..[-0.20,0.80,1.80] size=[1.60,1.60,1.60]\n  tags: surface(288)\n- floor: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=7.200 bbox=[-3.00,-3.00,-0.10]..[3.00,3.00,0.10] size=[6.00,6.00,0.20]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\n- pane: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=0.600 bbox=[0.95,-1.50,0.20]..[1.05,1.50,2.20] size=[0.10,3.00,2.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +ball (vol=2.084); +floor (vol=7.200); +pane (vol=0.600)\n",
+   "",
+   [
+    "painted-in_table.png"
+   ]
+  ],
+  [
+   "render painted.sculta --scene --camera in_globe.json -o painted-in_globe.png",
+   0,
+   "OK [ms] parts=3\n- ball: V=266 F=288 WT=ok NM=0 B=0 g=0 vol=2.084 bbox=[-1.80,-0.80,0.20]..[-0.20,0.80,1.80] size=[1.60,1.60,1.60]\n  tags: surface(288)\n- floor: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=7.200 bbox=[-3.00,-3.00,-0.10]..[3.00,3.00,0.10] size=[6.00,6.00,0.20]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\n- pane: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=0.600 bbox=[0.95,-1.50,0.20]..[1.05,1.50,2.20] size=[0.10,3.00,2.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +ball (vol=2.084); +floor (vol=7.200); +pane (vol=0.600)\n",
+   "",
+   [
+    "painted-in_globe.png"
+   ]
+  ],
+  [
+   "render painted.sculta --scene --camera low.json -o painted-low.png",
+   0,
+   "OK [ms] parts=3\n- ball: V=266 F=288 WT=ok NM=0 B=0 g=0 vol=2.084 bbox=[-1.80,-0.80,0.20]..[-0.20,0.80,1.80] size=[1.60,1.60,1.60]\n  tags: surface(288)\n- floor: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=7.200 bbox=[-3.00,-3.00,-0.10]..[3.00,3.00,0.10] size=[6.00,6.00,0.20]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\n- pane: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=0.600 bbox=[0.95,-1.50,0.20]..[1.05,1.50,2.20] size=[0.10,3.00,2.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +ball (vol=2.084); +floor (vol=7.200); +pane (vol=0.600)\n",
+   "",
+   [
+    "painted-low.png"
+   ]
+  ],
+  [
+   "render painted.sculta --scene --camera parallel.json -o painted-parallel.png",
+   0,
+   "OK [ms] parts=3\n- ball: V=266 F=288 WT=ok NM=0 B=0 g=0 vol=2.084 bbox=[-1.80,-0.80,0.20]..[-0.20,0.80,1.80] size=[1.60,1.60,1.60]\n  tags: surface(288)\n- floor: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=7.200 bbox=[-3.00,-3.00,-0.10]..[3.00,3.00,0.10] size=[6.00,6.00,0.20]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\n- pane: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=0.600 bbox=[0.95,-1.50,0.20]..[1.05,1.50,2.20] size=[0.10,3.00,2.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +ball (vol=2.084); +floor (vol=7.200); +pane (vol=0.600)\n",
+   "",
+   [
+    "painted-parallel.png"
+   ]
+  ],
+  [
+   "render painted.sculta --scene --camera cutting.json -o painted-cutting.png",
+   0,
+   "OK [ms] parts=3\n- ball: V=266 F=288 WT=ok NM=0 B=0 g=0 vol=2.084 bbox=[-1.80,-0.80,0.20]..[-0.20,0.80,1.80] size=[1.60,1.60,1.60]\n  tags: surface(288)\n- floor: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=7.200 bbox=[-3.00,-3.00,-0.10]..[3.00,3.00,0.10] size=[6.00,6.00,0.20]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\n- pane: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=0.600 bbox=[0.95,-1.50,0.20]..[1.05,1.50,2.20] size=[0.10,3.00,2.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +ball (vol=2.084); +floor (vol=7.200); +pane (vol=0.600)\n",
+   "",
+   [
+    "painted-cutting.png"
+   ]
+  ],
+  [
+   "render painted.sculta --scene --camera close_up.json -o painted-close_up.png",
+   0,
+   "OK [ms] parts=3\n- ball: V=266 F=288 WT=ok NM=0 B=0 g=0 vol=2.084 bbox=[-1.80,-0.80,0.20]..[-0.20,0.80,1.80] size=[1.60,1.60,1.60]\n  tags: surface(288)\n- floor: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=7.200 bbox=[-3.00,-3.00,-0.10]..[3.00,3.00,0.10] size=[6.00,6.00,0.20]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\n- pane: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=0.600 bbox=[0.95,-1.50,0.20]..[1.05,1.50,2.20] size=[0.10,3.00,2.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +ball (vol=2.084); +floor (vol=7.200); +pane (vol=0.600)\n",
+   "",
+   [
+    "painted-close_up.png"
+   ]
+  ],
+  [
+   "render painted.sculta --scene --camera far_lens.json -o painted-far_lens.png",
+   0,
+   "OK [ms] parts=3\n- ball: V=266 F=288 WT=ok NM=0 B=0 g=0 vol=2.084 bbox=[-1.80,-0.80,0.20]..[-0.20,0.80,1.80] size=[1.60,1.60,1.60]\n  tags: surface(288)\n- floor: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=7.200 bbox=[-3.00,-3.00,-0.10]..[3.00,3.00,0.10] size=[6.00,6.00,0.20]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\n- pane: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=0.600 bbox=[0.95,-1.50,0.20]..[1.05,1.50,2.20] size=[0.10,3.00,2.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +ball (vol=2.084); +floor (vol=7.200); +pane (vol=0.600)\n",
+   "",
+   [
+    "painted-far_lens.png"
+   ]
+  ],
+  [
+   "render painted.sculta --scene --camera wide_lens.json -o painted-wide_lens.png",
+   0,
+   "OK [ms] parts=3\n- ball: V=266 F=288 WT=ok NM=0 B=0 g=0 vol=2.084 bbox=[-1.80,-0.80,0.20]..[-0.20,0.80,1.80] size=[1.60,1.60,1.60]\n  tags: surface(288)\n- floor: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=7.200 bbox=[-3.00,-3.00,-0.10]..[3.00,3.00,0.10] size=[6.00,6.00,0.20]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\n- pane: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=0.600 bbox=[0.95,-1.50,0.20]..[1.05,1.50,2.20] size=[0.10,3.00,2.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +ball (vol=2.084); +floor (vol=7.200); +pane (vol=0.600)\n",
+   "",
+   [
+    "painted-wide_lens.png"
+   ]
+  ],
+  [
+   "render painted.sculta --scene --camera skewed.json -o painted-skewed.png",
+   0,
+   "OK [ms] parts=3\n- ball: V=266 F=288 WT=ok NM=0 B=0 g=0 vol=2.084 bbox=[-1.80,-0.80,0.20]..[-0.20,0.80,1.80] size=[1.60,1.60,1.60]\n  tags: surface(288)\n- floor: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=7.200 bbox=[-3.00,-3.00,-0.10]..[3.00,3.00,0.10] size=[6.00,6.00,0.20]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\n- pane: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=0.600 bbox=[0.95,-1.50,0.20]..[1.05,1.50,2.20] size=[0.10,3.00,2.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +ball (vol=2.084); +floor (vol=7.200); +pane (vol=0.600)\n",
+   "",
+   [
+    "painted-skewed.png"
+   ]
+  ],
+  [
+   "render smooth.sculta --scene --camera outside.json -o smooth-outside.png",
+   0,
+   "OK [ms] parts=4\n- a: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-4.00,-1.00,-2.00]..[-2.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- b: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-1.00,-1.00,-2.00]..[1.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- c: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[2.00,-1.00,-2.00]..[4.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- d: V=288 F=288 WT=ok NM=0 B=0 g=1 vol=4.472 bbox=[-1.90,2.10,-0.40]..[1.90,5.90,0.40] size=[3.80,3.80,0.80]\n  tags: surface(288)\ndiff: +a (vol=12.000); +b (vol=12.000); +c (vol=12.000); +d (vol=4.472)\n",
+   "",
+   [
+    "smooth-outside.png"
+   ]
+  ],
+  [
+   "render smooth.sculta --scene --camera inside.json -o smooth-inside.png",
+   0,
+   "OK [ms] parts=4\n- a: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-4.00,-1.00,-2.00]..[-2.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- b: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-1.00,-1.00,-2.00]..[1.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- c: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[2.00,-1.00,-2.00]..[4.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- d: V=288 F=288 WT=ok NM=0 B=0 g=1 vol=4.472 bbox=[-1.90,2.10,-0.40]..[1.90,5.90,0.40] size=[3.80,3.80,0.80]\n  tags: surface(288)\ndiff: +a (vol=12.000); +b (vol=12.000); +c (vol=12.000); +d (vol=4.472)\n",
+   "",
+   [
+    "smooth-inside.png"
+   ]
+  ],
+  [
+   "render smooth.sculta --scene --camera in_table.json -o smooth-in_table.png",
+   0,
+   "OK [ms] parts=4\n- a: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-4.00,-1.00,-2.00]..[-2.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- b: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-1.00,-1.00,-2.00]..[1.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- c: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[2.00,-1.00,-2.00]..[4.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- d: V=288 F=288 WT=ok NM=0 B=0 g=1 vol=4.472 bbox=[-1.90,2.10,-0.40]..[1.90,5.90,0.40] size=[3.80,3.80,0.80]\n  tags: surface(288)\ndiff: +a (vol=12.000); +b (vol=12.000); +c (vol=12.000); +d (vol=4.472)\n",
+   "",
+   [
+    "smooth-in_table.png"
+   ]
+  ],
+  [
+   "render smooth.sculta --scene --camera in_globe.json -o smooth-in_globe.png",
+   0,
+   "OK [ms] parts=4\n- a: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-4.00,-1.00,-2.00]..[-2.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- b: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-1.00,-1.00,-2.00]..[1.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- c: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[2.00,-1.00,-2.00]..[4.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- d: V=288 F=288 WT=ok NM=0 B=0 g=1 vol=4.472 bbox=[-1.90,2.10,-0.40]..[1.90,5.90,0.40] size=[3.80,3.80,0.80]\n  tags: surface(288)\ndiff: +a (vol=12.000); +b (vol=12.000); +c (vol=12.000); +d (vol=4.472)\n",
+   "",
+   [
+    "smooth-in_globe.png"
+   ]
+  ],
+  [
+   "render smooth.sculta --scene --camera low.json -o smooth-low.png",
+   0,
+   "OK [ms] parts=4\n- a: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-4.00,-1.00,-2.00]..[-2.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- b: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-1.00,-1.00,-2.00]..[1.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- c: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[2.00,-1.00,-2.00]..[4.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- d: V=288 F=288 WT=ok NM=0 B=0 g=1 vol=4.472 bbox=[-1.90,2.10,-0.40]..[1.90,5.90,0.40] size=[3.80,3.80,0.80]\n  tags: surface(288)\ndiff: +a (vol=12.000); +b (vol=12.000); +c (vol=12.000); +d (vol=4.472)\n",
+   "",
+   [
+    "smooth-low.png"
+   ]
+  ],
+  [
+   "render smooth.sculta --scene --camera parallel.json -o smooth-parallel.png",
+   0,
+   "OK [ms] parts=4\n- a: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-4.00,-1.00,-2.00]..[-2.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- b: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-1.00,-1.00,-2.00]..[1.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- c: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[2.00,-1.00,-2.00]..[4.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- d: V=288 F=288 WT=ok NM=0 B=0 g=1 vol=4.472 bbox=[-1.90,2.10,-0.40]..[1.90,5.90,0.40] size=[3.80,3.80,0.80]\n  tags: surface(288)\ndiff: +a (vol=12.000); +b (vol=12.000); +c (vol=12.000); +d (vol=4.472)\n",
+   "",
+   [
+    "smooth-parallel.png"
+   ]
+  ],
+  [
+   "render smooth.sculta --scene --camera cutting.json -o smooth-cutting.png",
+   0,
+   "OK [ms] parts=4\n- a: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-4.00,-1.00,-2.00]..[-2.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- b: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-1.00,-1.00,-2.00]..[1.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- c: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[2.00,-1.00,-2.00]..[4.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- d: V=288 F=288 WT=ok NM=0 B=0 g=1 vol=4.472 bbox=[-1.90,2.10,-0.40]..[1.90,5.90,0.40] size=[3.80,3.80,0.80]\n  tags: surface(288)\ndiff: +a (vol=12.000); +b (vol=12.000); +c (vol=12.000); +d (vol=4.472)\n",
+   "",
+   [
+    "smooth-cutting.png"
+   ]
+  ],
+  [
+   "render smooth.sculta --scene --camera close_up.json -o smooth-close_up.png",
+   0,
+   "OK [ms] parts=4\n- a: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-4.00,-1.00,-2.00]..[-2.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- b: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-1.00,-1.00,-2.00]..[1.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- c: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[2.00,-1.00,-2.00]..[4.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- d: V=288 F=288 WT=ok NM=0 B=0 g=1 vol=4.472 bbox=[-1.90,2.10,-0.40]..[1.90,5.90,0.40] size=[3.80,3.80,0.80]\n  tags: surface(288)\ndiff: +a (vol=12.000); +b (vol=12.000); +c (vol=12.000); +d (vol=4.472)\n",
+   "",
+   [
+    "smooth-close_up.png"
+   ]
+  ],
+  [
+   "render smooth.sculta --scene --camera far_lens.json -o smooth-far_lens.png",
+   0,
+   "OK [ms] parts=4\n- a: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-4.00,-1.00,-2.00]..[-2.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- b: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-1.00,-1.00,-2.00]..[1.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- c: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[2.00,-1.00,-2.00]..[4.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- d: V=288 F=288 WT=ok NM=0 B=0 g=1 vol=4.472 bbox=[-1.90,2.10,-0.40]..[1.90,5.90,0.40] size=[3.80,3.80,0.80]\n  tags: surface(288)\ndiff: +a (vol=12.000); +b (vol=12.000); +c (vol=12.000); +d (vol=4.472)\n",
+   "",
+   [
+    "smooth-far_lens.png"
+   ]
+  ],
+  [
+   "render smooth.sculta --scene --camera wide_lens.json -o smooth-wide_lens.png",
+   0,
+   "OK [ms] parts=4\n- a: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-4.00,-1.00,-2.00]..[-2.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- b: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-1.00,-1.00,-2.00]..[1.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- c: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[2.00,-1.00,-2.00]..[4.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- d: V=288 F=288 WT=ok NM=0 B=0 g=1 vol=4.472 bbox=[-1.90,2.10,-0.40]..[1.90,5.90,0.40] size=[3.80,3.80,0.80]\n  tags: surface(288)\ndiff: +a (vol=12.000); +b (vol=12.000); +c (vol=12.000); +d (vol=4.472)\n",
+   "",
+   [
+    "smooth-wide_lens.png"
+   ]
+  ],
+  [
+   "render smooth.sculta --scene --camera skewed.json -o smooth-skewed.png",
+   0,
+   "OK [ms] parts=4\n- a: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-4.00,-1.00,-2.00]..[-2.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- b: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-1.00,-1.00,-2.00]..[1.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- c: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[2.00,-1.00,-2.00]..[4.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- d: V=288 F=288 WT=ok NM=0 B=0 g=1 vol=4.472 bbox=[-1.90,2.10,-0.40]..[1.90,5.90,0.40] size=[3.80,3.80,0.80]\n  tags: surface(288)\ndiff: +a (vol=12.000); +b (vol=12.000); +c (vol=12.000); +d (vol=4.472)\n",
+   "",
+   [
+    "smooth-skewed.png"
+   ]
+  ],
+  [
+   "render room.sculta --scene --camera tiny.json -o tiny.png",
+   0,
+   "OK [ms] parts=5\n- globe: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=0.264 bbox=[-0.40,-0.40,-0.40]..[0.40,0.40,0.40] size=[0.80,0.80,0.80]\n  tags: surface(512)\n- lamp: V=48 F=26 WT=ok NM=0 B=0 g=0 vol=0.162 bbox=[1.30,1.00,0.40]..[2.30,2.00,0.80] size=[1.00,1.00,0.40]\n  tags: bottom(1) side(24) top(1)\n- room: V=28 F=56 WT=ok NM=0 B=0 g=1 vol=29.708 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(4) bool:cavity(18) bottom(10) front(8) left(6) right(6) side(12) top(10)\n- table: V=128 F=252 WT=ok NM=0 B=0 g=0 vol=0.339 bbox=[-1.00,-1.00,-1.40]..[1.00,1.00,-0.45] size=[2.00,2.00,0.95]\n  tags: bottom(78) side(128) top(46)\n- walls: V=24 F=18 WT=ok NM=0 B=0 g=0 vol=30.272 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(1) bool:cavity(5) bottom(2) front(1) left(1) right(1) side(4) top(8)\ndiff: +globe (vol=0.264); +lamp (vol=0.162); +room (vol=29.708); +table (vol=0.339); +walls (vol=30.272)\n",
+   "NOTE: --scene includes 1 consumed helper part(s) [walls]; prefix helpers with '_' or call del() to omit them from multi-part exports.\n",
+   [
+    "tiny.png"
+   ]
+  ],
+  [
+   "render room.sculta --scene --camera pixel.json -o pixel.png",
+   0,
+   "OK [ms] parts=5\n- globe: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=0.264 bbox=[-0.40,-0.40,-0.40]..[0.40,0.40,0.40] size=[0.80,0.80,0.80]\n  tags: surface(512)\n- lamp: V=48 F=26 WT=ok NM=0 B=0 g=0 vol=0.162 bbox=[1.30,1.00,0.40]..[2.30,2.00,0.80] size=[1.00,1.00,0.40]\n  tags: bottom(1) side(24) top(1)\n- room: V=28 F=56 WT=ok NM=0 B=0 g=1 vol=29.708 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(4) bool:cavity(18) bottom(10) front(8) left(6) right(6) side(12) top(10)\n- table: V=128 F=252 WT=ok NM=0 B=0 g=0 vol=0.339 bbox=[-1.00,-1.00,-1.40]..[1.00,1.00,-0.45] size=[2.00,2.00,0.95]\n  tags: bottom(78) side(128) top(46)\n- walls: V=24 F=18 WT=ok NM=0 B=0 g=0 vol=30.272 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(1) bool:cavity(5) bottom(2) front(1) left(1) right(1) side(4) top(8)\ndiff: +globe (vol=0.264); +lamp (vol=0.162); +room (vol=29.708); +table (vol=0.339); +walls (vol=30.272)\n",
+   "NOTE: --scene includes 1 consumed helper part(s) [walls]; prefix helpers with '_' or call del() to omit them from multi-part exports.\n",
+   [
+    "pixel.png"
+   ]
+  ],
+  [
+   "render room.sculta --scene --camera strip.json -o strip.png",
+   0,
+   "OK [ms] parts=5\n- globe: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=0.264 bbox=[-0.40,-0.40,-0.40]..[0.40,0.40,0.40] size=[0.80,0.80,0.80]\n  tags: surface(512)\n- lamp: V=48 F=26 WT=ok NM=0 B=0 g=0 vol=0.162 bbox=[1.30,1.00,0.40]..[2.30,2.00,0.80] size=[1.00,1.00,0.40]\n  tags: bottom(1) side(24) top(1)\n- room: V=28 F=56 WT=ok NM=0 B=0 g=1 vol=29.708 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(4) bool:cavity(18) bottom(10) front(8) left(6) right(6) side(12) top(10)\n- table: V=128 F=252 WT=ok NM=0 B=0 g=0 vol=0.339 bbox=[-1.00,-1.00,-1.40]..[1.00,1.00,-0.45] size=[2.00,2.00,0.95]\n  tags: bottom(78) side(128) top(46)\n- walls: V=24 F=18 WT=ok NM=0 B=0 g=0 vol=30.272 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(1) bool:cavity(5) bottom(2) front(1) left(1) right(1) side(4) top(8)\ndiff: +globe (vol=0.264); +lamp (vol=0.162); +room (vol=29.708); +table (vol=0.339); +walls (vol=30.272)\n",
+   "NOTE: --scene includes 1 consumed helper part(s) [walls]; prefix helpers with '_' or call del() to omit them from multi-part exports.\n",
+   [
+    "strip.png"
+   ]
+  ],
+  [
+   "render room.sculta --scene --camera list.json -o list.png",
+   0,
+   "OK [ms] parts=5\n- globe: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=0.264 bbox=[-0.40,-0.40,-0.40]..[0.40,0.40,0.40] size=[0.80,0.80,0.80]\n  tags: surface(512)\n- lamp: V=48 F=26 WT=ok NM=0 B=0 g=0 vol=0.162 bbox=[1.30,1.00,0.40]..[2.30,2.00,0.80] size=[1.00,1.00,0.40]\n  tags: bottom(1) side(24) top(1)\n- room: V=28 F=56 WT=ok NM=0 B=0 g=1 vol=29.708 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(4) bool:cavity(18) bottom(10) front(8) left(6) right(6) side(12) top(10)\n- table: V=128 F=252 WT=ok NM=0 B=0 g=0 vol=0.339 bbox=[-1.00,-1.00,-1.40]..[1.00,1.00,-0.45] size=[2.00,2.00,0.95]\n  tags: bottom(78) side(128) top(46)\n- walls: V=24 F=18 WT=ok NM=0 B=0 g=0 vol=30.272 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(1) bool:cavity(5) bottom(2) front(1) left(1) right(1) side(4) top(8)\ndiff: +globe (vol=0.264); +lamp (vol=0.162); +room (vol=29.708); +table (vol=0.339); +walls (vol=30.272)\n",
+   "NOTE: --scene includes 1 consumed helper part(s) [walls]; prefix helpers with '_' or call del() to omit them from multi-part exports.\n",
+   [
+    "list.png"
+   ]
+  ],
+  [
+   "render room.sculta --scene --camera away.json -o away.png",
+   0,
+   "OK [ms] parts=5\n- globe: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=0.264 bbox=[-0.40,-0.40,-0.40]..[0.40,0.40,0.40] size=[0.80,0.80,0.80]\n  tags: surface(512)\n- lamp: V=48 F=26 WT=ok NM=0 B=0 g=0 vol=0.162 bbox=[1.30,1.00,0.40]..[2.30,2.00,0.80] size=[1.00,1.00,0.40]\n  tags: bottom(1) side(24) top(1)\n- room: V=28 F=56 WT=ok NM=0 B=0 g=1 vol=29.708 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(4) bool:cavity(18) bottom(10) front(8) left(6) right(6) side(12) top(10)\n- table: V=128 F=252 WT=ok NM=0 B=0 g=0 vol=0.339 bbox=[-1.00,-1.00,-1.40]..[1.00,1.00,-0.45] size=[2.00,2.00,0.95]\n  tags: bottom(78) side(128) top(46)\n- walls: V=24 F=18 WT=ok NM=0 B=0 g=0 vol=30.272 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(1) bool:cavity(5) bottom(2) front(1) left(1) right(1) side(4) top(8)\ndiff: +globe (vol=0.264); +lamp (vol=0.162); +room (vol=29.708); +table (vol=0.339); +walls (vol=30.272)\n",
+   "NOTE: --scene includes 1 consumed helper part(s) [walls]; prefix helpers with '_' or call del() to omit them from multi-part exports.\n",
+   [
+    "away.png"
+   ]
+  ],
+  [
+   "render room.sculta --camera outside.json -o a.png,b.png",
+   0,
+   "OK [ms] parts=5\n- globe: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=0.264 bbox=[-0.40,-0.40,-0.40]..[0.40,0.40,0.40] size=[0.80,0.80,0.80]\n  tags: surface(512)\n- lamp: V=48 F=26 WT=ok NM=0 B=0 g=0 vol=0.162 bbox=[1.30,1.00,0.40]..[2.30,2.00,0.80] size=[1.00,1.00,0.40]\n  tags: bottom(1) side(24) top(1)\n- room: V=28 F=56 WT=ok NM=0 B=0 g=1 vol=29.708 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(4) bool:cavity(18) bottom(10) front(8) left(6) right(6) side(12) top(10)\n- table: V=128 F=252 WT=ok NM=0 B=0 g=0 vol=0.339 bbox=[-1.00,-1.00,-1.40]..[1.00,1.00,-0.45] size=[2.00,2.00,0.95]\n  tags: bottom(78) side(128) top(46)\n- walls: V=24 F=18 WT=ok NM=0 B=0 g=0 vol=30.272 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(1) bool:cavity(5) bottom(2) front(1) left(1) right(1) side(4) top(8)\ndiff: +globe (vol=0.264); +lamp (vol=0.162); +room (vol=29.708); +table (vol=0.339); +walls (vol=30.272)\n",
+   "NOTE: scene has 5 objects, but exported/rendered only the last part ('lamp') because --scene was not set (omitted: globe, room, table, walls). Pass --scene to export/render all 5 objects together.\n",
+   [
+    "a.png,b.png"
+   ]
+  ],
+  [
+   "render room.sculta --camera outside.json -o a.png --json",
+   0,
+   "{\"ok\":true,\"boolean_approximate\":false,\"elapsed_ms\":0,\"parts\":{\"globe\":{\"verts\":482,\"edges\":992,\"faces\":512,\"tris\":960,\"euler\":2,\"genus\":0,\"watertight\":true,\"consistent_winding\":true,\"non_manifold_edges\":0,\"non_manifold_verts\":0,\"boundary_edges\":0,\"degenerate_faces\":0,\"nan_verts\":0,\"components\":1,\"signed_volume\":0.26380427141029394,\"volume\":0.26380427141029394,\"surface_area\":1.9945110541840985,\"bbox_min\":[-0.4,-0.4,-0.4],\"bbox_max\":[0.4,0.4,0.4],\"size\":[0.8,0.8,0.8],\"tags\":{\"surface\":512}},\"lamp\":{\"verts\":48,\"edges\":72,\"faces\":26,\"tris\":92,\"euler\":2,\"genus\":0,\"watertight\":true,\"consistent_winding\":true,\"non_manifold_edges\":0,\"non_manifold_verts\":0,\"boundary_edges\":0,\"degenerate_faces\":0,\"nan_verts\":0,\"components\":1,\"signed_volume\":0.16150308414397296,\"volume\":0.16150308414397296,\"surface_area\":1.9937427555494152,\"bbox_min\":[1.3,1.0,0.39999999999999997],\"bbox_max\":[2.3,2.0,0.8],\"size\":[0.9999999999999998,1.0,0.4000000000000001],\"tags\":{\"bottom\":1,\"side\":24,\"top\":1}},\"room\":{\"verts\":28,\"edges\":84,\"faces\":56,\"tris\":56,\"euler\":0,\"genus\":1,\"watertight\":true,\"consistent_winding\":true,\"non_manifold_edges\":0,\"non_manifold_verts\":0,\"boundary_edges\":0,\"degenerate_faces\":0,\"nan_verts\":0,\"components\":1,\"signed_volume\":29.70799999999993,\"volume\":29.70799999999993,\"surface_area\":305.49999999999983,\"bbox_min\":[-3.9999999999999996,-4.0,-1.4999999999999998],\"bbox_max\":[3.9999999999999996,3.999999999999999,1.4999999999999998],\"size\":[7.999999999999999,7.999999999999999,2.9999999999999996],\"tags\":{\"back\":4,\"bool:cavity\":18,\"bottom\":10,\"front\":8,\"left\":6,\"right\":6,\"side\":12,\"top\":10}},\"table\":{\"verts\":128,\"edges\":378,\"faces\":252,\"tris\":252,\"euler\":2,\"genus\":0,\"watertight\":true,\"consistent_winding\":true,\"non_manifold_edges\":0,\"non_manifold_verts\":0,\"boundary_edges\":0,\"degenerate_faces\":0,\"nan_verts\":0,\"components\":1,\"signed_volume\":0.33928533472894973,\"volume\":0.33928533472894973,\"surface_area\":7.423772943055709,\"bbox_min\":[-1.0,-1.0,-1.4],\"bbox_max\":[1.0,1.0,-0.45],\"size\":[2.0,2.0,0.95],\"tags\":{\"bottom\":78,\"side\":128,\"top\":46}},\"walls\":{\"verts\":24,\"edges\":40,\"faces\":18,\"tris\":44,\"euler\":2,\"genus\":0,\"watertight\":true,\"consistent_winding\":true,\"non_manifold_edges\":0,\"non_manifold_verts\":0,\"boundary_edges\":0,\"degenerate_faces\":0,\"nan_verts\":0,\"components\":1,\"signed_volume\":30.272000000000048,\"volume\":30.272000000000048,\"surface_area\":309.12,\"bbox_min\":[-4.0,-4.0,-1.5],\"bbox_max\":[4.0,4.0,1.5],\"size\":[8.0,8.0,3.0],\"tags\":{\"back\":1,\"bool:cavity\":5,\"bottom\":2,\"front\":1,\"left\":1,\"right\":1,\"side\":4,\"top\":8}}},\"diff\":\"+globe (vol=0.264); +lamp (vol=0.162); +room (vol=29.708); +table (vol=0.339); +walls (vol=30.272)\",\"warnings\":[\"scene has 5 objects, but exported/rendered only the last part ('lamp') because --scene was not set (omitted: globe, room, table, walls). Pass --scene to export/render all 5 objects together.\"],\"text\":\"OK [ms] parts=5\\n- globe: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=0.264 bbox=[-0.40,-0.40,-0.40]..[0.40,0.40,0.40] size=[0.80,0.80,0.80]\\n  tags: surface(512)\\n- lamp: V=48 F=26 WT=ok NM=0 B=0 g=0 vol=0.162 bbox=[1.30,1.00,0.40]..[2.30,2.00,0.80] size=[1.00,1.00,0.40]\\n  tags: bottom(1) side(24) top(1)\\n- room: V=28 F=56 WT=ok NM=0 B=0 g=1 vol=29.708 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\\n  tags: back(4) bool:cavity(18) bottom(10) front(8) left(6) right(6) side(12) top(10)\\n- table: V=128 F=252 WT=ok NM=0 B=0 g=0 vol=0.339 bbox=[-1.00,-1.00,-1.40]..[1.00,1.00,-0.45] size=[2.00,2.00,0.95]\\n  tags: bottom(78) side(128) top(46)\\n- walls: V=24 F=18 WT=ok NM=0 B=0 g=0 vol=30.272 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\\n  tags: back(1) bool:cavity(5) bottom(2) front(1) left(1) right(1) side(4) top(8)\\ndiff: +globe (vol=0.264); +lamp (vol=0.162); +room (vol=29.708); +table (vol=0.339); +walls (vol=30.272)\"}\n",
+   "NOTE: scene has 5 objects, but exported/rendered only the last part ('lamp') because --scene was not set (omitted: globe, room, table, walls). Pass --scene to export/render all 5 objects together.\n",
+   [
+    "a.png"
+   ]
+  ],
+  [
+   "render room.sculta --camera outside.json -o a.png --render b.png",
+   0,
+   "OK [ms] parts=5\n- globe: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=0.264 bbox=[-0.40,-0.40,-0.40]..[0.40,0.40,0.40] size=[0.80,0.80,0.80]\n  tags: surface(512)\n- lamp: V=48 F=26 WT=ok NM=0 B=0 g=0 vol=0.162 bbox=[1.30,1.00,0.40]..[2.30,2.00,0.80] size=[1.00,1.00,0.40]\n  tags: bottom(1) side(24) top(1)\n- room: V=28 F=56 WT=ok NM=0 B=0 g=1 vol=29.708 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(4) bool:cavity(18) bottom(10) front(8) left(6) right(6) side(12) top(10)\n- table: V=128 F=252 WT=ok NM=0 B=0 g=0 vol=0.339 bbox=[-1.00,-1.00,-1.40]..[1.00,1.00,-0.45] size=[2.00,2.00,0.95]\n  tags: bottom(78) side(128) top(46)\n- walls: V=24 F=18 WT=ok NM=0 B=0 g=0 vol=30.272 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(1) bool:cavity(5) bottom(2) front(1) left(1) right(1) side(4) top(8)\ndiff: +globe (vol=0.264); +lamp (vol=0.162); +room (vol=29.708); +table (vol=0.339); +walls (vol=30.272)\n",
+   "NOTE: scene has 5 objects, but exported/rendered only the last part ('lamp') because --scene was not set (omitted: globe, room, table, walls). Pass --scene to export/render all 5 objects together.\n",
+   [
+    "a.png",
+    "b.png"
+   ]
+  ]
+ ]
+}

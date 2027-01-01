@@ -1,0 +1,43 @@
+# Cameras around and inside a scene.
+render room.sculta --scene --camera outside.json -o room-outside.png
+render room.sculta --scene --camera inside.json -o room-inside.png
+render room.sculta --scene --camera in_table.json -o room-in_table.png
+render room.sculta --scene --camera in_globe.json -o room-in_globe.png
+render room.sculta --scene --camera low.json -o room-low.png
+render room.sculta --scene --camera parallel.json -o room-parallel.png
+render room.sculta --scene --camera cutting.json -o room-cutting.png
+render room.sculta --scene --camera close_up.json -o room-close_up.png
+render room.sculta --scene --camera far_lens.json -o room-far_lens.png
+render room.sculta --scene --camera wide_lens.json -o room-wide_lens.png
+render room.sculta --scene --camera skewed.json -o room-skewed.png
+render painted.sculta --scene --camera outside.json -o painted-outside.png
+render painted.sculta --scene --camera inside.json -o painted-inside.png
+render painted.sculta --scene --camera in_table.json -o painted-in_table.png
+render painted.sculta --scene --camera in_globe.json -o painted-in_globe.png
+render painted.sculta --scene --camera low.json -o painted-low.png
+render painted.sculta --scene --camera parallel.json -o painted-parallel.png
+render painted.sculta --scene --camera cutting.json -o painted-cutting.png
+render painted.sculta --scene --camera close_up.json -o painted-close_up.png
+render painted.sculta --scene --camera far_lens.json -o painted-far_lens.png
+render painted.sculta --scene --camera wide_lens.json -o painted-wide_lens.png
+render painted.sculta --scene --camera skewed.json -o painted-skewed.png
+render smooth.sculta --scene --camera outside.json -o smooth-outside.png
+render smooth.sculta --scene --camera inside.json -o smooth-inside.png
+render smooth.sculta --scene --camera in_table.json -o smooth-in_table.png
+render smooth.sculta --scene --camera in_globe.json -o smooth-in_globe.png
+render smooth.sculta --scene --camera low.json -o smooth-low.png
+render smooth.sculta --scene --camera parallel.json -o smooth-parallel.png
+render smooth.sculta --scene --camera cutting.json -o smooth-cutting.png
+render smooth.sculta --scene --camera close_up.json -o smooth-close_up.png
+render smooth.sculta --scene --camera far_lens.json -o smooth-far_lens.png
+render smooth.sculta --scene --camera wide_lens.json -o smooth-wide_lens.png
+render smooth.sculta --scene --camera skewed.json -o smooth-skewed.png
+# Small pictures, one of nothing and one of the last part only.
+render room.sculta --scene --camera tiny.json -o tiny.png
+render room.sculta --scene --camera pixel.json -o pixel.png
+render room.sculta --scene --camera strip.json -o strip.png
+render room.sculta --scene --camera list.json -o list.png
+render room.sculta --scene --camera away.json -o away.png
+render room.sculta --camera outside.json -o a.png,b.png
+render room.sculta --camera outside.json -o a.png --json
+render room.sculta --camera outside.json -o a.png --render b.png

@@ -108,17 +108,72 @@ fn Flank.advance(mut s: Flank) {
 struct Cover {
     pane: Pane
     sides: [Flank; 3]
+    /// Where the sides start and end, for a triangle too large for `Flank`, and the row to do next.
+    far: Option<([(i64, i64); 3], i64)>
+}
+
+/// Whether `a * b` is less or more than `c * d`, for products that do not fit 64 bits.
+fn compare_products(a: i64, b: i64, c: i64, d: i64) -> std.Ordering {
+    let (high, low) = wide_product(a, b)
+    let (other_high, other_low) = wide_product(c, d)
+    if high != other_high { return if high < other_high { .Less } else { .Greater } }
+    if low < other_low { .Less } else if low > other_low { .Greater } else { .Equal }
+}
+
+/// The upper and the lower half of a product.
+fn wide_product(a: i64, b: i64) -> (i64, u64) {
+    let x = a.to_u64()
+    let y = b.to_u64()
+    let high = std.u64.mul_hi(x, y).wrapping_sub(if a < 0 { y } else { 0 }).wrapping_sub(if b < 0 { x } else { 0 })
+    (high.to_i64(), x.wrapping_mul(y))
+}
+
+/// The columns from `lo` to `hi` of row `y` that lie inside all three sides.
+fn far_span(ends: [(i64, i64); 3], y: i64, lo: i64, hi: i64) -> (i64, i64) {
+    let a = lo
+    let b = hi + 1
+    for i in 0..3 {
+        let from = ends[i]
+        let to = ends[(i + 1) % 3]
+        let dx = to.0 - from.0
+        let dy = to.1 - from.1
+        if dy == 0 { continue }
+        // Find the column where the inside ends or begins.
+        let first = a
+        let last = std.num.max(a, b)
+        while first < last {
+            let x = (first + last) / 2
+            let order = compare_products(dx, y * 16 + 8 - from.1, dy, x * 16 + 8 - from.0)
+            let is_inside = order == .Greater || (order == .Equal && dy > 0)
+            if is_inside == (dy > 0) { first = x + 1 } else { last = x }
+        }
+        if dy > 0 { b = first } else { a = first }
+    }
+    (a, b)
 }
 
 @inline
 fn on_grid(p: [f32; 3]) -> (i64, i64) { ((p[0] * 16.0).round().to_i64(), (p[1] * 16.0).round().to_i64()) }
 
+/// Up to here sides can be followed in 64 bits, and up to there triangles are drawn at all.
+const NEAR_GRID: i64 = 1 << 24
+const FAR_GRID: i64 = 1 << 50
+
+@inline
+fn fits_grid(p: (i64, i64), limit: i64) -> bool { p.0 > -limit && p.0 < limit && p.1 > -limit && p.1 < limit }
+
 fn Cover.of(p: [[f32; 3]; 3], pane: Pane) -> Option<Cover> {
     let a = on_grid(p[0])
     let b = on_grid(p[1])
     let c = on_grid(p[2])
-    let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0)
-    if area == 0 { return .None }
+    let is_far = !(fits_grid(a, NEAR_GRID) && fits_grid(b, NEAR_GRID) && fits_grid(c, NEAR_GRID))
+    if is_far && !(fits_grid(a, FAR_GRID) && fits_grid(b, FAR_GRID) && fits_grid(c, FAR_GRID)) { return .None }
+    let order = if is_far {
+        compare_products(b.0 - a.0, c.1 - a.1, b.1 - a.1, c.0 - a.0)
+    } else {
+        ((b.0 - a.0) * (c.1 - a.1)).cmp((b.1 - a.1) * (c.0 - a.0))
+    }
+    if order == .Equal { return .None }
     let r = Pane {
         x0: (std.num.min(std.num.min(a.0, b.0), c.0) + 7) >> 4
         y0: (std.num.min(std.num.min(a.1, b.1), c.1) + 7) >> 4
@@ -126,7 +181,7 @@ fn Cover.of(p: [[f32; 3]; 3], pane: Pane) -> Option<Cover> {
         y1: ((std.num.max(std.num.max(a.1, b.1), c.1) - 8) >> 4) + 1
     }.meet(pane)
     if r.x0 >= r.x1 || r.y0 >= r.y1 { return .None }
-    let ends = if area < 0 { [a, c, b] } else { [a, b, c] }
+    let ends = if order == .Less { [a, c, b] } else { [a, b, c] }
     for i in 0..3 {
         let from = ends[i]
         let to = ends[(i + 1) % 3]
@@ -134,8 +189,9 @@ fn Cover.of(p: [[f32; 3]; 3], pane: Pane) -> Option<Cover> {
         if to.0 > from.0 { r.y0 = std.num.max(r.y0, (from.1 + 8) >> 4) } else { r.y1 = std.num.min(r.y1, ((from.1 - 8) >> 4) + 1) }
     }
     if r.y0 >= r.y1 { return .None }
+    if is_far { return .Some(Cover { pane: r, sides: [NO_FLANK, NO_FLANK, NO_FLANK], far: .Some((ends, r.y0)) }) }
     let y = r.y0 * 16 + 8
-    .Some(Cover { pane: r, sides: [Flank.of(ends[0], ends[1], y), Flank.of(ends[1], ends[2], y), Flank.of(ends[2], ends[0], y)] })
+    .Some(Cover { pane: r, sides: [Flank.of(ends[0], ends[1], y), Flank.of(ends[1], ends[2], y), Flank.of(ends[2], ends[0], y)], far: .None })
 }
 
 /// The first column of the current row and the one after its last, and go on to the next row.
@@ -143,6 +199,10 @@ fn Cover.of(p: [[f32; 3]; 3], pane: Pane) -> Option<Cover> {
 fn Cover.next(mut c: Cover) -> (i64, i64) {
     let lo = c.pane.x0
     let hi = c.pane.x1 - 1
+    if c.far is .Some((ends, y)) {
+        c.far = .Some((ends, y + 1))
+        return far_span(ends, y, lo, hi)
+    }
     for i in 0..3 {
         let s = c.sides[i]
         if s.dy > 0 { hi = std.num.min(hi, s.limit) }
@@ -395,8 +455,76 @@ fn Canvas.mix(mut c: Canvas, i: u64, z: f32, color: [f32; 3], alpha: f32) {
     }
 }
 
-/// A thin dark line on top of the surfaces it lies on.
-fn Canvas.line(mut c: Canvas, a: [f32; 3], b: [f32; 3], color: [u8; 3], pane: Pane) {
+/// How the colours (0 to 255) of a triangle change as a camera with perspective sees it: for every
+/// corner its share of a pixel, as a slope along the columns, one along the rows and a start.
+struct Glaze {
+    shares: [[f64; 3]; 3]
+    colors: [[f32; 3]; 3]
+}
+
+/// `nearness` is one over the distance of every corner.
+fn Glaze.of(p: [[f32; 3]; 3], nearness: [f64; 3], colors: [[f32; 3]; 3]) -> Glaze {
+    let area = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1])
+    let shares: [[f64; 3]; 3] = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]
+    for i in 0..3 {
+        let a = p[(i + 1) % 3]
+        let b = p[(i + 2) % 3]
+        let (ax, ay, bx, by) = (a[0].to_f64(), a[1].to_f64(), b[0].to_f64(), b[1].to_f64())
+        let k = nearness[i] * (if area < 0.0 { -1.0f64 } else { 1.0 })
+        shares[i] = [(ay - by) * k, (bx - ax) * k, (ax * by - ay * bx) * k]
+    }
+    Glaze { shares, colors }
+}
+
+fn Glaze.at(g: Glaze, x: i64, y: i64) -> [f32; 3] {
+    let w: [f64; 3] = [0.0, 0.0, 0.0]
+    for i in 0..3 {
+        let s = g.shares[i]
+        // The centre of a covered pixel can lie just outside.
+        w[i] = (s[0] * (x.to_f64() + 0.5) + s[1] * (y.to_f64() + 0.5) + s[2]).max(0.0)
+    }
+    let k = 1.0 / (w[0] + w[1] + w[2])
+    let u = (w[1] * k).to_f32()
+    let v = (w[2] * k).to_f32()
+    let c = g.colors
+    let out: [f32; 3] = [0.0, 0.0, 0.0]
+    for i in 0..3 {
+        let one = c[0][i] + u * (c[1][i] - c[0][i]) + v * (c[2][i] - c[0][i])
+        out[i] = if one.is_nan() { 0.0 } else { one }
+    }
+    out
+}
+
+/// `blend` with the colours of `g`.
+fn Canvas.glaze(mut c: Canvas, s: Shape, g: Glaze, alpha: f32) {
+    let cover = s.cover
+    let dz = s.depth.dx
+    let row = s.lower(s.depth)
+    for y in cover.pane.y0..cover.pane.y1 {
+        let (lo, hi) = cover.next()
+        let start = y.to_u64() * c.width
+        let whole = lo + std.num.max(hi - lo, 0) / 4 * 4
+        let from = row + (lo - s.slant.x).to_f32() * dz
+        let fours = [from, from + dz, from + dz * 2.0, from + dz * 3.0]
+        for x in lo..whole {
+            let k = ((x - lo) % 4).to_u64()
+            let i = start + x.to_u64()
+            if fours[k] < c.depth[i] { c.mix(i, fours[k], g.at(x, y), alpha) }
+            fours[k] += dz * 4.0
+        }
+        let one = row + (whole - s.slant.x).to_f32() * dz
+        for x in whole..hi {
+            let i = start + x.to_u64()
+            if one < c.depth[i] { c.mix(i, one, g.at(x, y), alpha) }
+            one += dz
+        }
+        row += s.depth.dy
+    }
+}
+
+/// A thin dark line on top of the surfaces it lies on. `sky` is the depth of things infinitely far
+/// away, if that is not infinite itself.
+fn Canvas.line(mut c: Canvas, a: [f32; 3], b: [f32; 3], color: [u8; 3], sky: f32, pane: Pane) {
     let dx = b[0] - a[0]
     let dy = b[1] - a[1]
     let steps = dx.abs().max(dy.abs()).ceil().to_i64()
@@ -408,7 +536,9 @@ fn Canvas.line(mut c: Canvas, a: [f32; 3], b: [f32; 3], color: [u8; 3], pane: Pa
         let y = (a[1] + dy * t).round().to_i64()
         if x < pane.x0 || x >= pane.x1 || y < pane.y0 || y >= pane.y1 { continue }
         let i = y.to_u64() * c.width + x.to_u64()
-        if a[2] + (b[2] - a[2]) * t - 0.0025 <= c.depth[i] + 0.001 {
+        let z = a[2] + (b[2] - a[2]) * t
+        let slack = (sky - z).clamp(0.0, 1.0)
+        if z - 0.0025 * slack <= c.depth[i] + 0.001 * slack {
             for j in 0..3 { c.rgb[i * 3 + j] = ((c.rgb[i * 3 + j].to_u32() * 3 + color[j].to_u32() * 5) / 8).to_u8() }
         }
     }
@@ -421,12 +551,49 @@ fn Canvas.outline(mut c: Canvas, pane: Pane) {
     for y in r.y0 + 1..r.y1 - 1 {
         let i = y.to_u64() * w + (r.x0 + 1).to_u64()
         let end = y.to_u64() * w + (r.x1 - 1).to_u64()
+        if r.x1 - r.x0 < 6 {
+            c.outline_narrow(i, end)
+            continue
+        }
         while i < end {
             // The last group of a row reaches back over pixels that are done.
             let done = i + 4 - std.num.min(i + 4, end)
             c.outline_four(i - done, done)
             i += 4
         }
+    }
+}
+
+/// `outline` for a row too short for groups.
+fn Canvas.outline_narrow(mut c: Canvas, from: u64, end: u64) {
+    let w = c.width
+    for i in from..end {
+        let z = c.depth[i]
+        if z > BEHIND { continue }
+        let farthest = z
+        let nearest = z
+        let hidden: f32 = 0.0
+        for at in [i - 1, i + 1, i - w, i + w, i - w - 1, i - w + 1, i + w - 1, i + w + 1] {
+            let near = c.depth[at]
+            farthest = farthest.max(near)
+            nearest = nearest.min(near)
+            if z - near > 0.0025 { hidden += z - near }
+        }
+        c.ink(i, farthest > BEHIND || z - nearest > 0.045, hidden)
+    }
+}
+
+/// Darken a pixel at an edge, or else one that is `hidden` from the light.
+@inline
+fn Canvas.ink(mut c: Canvas, i: u64, is_edge: bool, hidden: f32) {
+    let at = i * 3
+    if is_edge {
+        c.rgb[at] = ((c.rgb[at].to_u32() * 3 + 150) >> 3).to_u8()
+        c.rgb[at + 1] = ((c.rgb[at + 1].to_u32() * 3 + 190) >> 3).to_u8()
+        c.rgb[at + 2] = ((c.rgb[at + 2].to_u32() * 3 + 260) >> 3).to_u8()
+    } else {
+        let light = 1.0 - (hidden * 2.8).min(0.32)
+        for j in 0..3 { c.rgb[at + j] = (c.rgb[at + j].to_f32() * light).to_u8() }
     }
 }
 
@@ -457,16 +624,7 @@ fn Canvas.outline_four(mut c: Canvas, i: u64, done: u64) {
     let sums = std.simd.f32x4.to_array(hidden)
     for k in done..4 {
         let bit = k.to_u32()
-        if any >> bit & 1 == 0 { continue }
-        let at = (i + k) * 3
-        if edge >> bit & 1 == 1 {
-            c.rgb[at] = ((c.rgb[at].to_u32() * 3 + 150) >> 3).to_u8()
-            c.rgb[at + 1] = ((c.rgb[at + 1].to_u32() * 3 + 190) >> 3).to_u8()
-            c.rgb[at + 2] = ((c.rgb[at + 2].to_u32() * 3 + 260) >> 3).to_u8()
-        } else {
-            let light = 1.0 - (sums[k] * 2.8).min(0.32)
-            for j in 0..3 { c.rgb[at + j] = (c.rgb[at + j].to_f32() * light).to_u8() }
-        }
+        if any >> bit & 1 == 1 { c.ink(i + k, edge >> bit & 1 == 1, sums[k]) }
     }
 }
 

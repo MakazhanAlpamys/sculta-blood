@@ -319,6 +319,14 @@ fn Scene.single(mut s: Scene, part: Option<str>) -> (u32, str) fails { Fault } {
     fail unknown_part(s, name)
 }
 
+/// The mesh that a preview shows: the whole scene, or else one object as `Scene.single` finds it.
+fn Scene.seen(mut s: Scene, part: Option<str>, whole_scene: bool) -> Mesh fails { Fault } {
+    s.require_exact()?
+    if whole_scene { return s.merged()? }
+    let (id, _) = s.single(part)?
+    s.meshes.at(id).to_owned()
+}
+
 /// A preview of the whole scene, or else of one object as `Scene.single` finds it.
 fn Scene.preview(mut s: Scene, shot: Shot, part: Option<str>, whole_scene: bool) -> std.bytes.Bytes needs { Libm } fails { Fault } {
     s.require_exact()?

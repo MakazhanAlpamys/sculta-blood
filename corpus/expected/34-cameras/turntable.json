@@ -1,0 +1,65 @@
+{
+ "exit": 1,
+ "runs": [
+  [
+   "render room.sculta --scene --turntable 5 --size 200",
+   0,
+   "OK [ms] parts=5\n- globe: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=0.264 bbox=[-0.40,-0.40,-0.40]..[0.40,0.40,0.40] size=[0.80,0.80,0.80]\n  tags: surface(512)\n- lamp: V=48 F=26 WT=ok NM=0 B=0 g=0 vol=0.162 bbox=[1.30,1.00,0.40]..[2.30,2.00,0.80] size=[1.00,1.00,0.40]\n  tags: bottom(1) side(24) top(1)\n- room: V=28 F=56 WT=ok NM=0 B=0 g=1 vol=29.708 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(4) bool:cavity(18) bottom(10) front(8) left(6) right(6) side(12) top(10)\n- table: V=128 F=252 WT=ok NM=0 B=0 g=0 vol=0.339 bbox=[-1.00,-1.00,-1.40]..[1.00,1.00,-0.45] size=[2.00,2.00,0.95]\n  tags: bottom(78) side(128) top(46)\n- walls: V=24 F=18 WT=ok NM=0 B=0 g=0 vol=30.272 bbox=[-4.00,-4.00,-1.50]..[4.00,4.00,1.50] size=[8.00,8.00,3.00]\n  tags: back(1) bool:cavity(5) bottom(2) front(1) left(1) right(1) side(4) top(8)\ndiff: +globe (vol=0.264); +lamp (vol=0.162); +room (vol=29.708); +table (vol=0.339); +walls (vol=30.272)\n",
+   "",
+   [
+    "frames/frame_0000.png",
+    "frames/frame_0001.png",
+    "frames/frame_0002.png",
+    "frames/frame_0003.png",
+    "frames/frame_0004.png"
+   ]
+  ],
+  [
+   "render painted.sculta --scene --turntable 3 -o turn/table --size 96",
+   0,
+   "OK [ms] parts=3\n- ball: V=266 F=288 WT=ok NM=0 B=0 g=0 vol=2.084 bbox=[-1.80,-0.80,0.20]..[-0.20,0.80,1.80] size=[1.60,1.60,1.60]\n  tags: surface(288)\n- floor: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=7.200 bbox=[-3.00,-3.00,-0.10]..[3.00,3.00,0.10] size=[6.00,6.00,0.20]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\n- pane: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=0.600 bbox=[0.95,-1.50,0.20]..[1.05,1.50,2.20] size=[0.10,3.00,2.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +ball (vol=2.084); +floor (vol=7.200); +pane (vol=0.600)\n",
+   "WARN: --size 96 is outside 128 to 2048; previews are rendered at 128 px\n",
+   [
+    "turn/table/frame_0000.png",
+    "turn/table/frame_0001.png",
+    "turn/table/frame_0002.png"
+   ]
+  ],
+  [
+   "render smooth.sculta --turntable 1 --size 30 --json",
+   0,
+   "{\"ok\":true,\"boolean_approximate\":false,\"elapsed_ms\":0,\"parts\":{\"a\":{\"verts\":24,\"edges\":36,\"faces\":14,\"tris\":44,\"euler\":2,\"genus\":0,\"watertight\":true,\"consistent_winding\":true,\"non_manifold_edges\":0,\"non_manifold_verts\":0,\"boundary_edges\":0,\"degenerate_faces\":0,\"nan_verts\":0,\"components\":1,\"signed_volume\":12.0,\"volume\":12.0,\"surface_area\":30.846628329841995,\"bbox_min\":[-4.0,-1.0,-2.0],\"bbox_max\":[-2.0,1.0,2.0],\"size\":[2.0,2.0,4.0],\"tags\":{\"bottom\":1,\"side\":12,\"top\":1}},\"b\":{\"verts\":24,\"edges\":36,\"faces\":14,\"tris\":44,\"euler\":2,\"genus\":0,\"watertight\":true,\"consistent_winding\":true,\"non_manifold_edges\":0,\"non_manifold_verts\":0,\"boundary_edges\":0,\"degenerate_faces\":0,\"nan_verts\":0,\"components\":1,\"signed_volume\":12.0,\"volume\":12.0,\"surface_area\":30.84662832984199,\"bbox_min\":[-1.0,-1.0,-2.0],\"bbox_max\":[1.0,1.0,2.0],\"size\":[2.0,2.0,4.0],\"tags\":{\"bottom\":1,\"side\":12,\"top\":1}},\"c\":{\"verts\":24,\"edges\":36,\"faces\":14,\"tris\":44,\"euler\":2,\"genus\":0,\"watertight\":true,\"consistent_winding\":true,\"non_manifold_edges\":0,\"non_manifold_verts\":0,\"boundary_edges\":0,\"degenerate_faces\":0,\"nan_verts\":0,\"components\":1,\"signed_volume\":12.0,\"volume\":12.0,\"surface_area\":30.846628329841995,\"bbox_min\":[2.0,-1.0,-2.0],\"bbox_max\":[4.0,1.0,2.0],\"size\":[2.0,2.0,4.0],\"tags\":{\"bottom\":1,\"side\":12,\"top\":1}},\"d\":{\"verts\":288,\"edges\":576,\"faces\":288,\"tris\":576,\"euler\":0,\"genus\":1,\"watertight\":true,\"consistent_winding\":true,\"non_manifold_edges\":0,\"non_manifold_verts\":0,\"boundary_edges\":0,\"degenerate_faces\":0,\"nan_verts\":0,\"components\":1,\"signed_volume\":4.472393099371549,\"volume\":4.472393099371549,\"surface_area\":23.250801214341156,\"bbox_min\":[-1.9,2.1,-0.4],\"bbox_max\":[1.9,5.9,0.4],\"size\":[3.8,3.8000000000000003,0.8],\"tags\":{\"surface\":288}}},\"diff\":\"+a (vol=12.000); +b (vol=12.000); +c (vol=12.000); +d (vol=4.472)\",\"warnings\":[],\"text\":\"OK [ms] parts=4\\n- a: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-4.00,-1.00,-2.00]..[-2.00,1.00,2.00] size=[2.00,2.00,4.00]\\n  tags: bottom(1) side(12) top(1)\\n- b: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-1.00,-1.00,-2.00]..[1.00,1.00,2.00] size=[2.00,2.00,4.00]\\n  tags: bottom(1) side(12) top(1)\\n- c: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[2.00,-1.00,-2.00]..[4.00,1.00,2.00] size=[2.00,2.00,4.00]\\n  tags: bottom(1) side(12) top(1)\\n- d: V=288 F=288 WT=ok NM=0 B=0 g=1 vol=4.472 bbox=[-1.90,2.10,-0.40]..[1.90,5.90,0.40] size=[3.80,3.80,0.80]\\n  tags: surface(288)\\ndiff: +a (vol=12.000); +b (vol=12.000); +c (vol=12.000); +d (vol=4.472)\"}\n",
+   "WARN: --size 30 is outside 128 to 2048; previews are rendered at 128 px\n",
+   [
+    "frames/frame_0000.png"
+   ]
+  ],
+  [
+   "render smooth.sculta --turntable 2 --size 5000 -o big.png",
+   0,
+   "OK [ms] parts=4\n- a: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-4.00,-1.00,-2.00]..[-2.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- b: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-1.00,-1.00,-2.00]..[1.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- c: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[2.00,-1.00,-2.00]..[4.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- d: V=288 F=288 WT=ok NM=0 B=0 g=1 vol=4.472 bbox=[-1.90,2.10,-0.40]..[1.90,5.90,0.40] size=[3.80,3.80,0.80]\n  tags: surface(288)\ndiff: +a (vol=12.000); +b (vol=12.000); +c (vol=12.000); +d (vol=4.472)\n",
+   "WARN: --size 5000 is outside 128 to 2048; previews are rendered at 2048 px\nNOTE: scene has 4 objects, but exported/rendered only the last part ('d') because --scene was not set (omitted: a, b, c). Pass --scene to export/render all 4 objects together.\n",
+   [
+    "big.png/frame_0000.png",
+    "big.png/frame_0001.png"
+   ]
+  ],
+  [
+   "render smooth.sculta --turntable 2 -o outside.json",
+   1,
+   "",
+   "NOTE: scene has 4 objects, but exported/rendered only the last part ('d') because --scene was not set (omitted: a, b, c). Pass --scene to export/render all 4 objects together.\nERR: turntable render failed: operation failed: create outside.json: Cannot create a file when that file already exists. (os error 183)\n",
+   []
+  ],
+  [
+   "render smooth.sculta --turntable 2 --camera missing.json -o out --render other",
+   0,
+   "OK [ms] parts=4\n- a: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-4.00,-1.00,-2.00]..[-2.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- b: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-1.00,-1.00,-2.00]..[1.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- c: V=24 F=14 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[2.00,-1.00,-2.00]..[4.00,1.00,2.00] size=[2.00,2.00,4.00]\n  tags: bottom(1) side(12) top(1)\n- d: V=288 F=288 WT=ok NM=0 B=0 g=1 vol=4.472 bbox=[-1.90,2.10,-0.40]..[1.90,5.90,0.40] size=[3.80,3.80,0.80]\n  tags: surface(288)\ndiff: +a (vol=12.000); +b (vol=12.000); +c (vol=12.000); +d (vol=4.472)\n",
+   "NOTE: scene has 4 objects, but exported/rendered only the last part ('d') because --scene was not set (omitted: a, b, c). Pass --scene to export/render all 4 objects together.\n",
+   [
+    "out/frame_0000.png",
+    "out/frame_0001.png"
+   ]
+  ]
+ ]
+}

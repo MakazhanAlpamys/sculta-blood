@@ -1,0 +1,65 @@
+namespace sculta
+
+fn camera_says(text: str) -> str {
+    let c = read_camera(std.bytes.of_str(text)) catch { Fault { msg, .. } => return msg }
+    "${c.width} x ${c.height}"
+}
+
+test "a camera is read from JSON and mistakes are explained" {
+    let rest = "\"target\": [0, 0, 0], \"up\": [0, 0, 1], \"width\": 64, \"height\": 48"
+    assert(camera_says("{\"eye\": [9, 9, 9], $rest}") == "64 x 48")
+    assert(camera_says("[[9, 9, 9], [0, 0, 0], [0, 0, 1], 64, 48, null, 40]") == "64 x 48")
+    assert(camera_says("{}") == "missing field `eye` at line 1 column 2")
+    assert(camera_says("{\"eye\": [9, 9]}") == "invalid length 2, expected an array of length 3 at line 1 column 14")
+    assert(camera_says("{\"eye\": \"a\"}") == "invalid type: string \"a\", expected an array of length 3 at line 1 column 11")
+}
+
+test "a cut next to the eye keeps shared points and colours" {
+    provide { Libm } {
+        let m = Mesh.new()
+        for p in [V3 { x: -1.0, y: 0.0, z: 0.0 }, V3 { x: 1.0, y: 2.0, z: 0.0 }, V3 { x: -1.0, y: 2.0, z: 1.0 }, V3 { x: 1.0, y: 0.0, z: -1.0 }] { let _ = m.add_vert(p) }
+        let none = m.tag_set([])
+        m.add_face([0, 1, 2], none, 3, NO_SURFACE)
+        m.add_face([1, 0, 3], none, 4, NO_SURFACE)
+        m.set_colors(0, [[1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.0], [0.0, 1.0, 0.0, 1.0]])
+        let cam = Camera { eye: ZERO, target: V3 { x: 0.0, y: 10000.0, z: 0.0 }, up: Z_AXIS, width: 128, height: 128, span: .None, fov: .Some(90.0) }
+        // The camera cuts at y = 1.
+        let cut = m.in_front_of(Sight.of(cam, m.verts)?) ?? Mesh.new()
+        assert(cut.faces.len() == 2)
+        assert(cut.corners(0).len() == 4)
+        assert(cut.corners(1).len() == 3)
+        assert(cut.corners(0)[0] == cut.corners(1)[1])
+        assert(cut.verts.len() == 5)
+        let colors: Vec<[f32; 4]> = if cut.skin_of(0) is .Some(s) { s.colors.clone() } else { [] }
+        assert(colors == [[0.5, 0.0, 0.5, 0.5], [0.0, 0.0, 1.0, 1.0], [0.0, 1.0, 0.0, 1.0], [0.5, 0.5, 0.0, 0.5]])
+    }
+}
+
+test "products beyond 64 bits are compared" {
+    let big: i64 = 1 << 50
+    assert(compare_products(big, big, big, big - 1) == .Greater)
+    assert(compare_products(-big, big, big, -big) == .Equal)
+    assert(compare_products(-big, big, big, 1 - big) == .Less)
+    assert(compare_products(-big, -big, -1, big) == .Greater)
+}
+
+test "triangles of any size cover the same pixels" {
+    let pane = Pane { x0: 0, y0: 0, x1: 40, y1: 30 }
+    for k in [1i64, 3, 7] {
+        let ends: [(i64, i64); 3] = [(-37 * k, 21), (611, -90 * k), (150 * k, 470)]
+        let p = [[ends[0].0.to_f32() / 16.0, ends[0].1.to_f32() / 16.0, 0.0], [ends[1].0.to_f32() / 16.0, ends[1].1.to_f32() / 16.0, 0.0], [ends[2].0.to_f32() / 16.0, ends[2].1.to_f32() / 16.0, 0.0]]
+        let .Some(c) = Cover.of(p, pane) else { assert(false); return }
+        for y in c.pane.y0..c.pane.y1 {
+            let want = c.next()
+            let got = far_span(ends, y, c.pane.x0, c.pane.x1 - 1)
+            assert(want == got || (want.0 >= want.1 && got.0 >= got.1))
+        }
+    }
+}
+
+test "a turntable looks at the middle of the model" {
+    let c = provide { Libm } { Camera.around(Bounds { min: ZERO, max: V3 { x: 2.0, y: 4.0, z: 4.0 } }, 0, 4, 100) }
+    assert(c.target == V3 { x: 1.0, y: 2.0, z: 2.0 })
+    assert((c.eye.sub(c.target).length() - 8.4).abs() < 1e-9)
+    assert(c.eye.y == 2.0)
+}

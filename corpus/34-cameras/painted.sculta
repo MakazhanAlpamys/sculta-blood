@@ -1,0 +1,4 @@
+# Colours that change over large faces have to keep their place in perspective.
+floor = box(6, 6, 0.2) | vcolor(fn=(p, n) -> ((p[0] + 3) / 6, (p[1] + 3) / 6, 0.5))
+pane = box(0.1, 3, 2) | move(1, 0, 1.2) | vcolor(fn=(p, n) -> (0.2, (p[1] + 1.5) / 3, (p[2] + 1) / 4, 0.5))
+ball = sphere(0.8, segs=24, rings=12) | move(-1, 0, 1) | vcolor(fn=(p, n) -> (n[0] * 0.5 + 0.5, n[1] * 0.5 + 0.5, n[2] * 0.5 + 0.5))

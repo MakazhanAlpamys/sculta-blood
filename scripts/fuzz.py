@@ -631,9 +631,59 @@ def conversions(r):
     return "\n".join(lines) + "\n", files
 
 
-def resized(script, r):
+def camera(r, size):
+    """The JSON of a camera, which is often close to the model or inside it, and now and then wrong."""
+    def spot(k):
+        return [round(r.uniform(-k, k), r.randint(0, 4)) for _ in range(3)]
+    def place(k):
+        return [x * size for x in spot(k)]
+    c = {"eye": place(10 ** r.uniform(-1, 1.5)), "target": place(r.choice([0, 1, 1, 3])), "up": r.choice([[0, 0, 1], [0, 0, 1], [0, 1, 0], spot(1)])}
+    small = r.random() < 0.1
+    for side in ("width", "height"):
+        c[side] = r.randint(1, 9) if small else r.choice([r.randint(20, 400), r.randint(100, 700)])
+    if r.random() < 0.3:
+        c["ortho_height"] = size * round(10 ** r.uniform(-3 if r.random() < 0.2 else -0.5, 1.5), 4)
+    else:
+        c["fov_y_degrees"] = r.choice([r.randint(10, 100), r.randint(10, 100), 1, 0.01, 170, 179.9])
+    if r.random() < 0.1:
+        c[r.choice([*c, "ortho_height", "fov_y_degrees", "zoom"])] = r.choice([None, 0, -1, 2049, 1.5, "a\"b", [1, 2], [1, 2, 3, 4], [0, 0, 0], [1, "a", 2], True, {}, 1e300])
+    if r.random() < 0.05:
+        del c[r.choice([*c])]
+    text = json.dumps(list(c.values()) if r.random() < 0.05 else c, indent=r.choice([None, None, 2]))
+    if r.random() < 0.05:
+        at = r.randrange(len(text))
+        text = text[:at] + r.choice(["", ",", "}", "]", " ", '"', "1", "null"]) + text[at + r.randint(0, 2):]
+    return text
+
+
+def cameras(r):
+    """Commands of `render` with a camera or a turntable, and the files they read."""
+    files, lines = {}, []
+    for n in range(3):
+        script, size = r.choice([exports, coats, coats, forms, booleans, assembly])(r), 1
+        if RESIZE:
+            size = r.choice(SIZES)
+            script = resized(script, r, size)
+        files[f"m{n}.sculta"] = script.encode()
+        scene = r.choice([" --scene", ""])
+        for k in range(3):
+            files[f"c{n}{k}.json"] = camera(r, size).encode()
+            lines.append(f"render m{n}.sculta --no-strict --camera c{n}{k}.json -o o{n}{k}.png{scene}")
+        if r.random() < 0.3:
+            lines.append(f"render m{n}.sculta --no-strict --turntable {r.randint(1, 5)} --size {r.choice([64, 100, 200, 333])}{scene}" + r.choice(["", f" -o turn/{n}"]))
+    return "\n".join(lines) + "\n", files
+
+
+# These kinds get a folder of their own with the files that their commands read.
+COMMANDS = (conversions, cameras)
+
+
+SIZES = [1000, 1000, 25.4, 0.001, 300.7]
+
+
+def resized(script, r, k=None):
     """The script with its parts in another size, as models in millimetres have, and with more operations on them."""
-    k = r.choice([1000, 1000, 25.4, 0.001, 300.7])
+    k = k or r.choice(SIZES)
     lines = [script.rstrip()]
     for name in dict.fromkeys(re.findall(r"^([a-z_][a-z0-9_]*) = ", script, re.M)):
         more = r.choice([""] * 10 + [f" | cut(box({0.5 * k}, {3 * k}, {0.7 * k}) | rot(10, 20, 30))"] * 4
@@ -658,7 +708,7 @@ def check(script):
         out += compare_lint(script, "--no-strict " + random.Random(script.stem).choice(parity.LINTS)) + compare_lint(script, "")
     return want["exit"], out
 
-KINDS = {"models": models, "booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "warps": warps, "remakes": remakes, "drawings": drawings, "queries": queries, "fits": fits, "exports": exports, "coats": coats, "bisect": bisect,
+KINDS = {"models": models, "cameras": cameras, "booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "warps": warps, "remakes": remakes, "drawings": drawings, "queries": queries, "fits": fits, "exports": exports, "coats": coats, "bisect": bisect,
          "assembly": assembly, "mistakes": mistakes, "sessions": sessions, "conversions": conversions}
 
 def main():
@@ -671,10 +721,9 @@ def main():
     for seed in range(first, first + count):
         path = folder / f"{args[0]}{seed}.{'jsonl' if kind is sessions else 'sculta'}"
         made = kind(random.Random(seed))
-        if RESIZE:
+        if RESIZE and kind not in COMMANDS:
             made = resized(made, random.Random(seed))
-        if kind is conversions:
-            # Commands get a folder of their own with the files they read.
+        if kind in COMMANDS:
             made, files = made
             path = folder / path.stem / "commands.args"
             path.parent.mkdir()
@@ -688,12 +737,12 @@ def main():
             solids += code == 0
             if problems:
                 failed += 1
-                print(f"FAIL {path.parent.name if kind is conversions else path.stem}  " + "; ".join(problems[:3])[:240])
-            elif kind is conversions:
+                print(f"FAIL {path.parent.name if kind in COMMANDS else path.stem}  " + "; ".join(problems[:3])[:240])
+            elif kind in COMMANDS:
                 shutil.rmtree(path.parent)
             else:
                 path.unlink()
-    ran = "" if kind in (sessions, conversions) else f", {solids} scripts run without an error"
+    ran = "" if kind in (sessions, *COMMANDS) else f", {solids} scripts run without an error"
     print(f"\n{count - failed}/{count} match{ran}, {len(parity.WRITTEN)} files compared" + (f"; the others are in {folder}" if failed else ""))
     if not failed:
         folder.rmdir()

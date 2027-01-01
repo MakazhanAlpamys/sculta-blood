@@ -267,6 +267,10 @@ Done, with corpus folder and kind of `fuzz.py`:
   hundreds. With parts 1000 times larger or smaller and changed again after that, 4 of 13,000 scripts differed. Causes: the
   search for ears did not skip points far from the ear; a part that was scaled forgot that its shells do not overlap; and
   `bevel` on a broken mesh kept faces that upstream loses (a vertex with two separate fans). All fixed.
+- `sculta render --camera` and `--turntable` (`34-cameras`, `cameras`): `camera` (reading the JSON with the messages of serde,
+  `Sight`: where points lie on the picture, and cutting off what is next to the eye). `canvas` got `Glaze` (colours that keep
+  their place in perspective) and triangles that reach millions of pixels outside the picture. 2100 random sets of cameras
+  drew 17,000 pictures, all pixels are equal.
 
 Known differences of phase 6:
 - The sign of a zero in the bounding box of `--json`, where some vertices have 0 and others -0 (8 of 6000 mirrored parts that

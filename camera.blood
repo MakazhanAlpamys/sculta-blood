@@ -1,0 +1,310 @@
+namespace sculta
+
+/// A camera for one picture.
+@derive(Copy)
+struct Camera {
+    eye: V3
+    target: V3
+    up: V3
+    width: u64
+    height: u64
+    /// The height of what a camera without perspective sees.
+    span: Option<f64>
+    /// The vertical angle of view in degrees of a camera with perspective.
+    fov: Option<f64>
+}
+
+const CAMERA_FIELDS: [str; 7] = ["eye", "target", "up", "width", "height", "ortho_height", "fov_y_degrees"]
+const MAX_PICTURE: u64 = 2048
+
+/// The camera number `i` of `count` on a circle around a model with the bounds `b`.
+fn Camera.around(b: Bounds, i: u64, count: u64, size: u64) -> Camera needs { Libm } {
+    let center = b.center()
+    let far = (b.size().length() * 0.5).max(1e-3) * 2.8
+    let rise = to_radians(24.0)
+    let turn = std.f64.TAU * i.to_f64() / count.to_f64()
+    let r = far * Libm.cos(rise)
+    let eye = V3 { x: center.x + r * Libm.cos(turn), y: center.y + r * Libm.sin(turn), z: center.z + far * Libm.sin(rise) }
+    Camera { eye, target: center, up: Z_AXIS, width: size, height: size, span: .None, fov: .Some(35.0) }
+}
+
+/// How a camera places points on its picture.
+@derive(Copy)
+struct Sight {
+    lens: Lens
+    eye: V3
+    mid_x: f64
+    mid_y: f64
+    scale: f64
+    /// With perspective.
+    is_wide: bool
+    /// What is nearer than this is cut off.
+    near: f64
+    /// What becomes a depth of 0, and how far it is from there to 1.
+    start: f64
+    range: f64
+}
+
+fn Sight.of(c: Camera, points: [V3]) -> Sight needs { Libm } fails { Fault } {
+    if c.width < 1 || c.width > MAX_PICTURE || c.height < 1 || c.height > MAX_PICTURE { fail fault("camera width and height must each be in 1..=$MAX_PICTURE") }
+    let dir = c.target.sub(c.eye)
+    let lens = Lens.along(dir, c.up.normalized())
+    if lens.right.len_sq() < 0.99 || !dir.length().is_finite() { fail fault("eye, target and up must define a finite camera frame") }
+    let height = c.height.to_f64()
+    let is_wide = c.fov is .Some(_)
+    let scale: f64 = 0.0
+    if c.span is .Some(h) && !is_wide && h.is_finite() && h > 0.0 { scale = height / h }
+    if c.fov is .Some(a) && c.span is .None && a > 0.0 && a < 180.0 { scale = height * 0.5 / Libm.tan(to_radians(a) * 0.5) }
+    if scale == 0.0 { fail fault("supply one positive ortho_height or fov_y_degrees in (0, 180)") }
+    let near = dir.length() * 1e-4
+    let lo = std.f64.INFINITY
+    let hi = -std.f64.INFINITY
+    for p in points {
+        let d = p.sub(c.eye).dot(lens.ahead).max(near)
+        lo = lo.min(d)
+        hi = hi.max(d)
+    }
+    // One over the distance changes evenly over the picture, but the distance does not.
+    if is_wide {
+        lo = -1.0 / lo
+        hi = -1.0 / hi
+    }
+    // In perspective the far end is 0, where small steps in depth are not rounded away.
+    Sight { lens, eye: c.eye, mid_x: c.width.to_f64() * 0.5, mid_y: height * 0.5, scale, is_wide, near, start: if is_wide { hi } else { lo }, range: (hi - lo).max(1e-12) }
+}
+
+fn Sight.distance(e: Sight, p: V3) -> f64 { p.sub(e.eye).dot(e.lens.ahead) }
+
+/// The depth on the picture of what is `d` away.
+fn Sight.depth_at(e: Sight, d: f64) -> f64 { ((if e.is_wide { -1.0 / d } else { d }) - e.start) / e.range }
+
+/// One over the distance of what has this depth in perspective.
+fn Sight.nearness(e: Sight, depth: f32) -> f64 { -(depth.to_f64() * e.range + e.start) }
+
+fn Sight.spot(e: Sight, p: V3) -> [f32; 3] {
+    let way = p.sub(e.eye)
+    let d = way.dot(e.lens.ahead)
+    let k = if e.is_wide { e.scale / d } else { e.scale }
+    [(e.mid_x + way.dot(e.lens.right) * k).to_f32(), (e.mid_y - way.dot(e.lens.up) * k).to_f32(), e.depth_at(d).to_f32()]
+}
+
+/// The mesh without what lies behind or next to the eye, if there is any.
+fn Mesh.in_front_of(m: Mesh, e: Sight) -> Option<Mesh> {
+    let away = Vec.with_capacity<f64>(m.verts.len())
+    for p in m.verts { away.push(e.distance(p)) }
+    if !away.any({ d => !(d >= e.near) }) { return .None }
+    let out = Mesh.new()
+    out.dress_like(m)
+    out.smooth_spans = []
+    out.verts = m.verts.clone()
+    out.tag_sets = m.tag_sets.clone()
+    out.skins = m.skins.clone()
+    let no_tags = out.tag_set([])
+    // Two faces share the points where their common edge is cut.
+    let cuts = Map.new<(u32, u32), u32>()
+    let rules = m.full_spans()
+    for f in 0..m.faces.len() {
+        let face = m.faces[f]
+        let corners = m.corners(f)
+        let before = out.faces.len()
+        if !corners.any({ v => !(away[v.to_u64()] >= e.near) }) {
+            for v in corners { out.loops.push(v) }
+            out.faces.push(Face { end: out.loops.len().to_u32(), surf: NO_SURFACE, ..face })
+        } else {
+            let colors: Vec<[f32; 4]> = if m.has_colors(f) && m.skin_of(f) is .Some(s) { s.colors.clone() } else { [] }
+            for t in m.corner_tris(f) {
+                let from = out.loops.len()
+                let mixed = Vec.new<[f32; 4]>()
+                for (u, v) in [(t.a.to_u64(), t.b.to_u64()), (t.b.to_u64(), t.c.to_u64()), (t.c.to_u64(), t.a.to_u64())] {
+                    let a = corners[u]
+                    let b = corners[v]
+                    let da = away[a.to_u64()]
+                    let db = away[b.to_u64()]
+                    if da >= e.near {
+                        out.loops.push(a)
+                        if !colors.is_empty() { mixed.push(colors[u]) }
+                    }
+                    if !((da < e.near && db > e.near) || (da > e.near && db < e.near)) { continue }
+                    let k = (e.near - da) / (db - da)
+                    let key = if a < b { (a, b) } else { (b, a) }
+                    let at = cuts.lookup(key) ?? NONE
+                    if at == NONE {
+                        at = out.add_vert(m.at(a).add(m.at(b).sub(m.at(a)).mul(k)))
+                        cuts.insert(key, at)
+                    }
+                    out.loops.push(at)
+                    if colors.is_empty() { continue }
+                    let x = colors[u]
+                    let y = colors[v]
+                    for j in 0..4 { x[j] += (y[j] - x[j]) * k.to_f32() }
+                    mixed.push(x)
+                }
+                if out.loops.len() < from + 3 {
+                    out.loops.truncate(from)
+                    continue
+                }
+                out.end_face(no_tags, face.op, NO_SURFACE)
+                let last = out.faces.len() - 1
+                out.faces[last].mat = face.mat
+                if !mixed.is_empty() { out.set_colors(last, move mixed) }
+            }
+        }
+        if m.smooth_spans.is_empty() || out.faces.len() == before { continue }
+        let rule = rules[smooth_span_at(rules, f)]
+        let n = out.smooth_spans.len()
+        if n > 0 && out.smooth_spans[n - 1].same_rule(rule) {
+            out.smooth_spans[n - 1].face_end = out.faces.len()
+        } else {
+            out.smooth_spans.push(SmoothSpan { face_end: out.faces.len(), ..rule })
+        }
+    }
+    out.compact()
+    .Some(out)
+}
+
+/// What a camera sees.
+fn Subject.picture(s: Subject, c: Camera) -> Canvas needs { Libm } fails { Fault } {
+    let e = Sight.of(c, s.mesh.verts)?
+    let out = Canvas.new(c.width, c.height)
+    if s.mesh.in_front_of(e) is .Some(rest) { out.draw_sight(Subject.of(move rest, s.look), e) } else { out.draw_sight(s, e) }
+    out
+}
+
+/// Reads a camera from JSON and explains mistakes as the reference does.
+struct CameraReader {
+    json: JsonReader
+    camera: Camera
+}
+
+fn read_camera(bytes: [u8]) -> Camera fails { Fault } {
+    let r = CameraReader {
+        json: JsonReader { src: bytes.to_vec(), at: 0, depth: 0 }
+        camera: Camera { eye: ZERO, target: ZERO, up: ZERO, width: 0, height: 0, span: .None, fov: .None }
+    }
+    let first = r.json.next_byte() ?? 0
+    if first == '{' {
+        r.object()?
+    } else if first == '[' {
+        r.list()?
+    } else {
+        fail r.json.refuse("struct Camera")
+    }
+    if r.json.next_byte() is .Some(_) { fail r.json.wrong_here("trailing characters") }
+    r.camera
+}
+
+fn CameraReader.object(mut r: CameraReader) fails { Fault } {
+    let known = [false, false, false, false, false, false, false]
+    r.json.at += 1
+    let is_first = true
+    while r.json.key(is_first)? is .Some(key) {
+        is_first = false
+        let n: u64 = 0
+        while n < 7 && CAMERA_FIELDS[n] != key { n += 1 }
+        if n == 7 { fail r.json.wrong_last("unknown field `$key`, expected one of `${std.text.join(CAMERA_FIELDS.to_vec(), "`, `")}`") }
+        if known[n] { fail r.json.wrong_end("duplicate field `$key`", '}') }
+        known[n] = true
+        r.json.colon()?
+        r.field(n)?
+    }
+    for n in 0..5 {
+        if !known[n] { fail r.json.wrong_end("missing field `${CAMERA_FIELDS[n]}`", '}') }
+    }
+    r.json.at += 1
+}
+
+/// A camera may also be a list of its fields in order.
+fn CameraReader.list(mut r: CameraReader) fails { Fault } {
+    r.json.at += 1
+    for n in 0..7 {
+        if !r.json.has_item(n == 0)? { fail r.json.wrong_end("invalid length $n, expected struct Camera with 7 elements", ']') }
+        r.field(n)?
+    }
+    r.json.end_list()?
+}
+
+fn CameraReader.field(mut r: CameraReader, n: u64) fails { Fault } {
+    match n {
+        0 => { r.camera.eye = r.json.point()? }
+        1 => { r.camera.target = r.json.point()? }
+        2 => { r.camera.up = r.json.point()? }
+        3 => { r.camera.width = r.json.whole()? }
+        4 => { r.camera.height = r.json.whole()? }
+        5 => { r.camera.span = r.json.real_or_null()? }
+        _ => { r.camera.fov = r.json.real_or_null()? }
+    }
+}
+
+/// The mistake of a value of the wrong kind.
+fn JsonReader.refuse(mut r: JsonReader, wanted: str) -> Fault {
+    let .Some(c) = r.next_byte() else { return r.wrong_here("EOF while parsing a value") }
+    if c == '[' || c == '{' { return r.wrong_last("invalid type: ${if c == '[' { "sequence" } else { "map" }}, expected $wanted") }
+    let v = r.value() catch { Fault { msg, .. } => return fault(msg) }
+    let found = match v {
+        .Null => "null"
+        .Bool(b) => "boolean `$b`"
+        .Num(n) => if is_integer(n.text) { "integer `${n.text}`" } else { "floating point `${n.text}`" }
+        .Text(s) => "string \"${s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r")}\""
+        _ => ""
+    }
+    r.wrong_last("invalid type: $found, expected $wanted")
+}
+
+fn is_integer(number: str) -> bool { !std.bytes.of_str(number).any({ c => c == '.' || c == 'e' }) }
+
+/// A mistake that is noticed when a list or an object is over, which `close` ends.
+fn JsonReader.wrong_end(mut r: JsonReader, why: str, close: u8) -> Fault {
+    if r.next_byte() is .Some(c) && c == close { r.at += 1 }
+    r.wrong_last(why)
+}
+
+/// The end of a list that has all its items.
+fn JsonReader.end_list(mut r: JsonReader) fails { Fault } {
+    let .Some(c) = r.next_byte() else { fail r.wrong_here("EOF while parsing a list") }
+    if c == ']' {
+        r.at += 1
+        return
+    }
+    if c != ',' { fail r.wrong_here("trailing characters") }
+    r.at += 1
+    fail r.wrong_here(if r.next_byte() is .Some(next) && next == ']' { "trailing comma" } else { "trailing characters" })
+}
+
+fn JsonReader.starts_number(mut r: JsonReader) -> bool { if r.next_byte() is .Some(c) { c == '-' || is_digit(c) } else { false } }
+
+fn JsonReader.real(mut r: JsonReader) -> f64 fails { Fault } {
+    if !r.starts_number() { fail r.refuse("f64") }
+    r.number()?.value
+}
+
+fn JsonReader.real_or_null(mut r: JsonReader) -> Option<f64> fails { Fault } {
+    if r.next_byte() is .Some(c) && c == 'n' {
+        r.word("null")?
+        return .None
+    }
+    .Some(r.real()?)
+}
+
+fn JsonReader.whole(mut r: JsonReader) -> u64 fails { Fault } {
+    if !r.starts_number() { fail r.refuse("usize") }
+    let start = r.at
+    let n = r.number()?
+    if is_integer(n.text) {
+        return std.num.parse_u64(n.text) catch { std.Malformed { .. } | std.Overflow { .. } => fail r.wrong_last("invalid value: integer `${n.text}`, expected usize") }
+    }
+    r.at = start
+    fail r.refuse("usize")
+}
+
+fn JsonReader.point(mut r: JsonReader) -> V3 fails { Fault } {
+    let wanted = "an array of length 3"
+    if !(r.next_byte() is .Some(c) && c == '[') { fail r.refuse(wanted) }
+    r.at += 1
+    let p: [f64; 3] = [0.0, 0.0, 0.0]
+    for i in 0..3 {
+        if !r.has_item(i == 0)? { fail r.wrong_end("invalid length $i, expected $wanted", ']') }
+        p[i] = r.real()?
+    }
+    r.end_list()?
+    V3 { x: p[0], y: p[1], z: p[2] }
+}

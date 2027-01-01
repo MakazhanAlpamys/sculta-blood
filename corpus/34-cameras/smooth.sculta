@@ -1,0 +1,5 @@
+# Parts with different rules for shading, which a cut next to the eye has to keep.
+a = cyl(1, 4, segs=12) | smooth(0) | move(-3, 0, 0)
+b = cyl(1, 4, segs=12) | smooth(60)
+c = cyl(1, 4, segs=12) | move(3, 0, 0)
+d = torus(1.5, 0.4, segs=24) | move(0, 4, 0)
