@@ -573,6 +573,8 @@ def mistakes(r):
     for _ in range(r.choice([1, 1, 1, 2, 3])):
         lines = text.split("\n")
         at = r.randrange(len(lines))
+        # Options for the comparison are not a part of the script.
+        if lines[at].startswith("# flags:"): continue
         words = list(re.finditer(r"[A-Za-z_]{2,}", lines[at]))
         way = r.random()
         if way < 0.4 and words:

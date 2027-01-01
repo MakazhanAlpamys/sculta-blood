@@ -219,7 +219,7 @@ Speed (wall time in ms, best of 3 to 5 runs, upstream uses several threads; the 
 | session: the same plate sent 30 times | 206 | 209 |
 | session: 20 changed plates with 81 holes | 2037 | 2818 |
 | session: 60 scripts with 8 balls in balls | 6668 | 643 |
-| session: 9 previews of 1024 pixels | 226 | 189 |
+| session: 9 previews of 1024 pixels | 247 | 237 |
 | `uv()` of 558 charts | 268 | 102 |
 | `uv()` of a cut ball | 126 | 86 |
 
@@ -231,6 +231,8 @@ other, the trees over many boxes, the charts of a ball, and the ways to pack cha
   after a change to shared code, build once with all limits lowered (`portions`, `share_of`, `Body.run`, `Shelf.pack`, and 20 in
   `Bvh.build_shared`, whose branches must have more than 4 boxes) and run `parity.py` and `fuzz.py` on that build. Done for
   the whole corpus and 2,100 random scripts: no difference.
+- The final build: 12,000 random scripts of all 28 kinds of `fuzz.py` with 59,000 files, no difference; 60 runs of a large
+  script always give the same answer. Waiting threads of the MCP server take no processor time.
 
 ## Phase 6
 The owner wants the work to go on without stops. Order: the operations of `spec` that are missing, then UV and
