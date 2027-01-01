@@ -202,6 +202,9 @@ Time in milliseconds on the same computer, best of several runs. Compare within 
 
 Most scripts with booleans take 1.2 to 1.9 times as long as in the original, 1.36 times in the middle.
 
+The large difference for balls inside balls comes from a slow path in v0.6.0 that only its MCP server takes, see
+[wrong-nebula/sculta#1007](https://github.com/wrong-nebula/sculta/issues/1007). It is not a merit of the language.
+
 ## Repository
 
 | | |
