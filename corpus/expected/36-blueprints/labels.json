@@ -1,0 +1,104 @@
+{
+ "exit": 0,
+ "runs": [
+  [
+   "draw flange.sculta -o a.svg --fit H7",
+   0,
+   "OK [ms] parts=1\n- flange: V=535 F=1094 WT=ok NM=0 B=0 g=7 vol=43996.643 bbox=[-40.00,-40.00,-5.00]..[40.00,40.00,5.00] size=[80.00,80.00,10.00]\n  tags: bottom(292) side(512) top(290)\ndiff: +flange (vol=43996.643)\n",
+   "",
+   [
+    "a.svg"
+   ]
+  ],
+  [
+   "draw flange.sculta -o a.svg --fit 6=H11 --fit H7/g6 -u mm",
+   0,
+   "OK [ms] parts=1 unit=mm\n- flange: V=535 F=1094 WT=ok NM=0 B=0 g=7 vol=43996.643 bbox=[-40.00,-40.00,-5.00]..[40.00,40.00,5.00] size=[80.00,80.00,10.00]\n  tags: bottom(292) side(512) top(290)\ndiff: +flange (vol=43996.643)\n",
+   "",
+   [
+    "a.svg"
+   ]
+  ],
+  [
+   "draw flange.sculta -o a.pdf --fit \"\u00d824 = H8\" --fit \"6:F7\"",
+   0,
+   "OK [ms] parts=1\n- flange: V=535 F=1094 WT=ok NM=0 B=0 g=7 vol=43996.643 bbox=[-40.00,-40.00,-5.00]..[40.00,40.00,5.00] size=[80.00,80.00,10.00]\n  tags: bottom(292) side(512) top(290)\ndiff: +flange (vol=43996.643)\n",
+   "",
+   [
+    "a.pdf"
+   ]
+  ],
+  [
+   "draw bracket.sculta -o a.svg --callouts",
+   0,
+   "OK [ms] parts=1 unit=mm\n- plate: V=311 F=646 WT=ok NM=0 B=0 g=7 vol=45458.491 bbox=[-40.00,-25.00,-4.00]..[40.00,25.00,44.00] size=[80.00,50.00,48.00]\n  tags: back(3) bevel(302) bottom(144) front(3) left(30) right(32) side(290) top(144)\ndiff: +plate (vol=45458.491)\n",
+   "",
+   [
+    "a.svg"
+   ]
+  ],
+  [
+   "draw bracket.sculta -o a.svg --fit 10=H7 --fit 12=G6 --fit 5=H9",
+   0,
+   "OK [ms] parts=1 unit=mm\n- plate: V=311 F=646 WT=ok NM=0 B=0 g=7 vol=45458.491 bbox=[-40.00,-25.00,-4.00]..[40.00,25.00,44.00] size=[80.00,50.00,48.00]\n  tags: back(3) bevel(302) bottom(144) front(3) left(30) right(32) side(290) top(144)\ndiff: +plate (vol=45458.491)\n",
+   "",
+   [
+    "a.svg"
+   ]
+  ],
+  [
+   "draw bracket.sculta -o a.pdf --fit \"a<b>&c\"",
+   0,
+   "OK [ms] parts=1 unit=mm\n- plate: V=311 F=646 WT=ok NM=0 B=0 g=7 vol=45458.491 bbox=[-40.00,-25.00,-4.00]..[40.00,25.00,44.00] size=[80.00,50.00,48.00]\n  tags: back(3) bevel(302) bottom(144) front(3) left(30) right(32) side(290) top(144)\ndiff: +plate (vol=45458.491)\n",
+   "",
+   [
+    "a.pdf"
+   ]
+  ],
+  [
+   "draw two_sizes.sculta -o a.svg --callouts",
+   0,
+   "OK [ms] parts=1\n- lid: V=222 F=456 WT=ok NM=0 B=0 g=4 vol=20.349 bbox=[-3.00,-2.00,-0.50]..[3.00,2.00,0.50] size=[6.00,4.00,1.00]\n  tags: back(2) bottom(120) front(2) left(2) right(2) side(208) top(120)\ndiff: +lid (vol=20.349)\n",
+   "",
+   [
+    "a.svg"
+   ]
+  ],
+  [
+   "draw two_sizes.sculta -o a.svg --fit H7 --fit 0.4=K6",
+   0,
+   "OK [ms] parts=1\n- lid: V=222 F=456 WT=ok NM=0 B=0 g=4 vol=20.349 bbox=[-3.00,-2.00,-0.50]..[3.00,2.00,0.50] size=[6.00,4.00,1.00]\n  tags: back(2) bottom(120) front(2) left(2) right(2) side(208) top(120)\ndiff: +lid (vol=20.349)\n",
+   "",
+   [
+    "a.svg"
+   ]
+  ],
+  [
+   "draw tiny.sculta -o a.svg --callouts",
+   0,
+   "OK [ms] parts=1\n- grain: V=40 F=80 WT=ok NM=0 B=0 g=1 vol=5.63e-12 bbox=[-0.00,-0.00,-0.00]..[0.00,0.00,0.00] size=[0.00,0.00,0.00]\n  tags: back(2) bottom(20) front(2) left(2) right(2) side(32) top(20)\ndiff: +grain (vol=5.63e-12)\n",
+   "",
+   [
+    "a.svg"
+   ]
+  ],
+  [
+   "draw tiny.sculta -o a.svg -u um",
+   0,
+   "OK [ms] parts=1 unit=um\n- grain: V=40 F=80 WT=ok NM=0 B=0 g=1 vol=5.63e-12 bbox=[-0.00,-0.00,-0.00]..[0.00,0.00,0.00] size=[0.00,0.00,0.00]\n  tags: back(2) bottom(20) front(2) left(2) right(2) side(32) top(20)\ndiff: +grain (vol=5.63e-12)\n",
+   "",
+   [
+    "a.svg"
+   ]
+  ],
+  [
+   "draw ball_and_cone.sculta -o a.svg --callouts --scene",
+   0,
+   "OK [ms] parts=3\n- ball: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=4.122 bbox=[-1.00,-1.00,-1.00]..[1.00,1.00,1.00] size=[2.00,2.00,2.00]\n  tags: surface(512)\n- cone: V=33 F=33 WT=ok NM=0 B=0 g=0 vol=2.081 bbox=[2.00,-1.00,-1.00]..[4.00,1.00,1.00] size=[2.00,2.00,2.00]\n  tags: bottom(1) side(32)\n- ring: V=512 F=512 WT=ok NM=0 B=0 g=1 vol=6.116 bbox=[-2.16,-2.28,1.45]..[2.16,2.28,4.55] size=[4.33,4.56,3.11]\n  tags: surface(512)\ndiff: +ball (vol=4.122); +cone (vol=2.081); +ring (vol=6.116)\n",
+   "",
+   [
+    "a.svg"
+   ]
+  ]
+ ]
+}

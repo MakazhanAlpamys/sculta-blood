@@ -1,0 +1,189 @@
+namespace sculta
+
+/// A triangle as it is seen on a drawing. Its depth changes evenly over it.
+@derive(Copy)
+struct Screen {
+    corners: [P2; 3]
+    /// The depth at the first corner and how it changes to the right and upwards.
+    depth: f64
+    along: f64
+    across: f64
+    min: P2
+    max: P2
+    front: f64
+}
+
+/// Triangles sorted into squares over the drawing, in every square the nearest first.
+struct Screens {
+    all: Vec<Screen>
+    cells: Vec<Vec<u32>>
+    /// The corner of the drawing, and squares per length.
+    min: P2
+    per_x: f64
+    per_y: f64
+    /// A line is hidden when it is further behind a triangle than this.
+    slack: f64
+}
+
+const SCREEN_CELLS: u64 = 32
+
+fn screen_cell(x: f64, min: f64, per: f64) -> u64 { std.num.clamp(((x - min) * per).floor().to_i64(), 0, 31).to_u64() }
+
+fn Screens.of(m: Mesh, lens: Lens) -> Screens {
+    let seen = Vec.with_capacity<V3>(m.verts.len())
+    for p in m.verts { seen.push(V3 { x: p.dot(lens.right), y: p.dot(lens.up), z: p.dot(lens.ahead) }) }
+    let b = Bounds.of(seen)
+    let wide = (b.max.x - b.min.x).max(1e-6)
+    let high = (b.max.y - b.min.y).max(1e-6)
+    let deep = (b.max.z - b.min.z).max(1e-6)
+    let out = Screens { all: [], cells: [], min: P2 { x: b.min.x, y: b.min.y }, per_x: 32.0 / wide, per_y: 32.0 / high, slack: (1e-4 * deep).max(1e-7) }
+    let tris = Vec.new<Tri>()
+    for f in 0..m.faces.len() { m.triangulate(f, mut tris) }
+    for t in tris {
+        let a = seen[t.a.to_u64()]
+        let b = seen[t.b.to_u64()]
+        let c = seen[t.c.to_u64()]
+        let twice = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+        if twice.abs() <= 1e-12 * wide * high { continue }
+        if twice < 0.0 {
+            let old = b
+            b = c
+            c = old
+            twice = -twice
+        }
+        let k = 1.0 / twice
+        let (bx, by, bz) = (b.x - a.x, b.y - a.y, b.z - a.z)
+        let (cx, cy, cz) = (c.x - a.x, c.y - a.y, c.z - a.z)
+        out.all.push(Screen {
+            corners: [P2 { x: a.x, y: a.y }, P2 { x: b.x, y: b.y }, P2 { x: c.x, y: c.y }]
+            depth: a.z
+            along: (bz * cy - cz * by) * k
+            across: (-bz * cx + cz * bx) * k
+            min: P2 { x: a.x.min(b.x).min(c.x), y: a.y.min(b.y).min(c.y) }
+            max: P2 { x: a.x.max(b.x).max(c.x), y: a.y.max(b.y).max(c.y) }
+            front: a.z.min(b.z).min(c.z)
+        })
+    }
+    out.all.sort_by({ a, b => std.Ord.cmp(order_key(a.front), order_key(b.front)) })
+    for _ in 0..SCREEN_CELLS * SCREEN_CELLS { out.cells.push([]) }
+    for i in 0..out.all.len() {
+        let s = out.all[i]
+        for y in screen_cell(s.min.y, out.min.y, out.per_y)..=screen_cell(s.max.y, out.min.y, out.per_y) {
+            for x in screen_cell(s.min.x, out.min.x, out.per_x)..=screen_cell(s.max.x, out.min.x, out.per_x) { out.cells[y * SCREEN_CELLS + x].push(i.to_u32()) }
+        }
+    }
+    out
+}
+
+/// The part of the line from `a` to `b` behind the triangle, as shares of its length.
+fn Screen.shadow(s: Screen, a: V3, b: V3, slack: f64) -> Option<(f64, f64)> {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let low: f64 = 0.0
+    let high: f64 = 1.0
+    for k in 0..3 {
+        let p = s.corners[k]
+        let q = s.corners[(k + 1) % 3]
+        let nx = -(q.y - p.y)
+        let ny = q.x - p.x
+        let off = (a.x - p.x) * nx + (a.y - p.y) * ny
+        let rate = dx * nx + dy * ny
+        if rate.abs() <= 1e-14 {
+            if off < -1e-12 { return .None }
+            continue
+        }
+        let at = -off / rate
+        if rate > 0.0 { low = low.max(at) } else { high = high.min(at) }
+        if low >= high - 1e-7 { return .None }
+    }
+    let first = s.gap(a, b, low)
+    let last = s.gap(a, b, high)
+    if first > slack && last > slack { return .Some((low, high)) }
+    if first > slack {
+        let end = low + (high - low) * ((first - slack) / (first - last))
+        return if end > low + 1e-7 { .Some((low, end)) } else { .None }
+    }
+    if last > slack {
+        let start = low + (high - low) * ((slack - first) / (last - first))
+        return if high > start + 1e-7 { .Some((start, high)) } else { .None }
+    }
+    .None
+}
+
+/// How far the line from `a` to `b` is behind the plane of the triangle at the share `t`.
+fn Screen.gap(s: Screen, a: V3, b: V3, t: f64) -> f64 {
+    let x = a.x + t * (b.x - a.x)
+    let y = a.y + t * (b.y - a.y)
+    a.z + t * (b.z - a.z) - (s.depth + s.along * (x - s.corners[0].x) + s.across * (y - s.corners[0].y))
+}
+
+/// The parts of a line behind some triangle, without order and with overlaps.
+fn Screens.shadows(s: Screens, a: V3, b: V3, mut seen: Vec<u32>, mark: u32) -> Vec<(f64, f64)> {
+    let min = P2 { x: a.x.min(b.x), y: a.y.min(b.y) }
+    let max = P2 { x: a.x.max(b.x), y: a.y.max(b.y) }
+    let back = a.z.max(b.z)
+    let out = Vec.new<(f64, f64)>()
+    for y in screen_cell(min.y, s.min.y, s.per_y)..=screen_cell(max.y, s.min.y, s.per_y) {
+        for x in screen_cell(min.x, s.min.x, s.per_x)..=screen_cell(max.x, s.min.x, s.per_x) {
+            for i in s.cells[y * SCREEN_CELLS + x] {
+                if seen[i.to_u64()] == mark { continue }
+                seen[i.to_u64()] = mark
+                let t = s.all[i.to_u64()]
+                if t.front >= back - s.slack { break }
+                if t.max.x < min.x || t.min.x > max.x || t.max.y < min.y || t.min.y > max.y { continue }
+                let .Some(part) = t.shadow(a, b, s.slack) else { continue }
+                out.push(part)
+                if part.0 <= 0.0 && part.1 >= 1.0 { return out }
+            }
+        }
+    }
+    out
+}
+
+/// Lines in space, each with its two ends.
+struct Strokes {
+    shown: Vec<(V3, V3)>
+    hidden: Vec<(V3, V3)>
+}
+
+/// Divide `lines` into what can be seen of them and what lies behind the mesh.
+fn Mesh.strokes(m: Mesh, lens: Lens, lines: [(V3, V3)]) -> Strokes {
+    let out = Strokes { shown: [], hidden: [] }
+    let s = if lines.is_empty() || m.faces.is_empty() || m.faces.len() > 100_000 { Screens { all: [], cells: [], min: P2 { x: 0.0, y: 0.0 }, per_x: 0.0, per_y: 0.0, slack: 0.0 } } else { Screens.of(m, lens) }
+    if s.all.is_empty() {
+        out.shown = lines.to_vec()
+        return out
+    }
+    let seen = Vec.filled<u32>(s.all.len(), 0)
+    for i in 0..lines.len() {
+        let (p, q) = lines[i]
+        let a = V3 { x: p.dot(lens.right), y: p.dot(lens.up), z: p.dot(lens.ahead) }
+        let b = V3 { x: q.dot(lens.right), y: q.dot(lens.up), z: q.dot(lens.ahead) }
+        let dx = b.x - a.x
+        let dy = b.y - a.y
+        if dx * dx + dy * dy <= 1e-18 { continue }
+        let parts = s.shadows(a, b, mut seen, i.to_u32() + 1)
+        if parts.is_empty() {
+            out.shown.push((p, q))
+            continue
+        }
+        parts.sort_by({ x, y => std.Ord.cmp(order_key(x.0), order_key(y.0)) })
+        let at: f64 = 0.0
+        let (start, end) = parts[0]
+        for k in 1..=parts.len() {
+            if k < parts.len() && parts[k].0 <= end + 1e-5 {
+                end = end.max(parts[k].1)
+                continue
+            }
+            if start > at + 1e-5 { out.shown.push((p.lerp(q, at), p.lerp(q, start))) }
+            if end > start + 1e-5 { out.hidden.push((p.lerp(q, start), p.lerp(q, end))) }
+            at = end
+            if k < parts.len() {
+                start = parts[k].0
+                end = parts[k].1
+            }
+        }
+        if 1.0 > at + 1e-5 { out.shown.push((p.lerp(q, at), q)) }
+    }
+    out
+}

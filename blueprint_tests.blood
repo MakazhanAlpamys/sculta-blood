@@ -1,0 +1,83 @@
+namespace sculta
+
+fn sheet_of(src: str, notes: Notes) -> str needs { Libm, std.sys.Fs } {
+    let s = Scene.new()
+    let _ = s.eval(src) catch { Fault { msg, .. } => return msg }
+    let svg = s.drawing(.None, false, notes) catch { Fault { msg, .. } => return msg }
+    svg.to_str() ?? ""
+}
+
+test "a drawing shows the sizes and the title" {
+    provide { Libm, std.sys.MemFs } {
+        let svg = sheet_of("unit(\"mm\")\nplate = box(4, 3, 2)", Notes {})
+        for text in ["PART: plate", "SIZE: 4.000 x 3.000 x 2.000 mm", "24.0000 mm^3", ">4.000 mm<", ">2.000 mm<", "WATERTIGHT"] { assert(svg.contains(text)) }
+        assert(!svg.contains("feature-callouts"))
+    }
+}
+
+test "edges behind the model are dashed and those of a plain box are not drawn twice" {
+    provide { Libm, std.sys.MemFs } {
+        assert(!sheet_of("a = box(1, 1, 1) | cut(box(0.5, 0.5, 0.5))", Notes {}).contains("PART: b"))
+        assert(sheet_of("a = box(1, 1, 1) | cut(box(0.5, 0.5, 0.5))", Notes {}).contains("stroke-dasharray=\"4,3\" stroke-linecap"))
+    }
+}
+
+test "holes on a circle share a label" {
+    provide { Libm, std.sys.MemFs } {
+        let src = "a = box(9, 9, 1) | cut(cyl(1, 3, segs=32))"
+        for at in ["3, 0", "0, 3", "-3, 0", "0, -3"] { src.push(" | cut(cyl(0.25, 3, segs=16) | move($at, 0))") }
+        let svg = sheet_of(src, Notes { has_holes: true, fits: [FitNote { diameter: .None, name: "H7" }] })
+        assert(svg.contains(">4 × Ø0.5 on Ø6 bolt circle<"))
+        assert(svg.contains(">Ø2 H7<"))
+    }
+}
+
+test "a fit has a name and perhaps a diameter" {
+    let a = FitNote.parse(" Ø20 = H7 ") catch { Fault { .. } => FitNote { diameter: .None, name: "" } }
+    assert(a.diameter == Option<f64>.Some(20.0) && a.name == "H7")
+    let b = FitNote.parse("H7/g6") catch { Fault { .. } => FitNote { diameter: .Some(1.0), name: "" } }
+    assert(b.diameter is .None && b.name == "H7/g6")
+    for wrong in ["", "5=", "x=H7", "-1=H7"] {
+        let r = try FitNote.parse(wrong)
+        assert(r.is_err())
+    }
+}
+
+test "lines behind a wall are hidden" {
+    provide { Libm } {
+        let wall = Mesh.new()
+        for p in [v3(-1.0, 0.0, -1.0), v3(1.0, 0.0, -1.0), v3(1.0, 0.0, 1.0), v3(-1.0, 0.0, 1.0)] { let _ = wall.verts.push(p) }
+        wall.add_face([0, 1, 2, 3], 0, 0, NO_SURFACE)
+        let lens = Lens.along(Y_AXIS, Z_AXIS)
+        let out = wall.strokes(lens, [(v3(-2.0, 1.0, 0.0), v3(2.0, 1.0, 0.0)), (v3(-2.0, -1.0, 0.0), v3(2.0, -1.0, 0.0))])
+        assert(out.hidden.len() == 1 && out.shown.len() == 3)
+        assert((out.hidden[0].0.x + 1.0).abs() < 1e-9 && (out.hidden[0].1.x - 1.0).abs() < 1e-9)
+    }
+}
+
+test "a page has a table with the places of its objects" {
+    provide { Libm, std.sys.MemFs } {
+        let s = Scene.new()
+        let _ = s.eval("a = box(1, 2, 3)") catch { Fault { .. } => assert(false) }
+        let svg = s.drawing(.None, false, Notes {}) catch { Fault { .. } => std.bytes.Bytes.new() }
+        let pdf = as_pdf(svg).view_of()
+        let at = pdf.len()
+        // The bytes before the objects are no text, so look for the table from the end.
+        while at > 0 && !(pdf[at - 1] == 'x' && pdf[at - 2] == '\n') { at -= 1 }
+        let table = std.text.from_utf8_slice(pdf[at..]) catch { std.Malformed { .. } => "no text" }
+        let places = table.lines()
+        for i in 1..=5 {
+            let place = std.num.parse_u64(places[2 + i][..10]) ?? 0
+            assert(pdf[place] == '0' + i.to_u8() && pdf[place + 1] == ' ')
+        }
+    }
+}
+
+test "a DXF file keeps quads and cleans the names of its layers" {
+    let m = Mesh.new()
+    for p in [v3(0.0, 0.0, 0.0), v3(1.0, 0.0, 0.0), v3(1.0, 1.0, 0.0), v3(0.0, 1.0, 0.0)] { m.verts.push(p) }
+    m.add_face([0, 1, 2, 3], 0, 0, NO_SURFACE)
+    let text = (write_dxf(["a b/ц"], [m]) catch { Fault { .. } => std.bytes.Bytes.new() }).to_str() ?? ""
+    assert(text.contains("3DFACE\n8\na_b__\n10\n0.000000\n"))
+    assert(text.contains("13\n0.000000\n23\n1.000000\n33\n0.000000\n0\nENDSEC"))
+}

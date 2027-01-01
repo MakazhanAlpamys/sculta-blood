@@ -1,0 +1,1 @@
+grain = box(1e-4, 2e-4, 3e-4) | cut(cyl(2e-5, 1e-3, segs=16))

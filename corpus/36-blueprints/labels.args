@@ -1,0 +1,12 @@
+# Holes, circles of holes and fits
+draw flange.sculta -o a.svg --fit H7
+draw flange.sculta -o a.svg --fit 6=H11 --fit H7/g6 -u mm
+draw flange.sculta -o a.pdf --fit "Ø24 = H8" --fit "6:F7"
+draw bracket.sculta -o a.svg --callouts
+draw bracket.sculta -o a.svg --fit 10=H7 --fit 12=G6 --fit 5=H9
+draw bracket.sculta -o a.pdf --fit "a<b>&c"
+draw two_sizes.sculta -o a.svg --callouts
+draw two_sizes.sculta -o a.svg --fit H7 --fit 0.4=K6
+draw tiny.sculta -o a.svg --callouts
+draw tiny.sculta -o a.svg -u um
+draw ball_and_cone.sculta -o a.svg --callouts --scene

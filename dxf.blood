@@ -1,0 +1,48 @@
+namespace sculta
+
+/// Names in files that allow only letters, digits and `_`.
+fn plain_name(name: str) -> str {
+    let out = ""
+    for c in name.chars() {
+        let code: u32 = c
+        let is_plain = code < 128 && is_word_byte(code.to_u8())
+        out.push(if is_plain { std.text.from_utf8([code.to_u8()]) ?? "_" } else { "_" })
+    }
+    out
+}
+
+fn put_dxf_face(mut out: std.bytes.Bytes, layer: str, corners: [V3]) {
+    out.push_str("0\n3DFACE\n8\n$layer\n")
+    for i in 0..4 {
+        let p = corners[std.num.min(i, corners.len() - 1)]
+        out.push_str("${10 + i}\n${coordinate_text(p.x)}\n${20 + i}\n${coordinate_text(p.y)}\n${30 + i}\n${coordinate_text(p.z)}\n")
+    }
+}
+
+/// Meshes as a DXF file of triangles and quads, each mesh on a layer with its name.
+fn write_dxf(names: [str], meshes: [Mesh]) -> std.bytes.Bytes fails { Fault } {
+    let out = std.bytes.Bytes.new()
+    out.push_str("0\nSECTION\n2\nHEADER\n9\n$$ACADVER\n1\nAC1009\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n")
+    let is_empty = true
+    let tris = Vec.new<Tri>()
+    for i in 0..meshes.len() {
+        let m = meshes[i]
+        if m.verts.is_empty() || m.faces.is_empty() { continue }
+        is_empty = false
+        let layer = plain_name(names[i])
+        if layer.is_empty() { layer = "0" }
+        for f in 0..m.faces.len() {
+            let c = m.corners(f)
+            if c.len() == 4 {
+                put_dxf_face(mut out, layer, [m.at(c[0]), m.at(c[1]), m.at(c[2]), m.at(c[3])])
+                continue
+            }
+            tris.clear()
+            m.triangulate(f, mut tris)
+            for t in tris { put_dxf_face(mut out, layer, [m.at(t.a), m.at(t.b), m.at(t.c)]) }
+        }
+    }
+    if is_empty { fail fault("cannot export empty scene to DXF") }
+    out.push_str("0\nENDSEC\n0\nEOF\n")
+    out
+}

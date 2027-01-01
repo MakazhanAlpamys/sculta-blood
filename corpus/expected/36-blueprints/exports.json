@@ -1,0 +1,83 @@
+{
+ "exit": 1,
+ "runs": [
+  [
+   "eval flange.sculta -o a.dxf",
+   0,
+   "OK [ms] parts=1\n- flange: V=535 F=1094 WT=ok NM=0 B=0 g=7 vol=43996.643 bbox=[-40.00,-40.00,-5.00]..[40.00,40.00,5.00] size=[80.00,80.00,10.00]\n  tags: bottom(292) side(512) top(290)\ndiff: +flange (vol=43996.643)\n",
+   "",
+   [
+    "a.dxf"
+   ]
+  ],
+  [
+   "eval flange.sculta -o a.svg",
+   1,
+   "",
+   "ERR: export failed: operation failed: unsupported export extension '.svg' (supported: .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .vox, .dxf, .pdf, .step, .stp, .blend)\n",
+   []
+  ],
+  [
+   "eval flange.sculta -o a.pdf",
+   1,
+   "",
+   "ERR: export failed: operation failed: unsupported export extension '.pdf' (supported: .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .vox, .dxf, .pdf, .step, .stp, .blend)\n",
+   []
+  ],
+  [
+   "eval flange.sculta -o a.pdf,b.stl",
+   1,
+   "",
+   "ERR: export failed: operation failed: unsupported export extension '.pdf' (supported: .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .vox, .dxf, .pdf, .step, .stp, .blend)\n",
+   []
+  ],
+  [
+   "eval flange.sculta --scene -o a.pdf",
+   1,
+   "",
+   "ERR: scene export failed: operation failed: unsupported scene export extension '.pdf' (supported: .glb, .gltf, .blend, .obj, .3mf, .stl, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .vox, .dxf, .pdf, .step, .stp, .png, .svg)\n",
+   []
+  ],
+  [
+   "eval flange.sculta --scene -o a.svg",
+   0,
+   "OK [ms] parts=1\n- flange: V=535 F=1094 WT=ok NM=0 B=0 g=7 vol=43996.643 bbox=[-40.00,-40.00,-5.00]..[40.00,40.00,5.00] size=[80.00,80.00,10.00]\n  tags: bottom(292) side(512) top(290)\ndiff: +flange (vol=43996.643)\n",
+   "",
+   [
+    "a.svg"
+   ]
+  ],
+  [
+   "eval hidden_rooms.sculta --scene -o a.svg,b.dxf,c.obj",
+   0,
+   "OK [ms] parts=2\n- outer: V=201 F=402 WT=ok NM=0 B=0 g=1 vol=17.363 bbox=[-2.00,-1.50,-1.00]..[2.00,1.50,1.00] size=[4.00,3.00,2.00]\n  tags: back(4) bottom(4) front(16) left(11) right(4) side(40) surface(238) top(85)\n- peg: V=64 F=34 WT=ok NM=0 B=0 g=0 vol=2.341 bbox=[2.08,0.82,-0.51]..[3.92,3.18,2.51] size=[1.84,2.37,3.02]\n  tags: bottom(1) side(32) top(1)\ndiff: +outer (vol=17.363); +peg (vol=2.341)\n",
+   "",
+   [
+    "a.svg",
+    "b.dxf",
+    "c.obj"
+   ]
+  ],
+  [
+   "eval hidden_rooms.sculta --scene -o no/a.svg",
+   1,
+   "",
+   "ERR: scene export failed: operation failed: The system cannot find the path specified. (os error 3)\n",
+   []
+  ],
+  [
+   "eval - --scene -o a.svg",
+   1,
+   "",
+   "ERR: scene export failed: scene has no parts to export\n",
+   []
+  ],
+  [
+   "eval - --scene -o a.dxf",
+   1,
+   "",
+   "ERR: scene export failed: scene has no parts to export\n",
+   []
+  ]
+ ]
+}

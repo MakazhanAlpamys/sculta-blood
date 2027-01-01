@@ -1,0 +1,167 @@
+namespace sculta
+
+/// A drawing of 1200 x 900 on an A4 page of 842 x 595 points.
+struct Paper {
+    scale: f64
+    left: f64
+    top: f64
+    /// What the page shows, in the language of PDF.
+    marks: std.bytes.Bytes
+}
+
+fn Paper.new() -> Paper {
+    let scale = ((842.0f64 - 2.0 * 18.0) / 1200.0).min((595.0f64 - 2.0 * 18.0) / 900.0)
+    let marks = std.bytes.Bytes.new()
+    marks.push_str("1 1 1 rg 0 0 842 595 re f\n")
+    Paper { scale, left: 0.5 * (842.0 - 1200.0 * scale), top: 0.5 * (595.0 - 900.0 * scale), marks }
+}
+
+/// A point of the drawing on the page, where y goes up.
+fn Paper.spot(p: Paper, x: f64, y: f64) -> str { "${fixed(p.left + x * p.scale, 2)} ${fixed(595.0 - (p.top + y * p.scale), 2)}" }
+
+fn tag_text(tag: str, name: str) -> Option<str> {
+    let mark = "$name=\""
+    let start = (tag.find(mark) catch { NotFound => return .None }) + mark.len()
+    let end = tag.find_from("\"", start) catch { NotFound => return .None }
+    .Some(tag[start..end].clone())
+}
+
+fn tag_number(tag: str, name: str) -> Option<f64> {
+    let text = tag_text(tag, name) ?? ""
+    let x = std.num.parse_f64(bare(text)) catch { std.Malformed { .. } => return .None }
+    .Some(x)
+}
+
+/// A colour like `#2563eb` as three shares, or `usual` if the tag has none.
+fn tag_color(tag: str, name: str, usual: str) -> str {
+    let .Some(text) = tag_text(tag, name) else { return usual.clone() }
+    let s = bare(text)
+    if s.len() != 7 { return "0.080 0.120 0.180" }
+    let shares = Vec.new<str>()
+    for i in 0..3 {
+        let n: u64 = 0
+        for c in std.bytes.of_str(s[1 + 2 * i..3 + 2 * i]) { n = n * 16 + (if is_digit(c) { c - '0' } else { c - 'a' + 10 }).to_u64() }
+        shares.push(fixed(n.to_f64() / 255.0, 3))
+    }
+    std.text.join(shares, " ")
+}
+
+/// How a tag wants its lines: dashes, colour and width.
+fn Paper.pen(p: Paper, tag: str, dashes: str, color: str, width: f64) -> str {
+    let dash = if tag.contains("stroke-dasharray=") { dashes } else { "[]" }
+    "$dash 0 d ${tag_color(tag, "stroke", color)} RG ${fixed((tag_number(tag, "stroke-width") ?? width) * p.scale, 2)} w"
+}
+
+fn Paper.line(mut p: Paper, tag: str) {
+    let .Some(x1) = tag_number(tag, "x1") else { return }
+    let .Some(y1) = tag_number(tag, "y1") else { return }
+    let .Some(x2) = tag_number(tag, "x2") else { return }
+    let .Some(y2) = tag_number(tag, "y2") else { return }
+    p.marks.push_str("${p.pen(tag, "[3 2]", "0.100 0.100 0.100", 1.0)} ${p.spot(x1, y1)} m ${p.spot(x2, y2)} l S\n")
+}
+
+fn Paper.rect(mut p: Paper, tag: str) {
+    let .Some(x) = tag_number(tag, "x") else { return }
+    let .Some(y) = tag_number(tag, "y") else { return }
+    let .Some(w) = tag_number(tag, "width") else { return }
+    let .Some(h) = tag_number(tag, "height") else { return }
+    let area = "${p.spot(x, y + h)} ${fixed(w * p.scale, 2)} ${fixed(h * p.scale, 2)} re"
+    if (tag_text(tag, "fill") ?? "none") != "none" { p.marks.push_str("${tag_color(tag, "fill", "")} rg $area f\n") }
+    if (tag_text(tag, "stroke") ?? "none") != "none" { p.marks.push_str("${p.pen(tag, "[]", "", 1.0)} $area S\n") }
+}
+
+fn Paper.polyline(mut p: Paper, tag: str) {
+    let text = p.pen("${tag.replace("stroke-dasharray=", "")}", "[]", "0.150 0.390 0.920", 1.0)
+    let op = "m"
+    for pair in (tag_text(tag, "points") ?? "").split(" ") {
+        let at = pair.find(",") catch { NotFound => continue }
+        let x = std.num.parse_f64(pair[..at]) catch { std.Malformed { .. } => continue }
+        let y = std.num.parse_f64(pair[at + 1..]) catch { std.Malformed { .. } => continue }
+        text.push(" ${p.spot(x, y)} $op")
+        op = "l"
+    }
+    p.marks.push_str("$text S\n")
+}
+
+/// A circle as 36 lines.
+fn Paper.circle(mut p: Paper, tag: str) needs { Libm } {
+    let .Some(x) = tag_number(tag, "cx") else { return }
+    let .Some(y) = tag_number(tag, "cy") else { return }
+    let .Some(r) = tag_number(tag, "r") else { return }
+    let text = p.pen(tag, "[4 2]", "0.150 0.390 0.920", 0.9)
+    for i in 0..=36 {
+        let a = 2.0 * PI * i.to_f64() / 36.0
+        text.push(" ${p.spot(x + r * Libm.cos(a), y + r * Libm.sin(a))} ${if i == 0 { "m" } else { "l" }}")
+    }
+    p.marks.push_str("$text S\n")
+}
+
+fn Paper.text(mut p: Paper, tag: str, body: str) {
+    let .Some(x) = tag_number(tag, "x") else { return }
+    let .Some(y) = tag_number(tag, "y") else { return }
+    let words = bare(body).replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    if words.is_empty() { return }
+    let size = ((tag_number(tag, "font-size") ?? 11.0) * p.scale).clamp(5.0, 24.0)
+    let shift = match tag_text(tag, "text-anchor") ?? "" {
+        "middle" => -words.len().to_f64() * size * 0.27
+        "end" => -words.len().to_f64() * size * 0.54
+        _ => 0.0
+    }
+    let at = "${fixed(p.left + x * p.scale + shift, 2)} ${fixed(595.0 - (p.top + y * p.scale), 2)}"
+    p.marks.push_str("BT ${tag_color(tag, "fill", "0.100 0.100 0.150")} rg /F1 ${fixed(size, 2)} Tf $at Td ($words) Tj ET\n")
+}
+
+/// A drawing of `Mesh.blueprint` as a PDF file with one page.
+fn as_pdf(drawing: std.bytes.Bytes) -> std.bytes.Bytes needs { Libm } {
+    let svg = drawing.to_str() ?? ""
+    let p = Paper.new()
+    let at: u64 = 0
+    loop {
+        let start = svg.find_from("<", at) catch { NotFound => break }
+        let end = svg.find_from(">", start) catch { NotFound => break }
+        let tag = svg[start..end + 1]
+        at = end + 1
+        if tag.starts_with("<line ") {
+            p.line(tag)
+        } else if tag.starts_with("<rect ") {
+            p.rect(tag)
+        } else if tag.starts_with("<polyline ") {
+            p.polyline(tag)
+        } else if tag.starts_with("<circle ") {
+            p.circle(tag)
+        } else if tag.starts_with("<text ") {
+            let close = svg.find_from("</text>", at) catch { NotFound => break }
+            p.text(tag, svg[at..close])
+            at = close + 7
+        }
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_str("%PDF-1.4\n%")
+    out.push_bytes([0xE2, 0xE3, 0xCF, 0xD3, '\n'])
+    let places = Vec.new<u64>()
+    for text in [
+        "<< /Type /Catalog /Pages 2 0 R >>"
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>"
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+        "<< /Length ${p.marks.len()} >>"
+    ] {
+        places.push(out.len())
+        out.push_str("${places.len()} 0 obj\n$text\n")
+        if places.len() == 5 {
+            out.push_str("stream\n")
+            out.push_bytes(p.marks)
+            out.push_str("endstream\n")
+        }
+        out.push_str("endobj\n")
+    }
+    let table = out.len()
+    out.push_str("xref\n0 6\n0000000000 65535 f \n")
+    for place in places {
+        let digits = "$place"
+        while digits.len() < 10 { digits = "0$digits" }
+        out.push_str("$digits 00000 n \n")
+    }
+    out.push_str("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n$table\n%%EOF\n")
+    out
+}

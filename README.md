@@ -12,6 +12,7 @@ door = box(0.9, 0.4, 2, at=(0.8, 0, 0), z0=0)
 sculta eval wall.sculta                          # check the parts and print their statistics
 sculta eval wall.sculta --scene --out wall.glb   # also export them; .gltf .stl .obj .3mf .ply .off work too
 sculta render wall.sculta --scene --out wall.png # draw a preview; see --view and --mode
+sculta draw wall.sculta --callouts --out wall.pdf # a technical drawing with sizes, also as .svg
 sculta render wall.sculta --scene --turntable 36 # 36 pictures from all around; --camera FILE looks from one place
 sculta lint wall.sculta                          # look for probable mistakes and for parts that collide
 sculta convert part.3mf part.glb                 # from one format to another; also takes scripts

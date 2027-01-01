@@ -72,6 +72,6 @@ test "options for lint are checked" {
         assert misuse(["--profile", "cad"]) == "unknown lint profile 'cad' (valid: general, mechanical, print, visual)"
         assert misuse(["--contact-tolerance", "-1"]) == "--contact-tolerance must be positive and finite (got '-1')"
         assert misuse(["--max-faces", "0"]) == "--max-faces must be a positive integer (got '0')"
-        assert misuse(["--draw", "a.svg"]) == "--draw is not implemented in sculta-blood yet"
+        assert misuse(["--draw", "a.glb"]) == "--draw expects a .svg, .pdf, or .dxf path (got 'a.glb')"
     }
 }

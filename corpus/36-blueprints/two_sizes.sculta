@@ -1,0 +1,1 @@
+lid = box(6, 4, 1) | cut(cyl(0.4, 4, segs=24) | move(-2, 1, 0)) | cut(cyl(0.402, 4, segs=24) | move(2, 1, 0)) | cut(cyl(0.2, 4, segs=24) | move(-2, -1, 0)) | cut(cyl(0.9, 4, segs=32))

@@ -9,6 +9,7 @@ enum Verb {
     Eval
     Lint
     Render
+    Draw
 }
 
 /// What the command line asked for.
@@ -33,6 +34,9 @@ struct Options {
     camera: Option<str>
     /// How many pictures to draw all around the model.
     frames: u64
+    /// The technical drawings to make.
+    drawings: Vec<str>
+    notes: Notes
     /// Look for probable mistakes in the finished scene.
     critique: bool
     lint: LintOptions
@@ -47,6 +51,7 @@ sculta (Blood) - headless 3D modelling
   sculta eval [OPTIONS] [FILE]           run a Sculta-Pipe script; without FILE it is read from stdin
   sculta lint [OPTIONS] [FILE]           the same, and look for probable mistakes
   sculta render [OPTIONS] -o PNG [FILE]  the same, and draw a preview
+  sculta draw [OPTIONS] -o SVG [FILE]    the same, and make a technical drawing
   sculta convert [OPTIONS] IN OUT        turn a model file or a script into another format
   sculta inspect [OPTIONS] FILE          measure a model file: parts, planes, round holes and walls
   sculta spec [TOPIC] [--gbnf]           describe the language: in short, one topic or as a grammar
@@ -55,7 +60,8 @@ sculta (Blood) - headless 3D modelling
 
   --json                 print the full report as JSON
   --strict, --no-strict  refuse parts that are not closed solids (default: refuse)
-  -o, --out FILE[,FILE]  export the part that was changed last as .glb, .gltf, .stl, .obj, .3mf, .ply, .off or .png
+  -o, --out FILE[,FILE]  export the part that was changed last as .glb, .gltf, .stl, .obj, .3mf, .ply, .off,
+                         .dxf or .png
   --scene                export and draw every part and instance
   --pivot NAME           put the origin of exported parts at origin, center or base
   --smooth DEGREES       smooth exported edges up to this angle (default 35; 0 = flat)
@@ -67,6 +73,9 @@ sculta (Blood) - headless 3D modelling
   --camera FILE          let render look through a camera: a JSON object with eye, target, up, width,
                          height and either ortho_height or fov_y_degrees
   --turntable N          let render draw N frames all around the model into the folder -o (default: frames)
+  --draw FILE            make a drawing of three sides with sizes as .svg or .pdf, or the model as .dxf
+  --callouts             label round holes and circles of holes on drawings
+  --fit [DIAMETER=]FIT   write a fit such as H7 next to holes of this diameter, or to the largest hole
   -u, --unit UNIT        m, cm, mm, um, in or ft
   --chord-tol X          give round shapes enough sides to stay within X of the true surface
   --critique             let eval and render print the findings of lint as well
@@ -145,7 +154,7 @@ fn usual_max_faces() -> u64 needs { std.sys.Env } {
 
 fn parse_options(args: [str], verb: Verb) -> Options needs { std.sys.Stdio } fails { Misuse } {
     let is_render = verb == .Render
-    let o = Options { file: "-", strict: true, json: false, unit: .None, chord_tol: .None, outs: [], whole_scene: false, pivot: .Origin, smooth_deg: .None, renders: [], shot: Shot {}, camera: .None, frames: 0, verb, critique: verb == .Lint, lint: LintOptions {}, max_faces: .None, max_bytes: .None, disk: Disk.new() }
+    let o = Options { file: "-", strict: true, json: false, unit: .None, chord_tol: .None, outs: [], whole_scene: false, pivot: .Origin, smooth_deg: .None, renders: [], shot: Shot {}, camera: .None, frames: 0, drawings: [], notes: Notes {}, verb, critique: verb == .Lint, lint: LintOptions {}, max_faces: .None, max_bytes: .None, disk: Disk.new() }
     let has_raw_box = false
     let has_preset = false
     let lists_apart = false
@@ -171,6 +180,10 @@ fn parse_options(args: [str], verb: Verb) -> Options needs { std.sys.Stdio } fai
                 i += 1
                 if is_render {
                     o.renders.push(list)
+                    continue
+                }
+                if verb == .Draw {
+                    o.drawings.push(list)
                     continue
                 }
                 for path in list.split(",") {
@@ -214,7 +227,16 @@ fn parse_options(args: [str], verb: Verb) -> Options needs { std.sys.Stdio } fai
                 if o.frames == 0 || o.frames > 3600 { fail Misuse { why: "--turntable must be an integer in 1..=3600 (got '$text')" } }
                 i += 1
             }
-            "--draw" | "--callouts" | "--fit" => fail not_yet(a)
+            "--draw" => {
+                o.drawings.push(value_of(args, i - 1, "SVG path")?)
+                i += 1
+            }
+            "--callouts" => { o.notes.has_holes = true }
+            "--fit" => {
+                let text = value_of(args, i - 1, "a fit designation (e.g. H7 or 20=H7)")?
+                o.notes.fits.push(FitNote.parse(text) catch { Fault { msg, .. } => fail Misuse { why: msg } })
+                i += 1
+            }
             "--no-fs" => { o.disk.is_open = false }
             "--allow-import-dir" | "--fs-root" => {
                 o.disk.folder = .Some(value_of(args, i - 1, "a directory path")?)
@@ -274,9 +296,13 @@ fn parse_options(args: [str], verb: Verb) -> Options needs { std.sys.Stdio } fai
     }
     if is_render && o.renders.is_empty() && o.frames == 0 { fail Misuse { why: "`sculta render` requires `--out preview.png` or `--turntable N`" } }
     if has_preset && o.camera is .Some(_) { fail Misuse { why: "--camera supplies both view and image dimensions" } }
+    if verb == .Draw && o.drawings.is_empty() { fail Misuse { why: "`sculta draw` requires `--out blueprint.svg`" } }
     for path in o.renders {
         if o.frames > 0 { break }
         if extension_of(path) != "png" { fail Misuse { why: "${if is_render { "--out" } else { "--render" }} expects a .png path (got '$path')" } }
+    }
+    for path in o.drawings {
+        if !(extension_of(path) is "svg" | "pdf" | "dxf") { fail Misuse { why: "${if verb == .Draw { "--out" } else { "--draw" }} expects a .svg, .pdf, or .dxf path (got '$path')" } }
     }
     o.lint.has_raw_box = has_raw_box
     o.lint.lists_apart = lists_apart

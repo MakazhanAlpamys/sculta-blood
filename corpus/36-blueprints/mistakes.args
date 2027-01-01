@@ -1,0 +1,24 @@
+# Wrong usage and files that cannot be written
+draw flange.sculta
+draw flange.sculta -o
+draw flange.sculta -o a.glb
+draw flange.sculta -o a.svg,b.pdf
+draw flange.sculta -o a
+eval flange.sculta --draw a.png
+eval flange.sculta --draw
+draw flange.sculta -o a.svg --fit
+draw flange.sculta -o a.svg --fit ""
+draw flange.sculta -o a.svg --fit 5=
+draw flange.sculta -o a.svg --fit =H7
+draw flange.sculta -o a.svg --fit -5=H7
+draw flange.sculta -o a.svg --fit nan=H7
+draw flange.sculta -o no/a.svg
+draw flange.sculta -o no/a.pdf --scene
+draw flange.sculta -o no/a.dxf
+draw flange.sculta -o no/a.dxf --scene
+draw missing.sculta -o a.svg
+draw - -o a.svg
+draw - -o a.svg --scene
+draw - -o a.dxf
+draw flange.sculta -o a.svg --camera c.json
+draw flange.sculta -o a.svg --turntable 3

@@ -549,7 +549,7 @@ def sessions(r):
     """Calls that change one scene, some of them wrong."""
     names, out = ["a", "p0", "p1", "n0", "n1_0", "nothing"], []
     def files():
-        some = [r.choice(["a", "b", "new/c"]) + r.choice([".stl", ".obj", ".glb", ".gltf", ".ply", ".off", ".3mf", ".png", ".png", ".png", ".xyz", ""]) for _ in range(r.randint(1, 3))]
+        some = [r.choice(["a", "b", "new/c"]) + r.choice([".stl", ".obj", ".glb", ".gltf", ".ply", ".off", ".3mf", ".dxf", ".svg", ".svg", ".pdf", ".png", ".png", ".png", ".xyz", ""]) for _ in range(r.randint(1, 3))]
         return r.choice([some, some[0], some + some[:1]])
     def options():
         found = {}
@@ -574,7 +574,7 @@ def sessions(r):
         if way < 0.85:
             found = {"action": r.choice(["checkpoint", "checkpoint", "rollback", "rollback", "undo", "undo", "reset", "redo"])}
             return "tx", found | r.choice([{}, {"tag": r.choice(["t", "u", " t ", ""])}])
-        return "export", r.choice([{"path": r.choice(["d.stl", "d.png", "e.glb", "f.obj", "g.3mf", "h.ply"])}, {"paths": files()}, {}]) | options()
+        return "export", r.choice([{"path": r.choice(["d.stl", "d.png", "e.glb", "f.obj", "g.3mf", "h.ply", "i.svg", "i.svg", "j.dxf"])}, {"paths": files()}, {}]) | options()
     for i in range(r.randint(3, 12)):
         name, arguments = call()
         if r.random() < 0.03: arguments["stirct"] = 1
@@ -690,8 +690,45 @@ def cameras(r):
     return "\n".join(lines) + "\n", files
 
 
+def holes(r, name):
+    """A part with round holes in some order, some of them on a circle, and bosses."""
+    w, d, h = r.choice([(6, 4, 1), (80, 50, 12), (0.3, 0.2, 0.05), (9, 9, 9), (1200, 700, 90)])
+    k = min(w, d)
+    lines = [f"{name} = " + r.choice([f"box({w}, {d}, {h})", f"box({w}, {d}, {h}) | bevel(\"vertical\", {0.05 * k})", f"cyl({0.5 * k}, {h}, segs={r.choice([24, 48, 65])})"])]
+    for n in range(r.randint(0, 5)):
+        size, segs = r.choice([0.02, 0.04, 0.05, 0.1, 0.101, round(r.uniform(0.02, 0.15), 3)]) * k, r.choice([8, 12, 16, 24, 32, 33])
+        turn = r.choice([""] * 5 + [" | rot(90, 0, 0)", " | rot(0, 90, 0)", " | rot(0, 3, 0)", f" | rot({r.randint(0, 90)}, 0, 0)"])
+        tool = f"cyl({size}, {3 * max(w, d, h)}, segs={segs}){turn}"
+        kind = r.randint(0, 4)
+        if kind < 2:
+            x, y = round(r.uniform(-0.4, 0.4) * w, 3), round(r.uniform(-0.4, 0.4) * d, 3)
+            lines.append(f"{name} = {name} | {r.choice(['cut', 'cut', 'cut', 'add'])}({tool} | move({x}, {y}, {r.choice([0, 0, round(0.4 * h, 3)])}))")
+            continue
+        count, far, arc = r.randint(2, 8), round(r.uniform(0.2, 0.42) * k, 3), r.choice([360, 360, 360, 180, 100])
+        x, y = r.choice([(0, 0), (0, 0), (0.1 * w, -0.05 * d)])
+        lines += [f"{name} = {name} | cut({tool} | move({far}, 0, 0) | rot(0, 0, {arc * i / count:.9g}) | move({x:.6g}, {y:.6g}, 0))" for i in range(count)]
+    return lines
+
+
+def blueprints(r):
+    """Commands that make technical drawings."""
+    files, lines = {}, []
+    for n in range(3):
+        if r.random() < 0.8:
+            script = "\n".join(holes(r, "plate") + (holes(r, r.choice(["lid", "_tool", "plate"])) if r.random() < 0.4 else [])) + "\n"
+        else:
+            script = r.choice([exports, coats, forms, booleans, assembly, sketches])(r)
+        files[f"m{n}.sculta"] = script.encode()
+        for k in range(3):
+            fits = "".join(f" --fit {r.choice(['H7', 'H7/g6', 'a<b', '10=H8', '0.2=F7', 'Ø8:G6', '4=E9', ' 24 = X ', '', '5=', 'x=H7', '-4=H7', '1e1=K7'][:r.choice([8, 8, 8, 13])])!r}" for _ in range(r.choice([0, 0, 1, 1, 2, 3])))
+            options = fits + r.choice([" --callouts", " --callouts", ""]) + r.choice([" --scene", ""]) + r.choice(["", f" -u {r.choice(['mm', 'in', 'um', 'cm'])}"]) + r.choice([" --json", ""]) + r.choice([" --no-strict"] * 5 + [""])
+            out = f"d{n}{k}.{r.choice(['svg', 'svg', 'svg', 'pdf', 'pdf', 'dxf'] + ['SVG', 'png', 'no/a.svg', 'no/a.dxf', 'no/a.pdf'] * (r.random() < 0.1))}"
+            lines.append(f"draw m{n}.sculta -o {out}{options}" if r.random() < 0.7 else f"{r.choice(['eval', 'lint'])} m{n}.sculta --draw {out}{options}" + r.choice(["", "", " -o x.svg", " -o x.dxf", " -o x.pdf", " -o x.pdf,x.dxf", " --draw y.svg"]))
+    return "\n".join(lines) + "\n", files
+
+
 # These kinds get a folder of their own with the files that their commands read.
-COMMANDS = (conversions, cameras)
+COMMANDS = (conversions, cameras, blueprints)
 
 
 SIZES = [1000, 1000, 25.4, 0.001, 300.7]
@@ -724,7 +761,7 @@ def check(script):
         out += compare_lint(script, "--no-strict " + random.Random(script.stem).choice(parity.LINTS)) + compare_lint(script, "")
     return want["exit"], out
 
-KINDS = {"models": models, "cameras": cameras, "unwraps": unwraps, "booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "warps": warps, "remakes": remakes, "drawings": drawings, "queries": queries, "fits": fits, "exports": exports, "coats": coats, "bisect": bisect,
+KINDS = {"models": models, "cameras": cameras, "blueprints": blueprints, "unwraps": unwraps, "booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "warps": warps, "remakes": remakes, "drawings": drawings, "queries": queries, "fits": fits, "exports": exports, "coats": coats, "bisect": bisect,
          "assembly": assembly, "mistakes": mistakes, "sessions": sessions, "conversions": conversions}
 
 def main():

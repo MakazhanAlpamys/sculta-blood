@@ -9,7 +9,8 @@
 The references are oracle/sculta.exe and oracle/sculta-mcp.exe (v0.6.0). Elapsed times are ignored.
 
 Statistics may differ by a relative 1e-6 (TOL). Exported files (all the FORMATS, of the last part
-and of the whole scene) have to be equal byte for byte, so there is no tolerance for them.
+and of the whole scene) have to be equal byte for byte, so there is no tolerance for them. The same
+goes for technical drawings (DRAWINGS) with the labels of holes.
 Previews are drawn with every set of options in PICTURES. All their pixels have to be equal, again
 without a tolerance; only the compression of the PNG files may differ. The findings of `lint` with
 every set of options in LINTS have to be equal character by character, as text and as JSON.
@@ -35,7 +36,8 @@ OURS = ROOT / ("sculta.exe" if sys.platform == "win32" else "sculta")
 ORACLE_MCP = [str(ROOT / "oracle" / "sculta-mcp.exe")]
 OURS_MCP = [str(OURS), "mcp"]
 TOL = 1e-6
-FORMATS = ["glb", "stl", "obj", "gltf", "ply", "off", "3mf"]
+FORMATS = ["glb", "stl", "obj", "gltf", "ply", "off", "3mf", "dxf"]
+DRAWINGS = ["svg", "pdf"]
 BUILT, WRITTEN = [], []  # Scripts with a model and files of the reference that were compared.
 PICTURES = ["", "--scene --view iso --size 300 --aa", "--mode wire --view left --size 256", "--scene --mode scale",
             "--mode scale --view top --size 256", "--scene --mode section", "--mode section --view right --aa --size 200"]
@@ -90,7 +92,11 @@ def export(binary, script, scene, text=False):
     """The report, the messages and the exported files. Broken solids are let through here."""
     with tempfile.TemporaryDirectory(prefix="sculta-parity-") as folder:
         paths = [pathlib.Path(folder) / f"out.{f}" for f in FORMATS]
-        p = call(binary, script, "--no-strict", "--json", *(["--scene"] if scene else []), "--out", ",".join(map(str, paths)))
+        drawings = [pathlib.Path(folder) / f"drawing.{f}" for f in DRAWINGS]
+        options = ["--scene", "--fit", "H7"] if scene else ["--callouts"]
+        options += [o for path in drawings for o in ("--draw", str(path))]
+        p = call(binary, script, "--no-strict", "--json", *options, "--out", ",".join(map(str, paths)))
+        paths += drawings
         files = {q.suffix: q.read_bytes() if q.exists() else None for q in paths}
         p.stdout = p.stdout.replace(json.dumps(folder)[1:-1], "")
         return read_report(p, text), p.stderr.replace(folder, ""), files
@@ -119,7 +125,7 @@ def explain(kind, want, got):
                 far = max(abs(p - q) for p, q in zip(x, y))
                 found.append(f"accessor {i}: {len(x)} and {len(y)} numbers, up to {far} apart")
         return "; ".join(found[:3]) or "the same content, written differently"
-    if kind == ".obj":
+    if kind in (".obj", ".dxf", ".svg"):
         a, b = want.split(b"\n"), got.split(b"\n")
         lines = [f"line {i + 1}: {x.decode()} != {y.decode()}" for i, (x, y) in enumerate(zip(a, b)) if x != y]
         return f"{len(lines)} lines, {lines[:1]}" if lines else f"{len(a)} and {len(b)} lines"

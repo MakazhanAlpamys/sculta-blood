@@ -1,0 +1,19 @@
+{
+ "answers": [
+  "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: export 'empty.svg' failed: scene has no parts to export\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: eval: unknown argument 'script' (valid: code, inline, mode, out, part, scene, size, strict, view)\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: export 'pin.svg' failed: scene has no parts to export\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":4,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: export 'plate.svg' failed: unknown part 'plate' (existing parts: none)\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":5,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: export 'all.svg' failed: scene has no parts to export\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":6,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: export 'all.dxf' failed: scene has no parts to export\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":7,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: export 'pin.dxf' failed: scene has no parts to export\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":8,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: export 'pin.pdf' failed: scene has no parts to export\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":9,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: export 'all.pdf' failed: operation failed: unsupported scene export extension '.pdf' (supported: .glb, .gltf, .blend, .obj, .3mf, .stl, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .vox, .dxf, .pdf, .step, .stp, .png, .svg)\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":10,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: export 'x.svg' failed: unknown part 'nobody' (existing parts: none)\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":11,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: eval: unknown argument 'script' (valid: code, inline, mode, out, part, scene, size, strict, view)\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":12,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: unknown spec topic 'summary' (valid: patterns, deform, curves, uv, remesh, scene, stdlib, limits)\",\"type\":\"text\"}],\"isError\":true}}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

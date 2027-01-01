@@ -1,0 +1,7 @@
+flange = cyl(40, 10, segs=64) | cut(cyl(12, 40, segs=48))
+flange = flange | cut(cyl(3, 40, segs=24) | move(28, 0, 0) | rot(0, 0, 0) | move(0, 0, 0))
+flange = flange | cut(cyl(3, 40, segs=24) | move(28, 0, 0) | rot(0, 0, 60) | move(0, 0, 0))
+flange = flange | cut(cyl(3, 40, segs=24) | move(28, 0, 0) | rot(0, 0, 120) | move(0, 0, 0))
+flange = flange | cut(cyl(3, 40, segs=24) | move(28, 0, 0) | rot(0, 0, 180) | move(0, 0, 0))
+flange = flange | cut(cyl(3, 40, segs=24) | move(28, 0, 0) | rot(0, 0, 240) | move(0, 0, 0))
+flange = flange | cut(cyl(3, 40, segs=24) | move(28, 0, 0) | rot(0, 0, 300) | move(0, 0, 0))

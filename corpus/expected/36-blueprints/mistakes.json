@@ -1,0 +1,168 @@
+{
+ "exit": 2,
+ "runs": [
+  [
+   "draw flange.sculta",
+   2,
+   "",
+   "ERR: `sculta draw` requires `--out blueprint.svg`\n",
+   []
+  ],
+  [
+   "draw flange.sculta -o",
+   2,
+   "",
+   "ERR: --out requires path\n",
+   []
+  ],
+  [
+   "draw flange.sculta -o a.glb",
+   2,
+   "",
+   "ERR: --out expects a .svg, .pdf, or .dxf path (got 'a.glb')\n",
+   []
+  ],
+  [
+   "draw flange.sculta -o a.svg,b.pdf",
+   0,
+   "OK [ms] parts=1\n- flange: V=535 F=1094 WT=ok NM=0 B=0 g=7 vol=43996.643 bbox=[-40.00,-40.00,-5.00]..[40.00,40.00,5.00] size=[80.00,80.00,10.00]\n  tags: bottom(292) side(512) top(290)\ndiff: +flange (vol=43996.643)\n",
+   "",
+   [
+    "a.svg,b.pdf"
+   ]
+  ],
+  [
+   "draw flange.sculta -o a",
+   2,
+   "",
+   "ERR: --out expects a .svg, .pdf, or .dxf path (got 'a')\n",
+   []
+  ],
+  [
+   "eval flange.sculta --draw a.png",
+   2,
+   "",
+   "ERR: --draw expects a .svg, .pdf, or .dxf path (got 'a.png')\n",
+   []
+  ],
+  [
+   "eval flange.sculta --draw",
+   2,
+   "",
+   "ERR: --draw requires SVG path\n",
+   []
+  ],
+  [
+   "draw flange.sculta -o a.svg --fit",
+   2,
+   "",
+   "ERR: --fit requires a fit designation (e.g. H7 or 20=H7)\n",
+   []
+  ],
+  [
+   "draw flange.sculta -o a.svg --fit \"\"",
+   2,
+   "",
+   "ERR: fit callout specification must not be empty\n",
+   []
+  ],
+  [
+   "draw flange.sculta -o a.svg --fit 5=",
+   2,
+   "",
+   "ERR: missing fit designation in '5='\n",
+   []
+  ],
+  [
+   "draw flange.sculta -o a.svg --fit =H7",
+   2,
+   "",
+   "ERR: invalid nominal bore diameter '' in fit spec '=H7'\n",
+   []
+  ],
+  [
+   "draw flange.sculta -o a.svg --fit -5=H7",
+   2,
+   "",
+   "ERR: invalid nominal bore diameter '-5' in fit spec '-5=H7'\n",
+   []
+  ],
+  [
+   "draw flange.sculta -o a.svg --fit nan=H7",
+   2,
+   "",
+   "ERR: invalid nominal bore diameter 'nan' in fit spec 'nan=H7'\n",
+   []
+  ],
+  [
+   "draw flange.sculta -o no/a.svg",
+   1,
+   "",
+   "ERR: draw failed: operation failed: create no/a.svg: The system cannot find the path specified. (os error 3)\n",
+   []
+  ],
+  [
+   "draw flange.sculta -o no/a.pdf --scene",
+   1,
+   "",
+   "ERR: draw failed: operation failed: create no/a.pdf: The system cannot find the path specified. (os error 3)\n",
+   []
+  ],
+  [
+   "draw flange.sculta -o no/a.dxf",
+   1,
+   "",
+   "ERR: draw failed: operation failed: create no/a.dxf: The system cannot find the path specified. (os error 3)\n",
+   []
+  ],
+  [
+   "draw flange.sculta -o no/a.dxf --scene",
+   1,
+   "",
+   "ERR: draw failed: operation failed: The system cannot find the path specified. (os error 3)\n",
+   []
+  ],
+  [
+   "draw missing.sculta -o a.svg",
+   1,
+   "",
+   "ERR: cannot read 'missing.sculta': The system cannot find the file specified. (os error 2)\n",
+   []
+  ],
+  [
+   "draw - -o a.svg",
+   1,
+   "",
+   "ERR: draw failed: scene has no parts to export\n",
+   []
+  ],
+  [
+   "draw - -o a.svg --scene",
+   1,
+   "",
+   "ERR: draw failed: scene has no parts to export\n",
+   []
+  ],
+  [
+   "draw - -o a.dxf",
+   1,
+   "",
+   "ERR: draw failed: scene has no parts to export\n",
+   []
+  ],
+  [
+   "draw flange.sculta -o a.svg --camera c.json",
+   2,
+   "",
+   "ERR: unknown flag '--camera'. Run `sculta --help`.\n",
+   []
+  ],
+  [
+   "draw flange.sculta -o a.svg --turntable 3",
+   2,
+   "",
+   "ERR: unknown flag '--turntable'. Run `sculta --help`.\n",
+   []
+  ]
+ ]
+}

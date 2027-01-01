@@ -1,0 +1,155 @@
+{
+ "exit": 3,
+ "runs": [
+  [
+   "draw flange.sculta -o a.svg",
+   0,
+   "OK [ms] parts=1\n- flange: V=535 F=1094 WT=ok NM=0 B=0 g=7 vol=43996.643 bbox=[-40.00,-40.00,-5.00]..[40.00,40.00,5.00] size=[80.00,80.00,10.00]\n  tags: bottom(292) side(512) top(290)\ndiff: +flange (vol=43996.643)\n",
+   "",
+   [
+    "a.svg"
+   ]
+  ],
+  [
+   "draw flange.sculta --out a.pdf --callouts",
+   0,
+   "OK [ms] parts=1\n- flange: V=535 F=1094 WT=ok NM=0 B=0 g=7 vol=43996.643 bbox=[-40.00,-40.00,-5.00]..[40.00,40.00,5.00] size=[80.00,80.00,10.00]\n  tags: bottom(292) side(512) top(290)\ndiff: +flange (vol=43996.643)\n",
+   "",
+   [
+    "a.pdf"
+   ]
+  ],
+  [
+   "draw flange.sculta -o a.svg -o b.pdf --draw c.dxf --callouts -u mm",
+   0,
+   "OK [ms] parts=1 unit=mm\n- flange: V=535 F=1094 WT=ok NM=0 B=0 g=7 vol=43996.643 bbox=[-40.00,-40.00,-5.00]..[40.00,40.00,5.00] size=[80.00,80.00,10.00]\n  tags: bottom(292) side(512) top(290)\ndiff: +flange (vol=43996.643)\n",
+   "",
+   [
+    "a.svg",
+    "b.pdf",
+    "c.dxf"
+   ]
+  ],
+  [
+   "draw hidden_rooms.sculta -o a.svg --scene",
+   0,
+   "OK [ms] parts=2\n- outer: V=201 F=402 WT=ok NM=0 B=0 g=1 vol=17.363 bbox=[-2.00,-1.50,-1.00]..[2.00,1.50,1.00] size=[4.00,3.00,2.00]\n  tags: back(4) bottom(4) front(16) left(11) right(4) side(40) surface(238) top(85)\n- peg: V=64 F=34 WT=ok NM=0 B=0 g=0 vol=2.341 bbox=[2.08,0.82,-0.51]..[3.92,3.18,2.51] size=[1.84,2.37,3.02]\n  tags: bottom(1) side(32) top(1)\ndiff: +outer (vol=17.363); +peg (vol=2.341)\n",
+   "",
+   [
+    "a.svg"
+   ]
+  ],
+  [
+   "draw hidden_rooms.sculta -o a.pdf --scene --json",
+   0,
+   "{\"ok\":true,\"boolean_approximate\":false,\"elapsed_ms\":0,\"parts\":{\"outer\":{\"verts\":201,\"edges\":603,\"faces\":402,\"tris\":402,\"euler\":0,\"genus\":1,\"watertight\":true,\"consistent_winding\":true,\"non_manifold_edges\":0,\"non_manifold_verts\":0,\"boundary_edges\":0,\"degenerate_faces\":0,\"nan_verts\":0,\"components\":1,\"signed_volume\":17.362668485943068,\"volume\":17.362668485943068,\"surface_area\":74.88318611632846,\"bbox_min\":[-2.0,-1.5,-1.0],\"bbox_max\":[2.0,1.5,1.0],\"size\":[4.0,3.0,2.0],\"tags\":{\"back\":4,\"bottom\":4,\"front\":16,\"left\":11,\"right\":4,\"side\":40,\"surface\":238,\"top\":85}},\"peg\":{\"verts\":64,\"edges\":96,\"faces\":34,\"tris\":124,\"euler\":2,\"genus\":0,\"watertight\":true,\"consistent_winding\":true,\"non_manifold_edges\":0,\"non_manifold_verts\":0,\"boundary_edges\":0,\"degenerate_faces\":0,\"nan_verts\":0,\"components\":1,\"signed_volume\":2.3410838641935388,\"volume\":2.3410838641935388,\"surface_area\":10.970368047766843,\"bbox_min\":[2.078203250651436,0.8169872981077808,-0.5110360921585859],\"bbox_max\":[3.921796749348564,3.183012701892219,2.511036092158586],\"size\":[1.8435934986971283,2.3660254037844384,3.022072184317172],\"tags\":{\"bottom\":1,\"side\":32,\"top\":1}}},\"diff\":\"+outer (vol=17.363); +peg (vol=2.341)\",\"warnings\":[],\"text\":\"OK [ms] parts=2\\n- outer: V=201 F=402 WT=ok NM=0 B=0 g=1 vol=17.363 bbox=[-2.00,-1.50,-1.00]..[2.00,1.50,1.00] size=[4.00,3.00,2.00]\\n  tags: back(4) bottom(4) front(16) left(11) right(4) side(40) surface(238) top(85)\\n- peg: V=64 F=34 WT=ok NM=0 B=0 g=0 vol=2.341 bbox=[2.08,0.82,-0.51]..[3.92,3.18,2.51] size=[1.84,2.37,3.02]\\n  tags: bottom(1) side(32) top(1)\\ndiff: +outer (vol=17.363); +peg (vol=2.341)\"}\n",
+   "",
+   [
+    "a.pdf"
+   ]
+  ],
+  [
+   "draw hidden_rooms.sculta -o a.svg --json",
+   0,
+   "{\"ok\":true,\"boolean_approximate\":false,\"elapsed_ms\":0,\"parts\":{\"outer\":{\"verts\":201,\"edges\":603,\"faces\":402,\"tris\":402,\"euler\":0,\"genus\":1,\"watertight\":true,\"consistent_winding\":true,\"non_manifold_edges\":0,\"non_manifold_verts\":0,\"boundary_edges\":0,\"degenerate_faces\":0,\"nan_verts\":0,\"components\":1,\"signed_volume\":17.362668485943068,\"volume\":17.362668485943068,\"surface_area\":74.88318611632846,\"bbox_min\":[-2.0,-1.5,-1.0],\"bbox_max\":[2.0,1.5,1.0],\"size\":[4.0,3.0,2.0],\"tags\":{\"back\":4,\"bottom\":4,\"front\":16,\"left\":11,\"right\":4,\"side\":40,\"surface\":238,\"top\":85}},\"peg\":{\"verts\":64,\"edges\":96,\"faces\":34,\"tris\":124,\"euler\":2,\"genus\":0,\"watertight\":true,\"consistent_winding\":true,\"non_manifold_edges\":0,\"non_manifold_verts\":0,\"boundary_edges\":0,\"degenerate_faces\":0,\"nan_verts\":0,\"components\":1,\"signed_volume\":2.3410838641935388,\"volume\":2.3410838641935388,\"surface_area\":10.970368047766843,\"bbox_min\":[2.078203250651436,0.8169872981077808,-0.5110360921585859],\"bbox_max\":[3.921796749348564,3.183012701892219,2.511036092158586],\"size\":[1.8435934986971283,2.3660254037844384,3.022072184317172],\"tags\":{\"bottom\":1,\"side\":32,\"top\":1}}},\"diff\":\"+outer (vol=17.363); +peg (vol=2.341)\",\"warnings\":[\"scene has 2 objects, but exported/rendered only the last part ('peg') because --scene was not set (omitted: outer). Pass --scene to export/render all 2 objects together.\"],\"text\":\"OK [ms] parts=2\\n- outer: V=201 F=402 WT=ok NM=0 B=0 g=1 vol=17.363 bbox=[-2.00,-1.50,-1.00]..[2.00,1.50,1.00] size=[4.00,3.00,2.00]\\n  tags: back(4) bottom(4) front(16) left(11) right(4) side(40) surface(238) top(85)\\n- peg: V=64 F=34 WT=ok NM=0 B=0 g=0 vol=2.341 bbox=[2.08,0.82,-0.51]..[3.92,3.18,2.51] size=[1.84,2.37,3.02]\\n  tags: bottom(1) side(32) top(1)\\ndiff: +outer (vol=17.363); +peg (vol=2.341)\"}\n",
+   "NOTE: scene has 2 objects, but exported/rendered only the last part ('peg') because --scene was not set (omitted: outer). Pass --scene to export/render all 2 objects together.\n",
+   [
+    "a.svg"
+   ]
+  ],
+  [
+   "draw hidden_rooms.sculta -o a.dxf --scene",
+   0,
+   "OK [ms] parts=2\n- outer: V=201 F=402 WT=ok NM=0 B=0 g=1 vol=17.363 bbox=[-2.00,-1.50,-1.00]..[2.00,1.50,1.00] size=[4.00,3.00,2.00]\n  tags: back(4) bottom(4) front(16) left(11) right(4) side(40) surface(238) top(85)\n- peg: V=64 F=34 WT=ok NM=0 B=0 g=0 vol=2.341 bbox=[2.08,0.82,-0.51]..[3.92,3.18,2.51] size=[1.84,2.37,3.02]\n  tags: bottom(1) side(32) top(1)\ndiff: +outer (vol=17.363); +peg (vol=2.341)\n",
+   "",
+   [
+    "a.dxf"
+   ]
+  ],
+  [
+   "draw - -o a.svg --scene < ball_and_cone.sculta",
+   0,
+   "OK [ms] parts=3\n- ball: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=4.122 bbox=[-1.00,-1.00,-1.00]..[1.00,1.00,1.00] size=[2.00,2.00,2.00]\n  tags: surface(512)\n- cone: V=33 F=33 WT=ok NM=0 B=0 g=0 vol=2.081 bbox=[2.00,-1.00,-1.00]..[4.00,1.00,1.00] size=[2.00,2.00,2.00]\n  tags: bottom(1) side(32)\n- ring: V=512 F=512 WT=ok NM=0 B=0 g=1 vol=6.116 bbox=[-2.16,-2.28,1.45]..[2.16,2.28,4.55] size=[4.33,4.56,3.11]\n  tags: surface(512)\ndiff: +ball (vol=4.122); +cone (vol=2.081); +ring (vol=6.116)\n",
+   "",
+   [
+    "a.svg"
+   ]
+  ],
+  [
+   "eval flange.sculta --draw a.svg --render b.png --out c.glb,d.dxf",
+   0,
+   "OK [ms] parts=1\n- flange: V=535 F=1094 WT=ok NM=0 B=0 g=7 vol=43996.643 bbox=[-40.00,-40.00,-5.00]..[40.00,40.00,5.00] size=[80.00,80.00,10.00]\n  tags: bottom(292) side(512) top(290)\ndiff: +flange (vol=43996.643)\n",
+   "",
+   [
+    "a.svg",
+    "b.png",
+    "c.glb",
+    "d.dxf"
+   ]
+  ],
+  [
+   "lint bracket.sculta --draw a.svg --callouts",
+   0,
+   "OK lint: 0 findings\n",
+   "",
+   [
+    "a.svg"
+   ]
+  ],
+  [
+   "render bracket.sculta -o a.png --draw a.svg --callouts",
+   0,
+   "OK [ms] parts=1 unit=mm\n- plate: V=311 F=646 WT=ok NM=0 B=0 g=7 vol=45458.491 bbox=[-40.00,-25.00,-4.00]..[40.00,25.00,44.00] size=[80.00,50.00,48.00]\n  tags: back(3) bevel(302) bottom(144) front(3) left(30) right(32) side(290) top(144)\ndiff: +plate (vol=45458.491)\n",
+   "",
+   [
+    "a.png",
+    "a.svg"
+   ]
+  ],
+  [
+   "render bracket.sculta --turntable 2 --size 64 --draw a.svg",
+   0,
+   "OK [ms] parts=1 unit=mm\n- plate: V=311 F=646 WT=ok NM=0 B=0 g=7 vol=45458.491 bbox=[-40.00,-25.00,-4.00]..[40.00,25.00,44.00] size=[80.00,50.00,48.00]\n  tags: back(3) bevel(302) bottom(144) front(3) left(30) right(32) side(290) top(144)\ndiff: +plate (vol=45458.491)\n",
+   "WARN: --size 64 is outside 128 to 2048; previews are rendered at 128 px\n",
+   [
+    "a.svg",
+    "frames/frame_0000.png",
+    "frames/frame_0001.png"
+   ]
+  ],
+  [
+   "draw sheet.sculta -o a.svg --no-strict --scene",
+   0,
+   "ERR [ms] parts=1\n- sheet: V=5 F=4 WT=BAD NM=0 B=4 CW=BAD g=0 vol=1.000 bbox=[0.00,0.00,0.00]..[3.00,2.00,2.00] size=[3.00,2.00,2.00]\n  tags: imported(4)\ndiff: +sheet (vol=1.000)\nWARN: part 'sheet' invalid solid (WT=false CW=false NM=0 B=4 vol=1.000e0) at (1.500, 1.000, 0.417) [6 bad edges, span=[3.000,2.000,2.000]]. Check face winding in the imported mesh or run | repair() to unify orientation\n",
+   "",
+   [
+    "a.svg"
+   ]
+  ],
+  [
+   "draw sheet.sculta -o a.svg",
+   3,
+   "",
+   "ERR: line 1: invariant violation on 'sheet': non-manifold result (WT=false, CW=false, NM=0, NMV=0, B=4, NaN=0); at (1.500, 1.000, 0.417) [6 bad edges, span=[3.000,2.000,2.000]]. Check face winding in the imported mesh or run | repair() to unify orientation (auto-rolled back)\n",
+   []
+  ],
+  [
+   "draw copies.sculta -o a.svg --scene --callouts",
+   0,
+   "OK [ms] parts=0 insts=3\ninstances: 3 (1 proto: copy x3)\n",
+   "",
+   [
+    "a.svg"
+   ]
+  ],
+  [
+   "draw copies.sculta -o a.dxf --scene",
+   0,
+   "OK [ms] parts=0 insts=3\ninstances: 3 (1 proto: copy x3)\n",
+   "",
+   [
+    "a.dxf"
+   ]
+  ]
+ ]
+}

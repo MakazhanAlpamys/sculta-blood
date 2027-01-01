@@ -1,0 +1,17 @@
+# The verb and the option, one part and the whole scene
+draw flange.sculta -o a.svg
+draw flange.sculta --out a.pdf --callouts
+draw flange.sculta -o a.svg -o b.pdf --draw c.dxf --callouts -u mm
+draw hidden_rooms.sculta -o a.svg --scene
+draw hidden_rooms.sculta -o a.pdf --scene --json
+draw hidden_rooms.sculta -o a.svg --json
+draw hidden_rooms.sculta -o a.dxf --scene
+draw - -o a.svg --scene < ball_and_cone.sculta
+eval flange.sculta --draw a.svg --render b.png --out c.glb,d.dxf
+lint bracket.sculta --draw a.svg --callouts
+render bracket.sculta -o a.png --draw a.svg --callouts
+render bracket.sculta --turntable 2 --size 64 --draw a.svg
+draw sheet.sculta -o a.svg --no-strict --scene
+draw sheet.sculta -o a.svg
+draw copies.sculta -o a.svg --scene --callouts
+draw copies.sculta -o a.dxf --scene

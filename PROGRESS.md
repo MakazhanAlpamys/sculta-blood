@@ -196,7 +196,7 @@ Known differences:
   that work. `help` and `version` have their own texts.
 - `spec` prints line ends as LF; the Windows build of upstream has CRLF in `spec --gbnf`.
 - `spec` describes the whole language of upstream, also what belongs to phase 6 here. Calling that fails with "not implemented
-  in sculta-blood yet". The compact dialect, `doctor`, `draw` and `ledger` are refused with exit code 2.
+  in sculta-blood yet". The compact dialect, `doctor` and `ledger` are refused with exit code 2.
 - With `--root` we also refuse `a.stl:stream` and take `C:a.stl` relative to the first root folder.
 - If the program itself crashes in a tool call, the server ends. Upstream catches that and answers with an error.
 - Upstream remembers finished operations (32 MB), so a script that is sent again with a small change only redoes what
@@ -254,9 +254,9 @@ Done, with corpus folder and kind of `fuzz.py`:
   scripts make a model and how many files were compared.
 - Formats (`30-formats`, `models`): `.gltf`, `.3mf`, `.ply` and `.off`, reading and writing: `threemf`, `ply`, `off`, with `zip`,
   `inflate` and `xml` below them (own ones, because the messages about damaged files have to be those of upstream).
-  `parity.py` and `fuzz.py --files` write every script in all seven formats, byte for byte. 30,000 random files, 900 that
+  `parity.py` and `fuzz.py --files` write every script in all these formats, byte for byte. 30,000 random files, 900 that
   the reference exported and 1250 random scenes: no difference below 1e154. Still refused: `.usda`, `.usdz`, `.dae`, `.amf`,
-  `.x3d`, `.wrl`, `.fbx`, `.vox`, `.dxf` and `.svg`.
+  `.x3d`, `.wrl`, `.fbx` and `.vox`.
 - `sculta convert` (`31-convert`, `conversions`): `convert`, with `read_obj_parts` in `read_obj` and `Mesh.stl_text`. It reads
   and writes the formats above, and `.png` and `.sculta` as upstream does. `Space` (`pack`) says how a model lies in a glTF file,
   because `--to-up z` leaves Z up. 3600 random sets of commands wrote 15,217 files, none differs. `parity.py` leaves out the
@@ -275,6 +275,10 @@ Done, with corpus folder and kind of `fuzz.py`:
   into its smallest rectangle), `flatten` (least squares conformal maps and a relaxation after them), `unroll` (cylinders, cones,
   balls and rings), `weave` (quads in rows and columns), `policy` (two small networks with upstream's weights), `atlas`
   (packing), `unwrap` (cutting and the call). 2000 random scripts wrote 17,000 files, all bytes are equal.
+- `sculta draw`, `--draw`, `--callouts`, `--fit`, and `.dxf` and `.svg` as exports (`36-blueprints`, `blueprints`): `blueprint`
+  (the sheet with its four views, sizes and labels of holes), `hidden` (which parts of a line are behind the model), `pdf` (the
+  finished SVG as a page, as upstream does it), `dxf`. `parity.py` and `fuzz.py --files` now write a drawing of every script
+  as SVG and PDF, and the model as DXF. 500 random sets of commands and 1150 random scripts: no byte differs.
 
 Known differences of phase 6:
 - The sign of a zero in the bounding box of `--json`, where some vertices have 0 and others -0 (8 of 6000 mirrored parts that

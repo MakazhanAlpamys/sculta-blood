@@ -208,6 +208,19 @@ fn Scene.obj(s: Scene) -> std.bytes.Bytes needs { Libm } fails { Fault } {
     out
 }
 
+/// Every part and copy as a layer of a DXF file.
+fn Scene.dxf(s: Scene) -> std.bytes.Bytes fails { Fault } {
+    let exports = s.exports()
+    if exports.is_empty() { fail fault("scene has no parts to export") }
+    let names = Vec.new<str>()
+    let meshes = Vec.new<Mesh>()
+    for x in exports {
+        names.push(x.name.clone())
+        meshes.push(s.meshes.at(x.mesh).placed(x.place))
+    }
+    write_dxf(names, meshes) catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
+}
+
 /// Every part and copy as an object of a 3MF file.
 fn Scene.threemf(s: Scene) -> std.bytes.Bytes fails { Fault } {
     let exports = s.exports()
@@ -281,19 +294,28 @@ fn extension_of(path: str) -> str {
 
 /// Fail for a file that cannot be written because of its extension.
 fn check_format(path: str, whole_scene: bool) fails { Fault } {
-    let known = if whole_scene { SCENE_FORMATS.to_vec() } else { MESH_FORMATS.to_vec() }
     let ext = extension_of(path)
-    if known.contains(ext) { return }
+    if !formats_of(whole_scene).contains(ext) { fail unknown_format(ext, whole_scene) }
+}
+
+fn formats_of(whole_scene: bool) -> Vec<str> { if whole_scene { SCENE_FORMATS.to_vec() } else { MESH_FORMATS.to_vec() } }
+
+fn unknown_format(ext: str, whole_scene: bool) -> Fault {
+    let known = formats_of(whole_scene)
     let what = if whole_scene { "scene export" } else { "export" }
     let msg = "unsupported $what extension '.$ext' (supported: .${std.text.join(known, ", .")})"
     if closest_format(ext, known) is .Some(k) {
         msg.push(". Closest supported format is .$k.")
         if ext == "fbx" { msg.push(" For FBX, export .glb and convert it in Blender or another DCC tool.") }
     }
-    fail fault(msg)
+    fault(msg)
 }
 
-fn not_written_yet(ext: str) -> Fault { fault("operation failed: export to .$ext is not implemented in sculta-blood yet (only .glb, .gltf, .stl, .obj, .3mf, .ply and .off)") }
+/// Why no file with this extension can be written. Upstream lists .pdf, but only draws it.
+fn refuse_format(ext: str, whole_scene: bool) -> Fault {
+    if ext == "pdf" || !formats_of(whole_scene).contains(ext) { return fault("operation failed: ${unknown_format(ext, whole_scene).msg}") }
+    fault("operation failed: export to .$ext is not implemented in sculta-blood yet (only .glb, .gltf, .stl, .obj, .3mf, .ply, .off and .dxf)")
+}
 
 /// Strict mode gives nothing away that a shifted Boolean went into.
 fn Scene.require_exact(s: Scene) fails { Fault } {
@@ -354,10 +376,9 @@ fn Scene.file_for(mut s: Scene, path: str, part: Option<str>, whole_scene: bool)
                 try { if ext == "ply" { all.ply(false)? } else { all.off()? } } catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
             }
             "3mf" => s.threemf()?
-            _ => {
-                check_format(path, true) catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
-                fail not_written_yet(ext)
-            }
+            "dxf" => s.dxf()?
+            "svg" => s.drawing(.None, true, Notes {})?
+            _ => fail refuse_format(ext, true)
         }
     }
     let is_named = part is .Some(_) || s.last_part() is .Some(_)
@@ -374,11 +395,16 @@ fn Scene.file_for(mut s: Scene, path: str, part: Option<str>, whole_scene: bool)
             if m.faces.is_empty() || m.verts.is_empty() { fail fault("operation failed: cannot export empty mesh to 3MF") }
             write_threemf([name], [m.to_owned()], s.state.unit, false)
         }
-        _ => {
-            check_format(path, false) catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
-            fail not_written_yet(ext)
-        }
+        "dxf" => write_dxf(["sculta_mesh"], [s.meshes.at(id).to_owned()]) catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
+        _ => fail refuse_format(ext, false)
     }
+}
+
+/// A technical drawing of the whole scene, or else of one object as `Scene.single` finds it.
+fn Scene.drawing(mut s: Scene, part: Option<str>, whole_scene: bool, notes: Notes) -> std.bytes.Bytes needs { Libm } fails { Fault } {
+    let m = s.seen(part, whole_scene)?
+    let title = if whole_scene { "sculta_scene" } else { part ?? s.last_part() ?? "sculta_part" }
+    m.blueprint(title, s.state.unit.symbol(), notes) catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
 }
 
 /// The objects that a file of only the last part leaves out.

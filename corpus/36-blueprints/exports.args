@@ -1,0 +1,11 @@
+# The same files as exports
+eval flange.sculta -o a.dxf
+eval flange.sculta -o a.svg
+eval flange.sculta -o a.pdf
+eval flange.sculta -o a.pdf,b.stl
+eval flange.sculta --scene -o a.pdf
+eval flange.sculta --scene -o a.svg
+eval hidden_rooms.sculta --scene -o a.svg,b.dxf,c.obj
+eval hidden_rooms.sculta --scene -o no/a.svg
+eval - --scene -o a.svg
+eval - --scene -o a.dxf

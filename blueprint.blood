@@ -1,0 +1,310 @@
+namespace sculta
+
+/// What a drawing shows besides the outlines and the overall sizes.
+struct Notes {
+    /// Label holes and circles of holes.
+    has_holes: bool = false
+    fits: Vec<FitNote> = []
+}
+
+/// The name of a fit for holes of one diameter, or for the largest hole that stands alone.
+struct FitNote {
+    diameter: Option<f64>
+    name: str
+}
+
+/// Read `H7`, `20=H7`, `Ø20=H7` or `20:H7`.
+fn FitNote.parse(text: str) -> FitNote fails { Fault } {
+    let s = bare(text)
+    if s.is_empty() { fail fault("fit callout specification must not be empty") }
+    let at = s.find("=") catch { NotFound => s.find(":") catch { NotFound => return FitNote { diameter: .None, name: s } } }
+    let size = bare(s[..at])
+    for sign in ["Ø", "ø"] {
+        while size.starts_with(sign) { size = size[sign.len()..].clone() }
+    }
+    size = bare(size)
+    let name = bare(s[at + 1..])
+    if name.is_empty() { fail fault("missing fit designation in '$text'") }
+    let d = std.num.parse_f64(size) catch { std.Malformed { .. } => 0.0 }
+    if !(d.is_finite() && d > 0.0) { fail fault("invalid nominal bore diameter '$size' in fit spec '$text'") }
+    FitNote { diameter: .Some(d), name }
+}
+
+/// The name of the fit for holes with diameter `d`.
+fn fit_for(notes: Notes, d: f64, is_main: bool) -> Option<str> {
+    for f in notes.fits {
+        if f.diameter is .Some(x) && (x - d).abs() <= (0.01 * d).max(0.05) { return .Some(f.name.clone()) }
+    }
+    if !is_main { return .None }
+    for f in notes.fits {
+        if f.diameter is .None { return .Some(f.name.clone()) }
+    }
+    .None
+}
+
+/// A length with up to three decimals.
+fn short_length(x: f64) -> str {
+    let s = fixed((x * 1000.0).round() / 1000.0, 3)
+    while s.ends_with("0") { s = s[..s.len() - 1].clone() }
+    if s.ends_with(".") { s = s[..s.len() - 1].clone() }
+    if s.is_empty() || s == "-0" { "0" } else { s }
+}
+
+fn markup_text(s: str) -> str { s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;") }
+
+/// A view on the drawing: where its panel is, and how points get there.
+@derive(Copy)
+struct Panel2 {
+    lens: Lens
+    x: f64
+    y: f64
+    w: f64
+    /// The middle on the sheet and of the model, and the scale.
+    at: P2
+    mid: P2
+    scale: f64
+}
+
+fn Panel2.place(v: Panel2, x: f64, y: f64) -> P2 { P2 { x: v.at.x + (x - v.mid.x) * v.scale, y: v.at.y - (y - v.mid.y) * v.scale } }
+
+/// Holes that a view shows as circles, seen from the front.
+@derive(Copy)
+struct RoundHole {
+    x: f64
+    y: f64
+    radius: f64
+}
+
+/// The middle and the radius of a circle through the middles of holes of this diameter.
+fn hole_circle(points: [P2], d: f64) -> Option<(P2, f64)> needs { Libm } {
+    if points.len() < 3 { return .None }
+    let k = 1.0 / points.len().to_f64()
+    let x: f64 = 0.0
+    let y: f64 = 0.0
+    for p in points {
+        x += p.x
+        y += p.y
+    }
+    let middle = P2 { x: x * k, y: y * k }
+    if circle_radius(points, middle, d) is .Some(r) { return .Some((middle, r)) }
+    // Holes on a part of a circle have their mean elsewhere.
+    let a = points[0]
+    let b = points[points.len() / 2]
+    let c = points[points.len() - 1]
+    let twice = 2.0 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y))
+    if twice.abs() < 1e-12 { return .None }
+    let (a2, b2, c2) = (a.x * a.x + a.y * a.y, b.x * b.x + b.y * b.y, c.x * c.x + c.y * c.y)
+    middle = P2 { x: (a2 * (b.y - c.y) + b2 * (c.y - a.y) + c2 * (a.y - b.y)) / twice, y: (a2 * (c.x - b.x) + b2 * (a.x - c.x) + c2 * (b.x - a.x)) / twice }
+    let far = a.gap(middle)
+    if !(middle.x.is_finite() && middle.y.is_finite() && far.is_finite() && far > 1e-6) { return .None }
+    if circle_radius(points, middle, d) is .Some(r) { .Some((middle, r)) } else { .None }
+}
+
+fn circle_radius(points: [P2], middle: P2, d: f64) -> Option<f64> needs { Libm } {
+    let sum: f64 = 0.0
+    for p in points { sum += Libm.hypot(p.x - middle.x, p.y - middle.y) }
+    let mean = sum / points.len().to_f64()
+    if mean <= 0.5 * d { return .None }
+    for p in points {
+        if !((Libm.hypot(p.x - middle.x, p.y - middle.y) - mean).abs() <= (0.02 * mean).max(1e-3)) { return .None }
+    }
+    .Some(mean)
+}
+
+/// Label the holes along the direction of a view.
+fn Panel2.label_holes(v: Panel2, rounds: [Round], notes: Notes, mut out: std.bytes.Bytes) needs { Libm } {
+    let holes = Vec.new<RoundHole>()
+    for r in rounds {
+        if r.is_bore && r.arc >= 175.0 && r.axis.dot(v.lens.ahead).abs() >= 0.996 { holes.push(RoundHole { x: r.middle.dot(v.lens.right), y: r.middle.dot(v.lens.up), radius: r.radius }) }
+    }
+    if holes.is_empty() { return }
+    holes.sort_by({ a, b =>
+        let p = [order_key(b.radius), order_key(a.x), order_key(a.y)]
+        let q = [order_key(a.radius), order_key(b.x), order_key(b.y)]
+        if p[0] != q[0] { std.Ord.cmp(p[0], q[0]) } else if p[1] != q[1] { std.Ord.cmp(p[1], q[1]) } else { std.Ord.cmp(p[2], q[2]) }
+    })
+    let groups = Vec.new<Vec<RoundHole>>()
+    for h in holes {
+        let d = 2.0 * h.radius
+        let to = groups.len()
+        for i in 0..groups.len() {
+            if to == groups.len() && (2.0 * groups[i][0].radius - d).abs() <= (0.01 * d).max(0.05) { to = i }
+        }
+        if to == groups.len() { groups.push([h]) } else { groups[to].push(h) }
+    }
+    let circles = Vec.new<Option<(P2, f64)>>()
+    let means = Vec.new<f64>()
+    let main = NO_LINK
+    for i in 0..groups.len() {
+        let sum: f64 = 0.0
+        let points = Vec.new<P2>()
+        for h in groups[i] {
+            sum += 2.0 * h.radius
+            points.push(P2 { x: h.x, y: h.y })
+        }
+        means.push(sum / points.len().to_f64())
+        circles.push(hole_circle(points, means[i]))
+        if circles[i] is .None && (main == NO_LINK || groups[i][0].radius >= groups[main][0].radius) { main = i }
+    }
+    let marks = ""
+    let crosses = ""
+    let labels = ""
+    for i in 0..groups.len() {
+        let g = groups[i]
+        for h in g {
+            let p = v.place(h.x, h.y)
+            let half = ((h.radius * v.scale).clamp(4.0, 14.0) * 0.45).clamp(3.0, 8.0)
+            crosses.push("<line x1=\"${fixed(p.x - half, 2)}\" y1=\"${fixed(p.y, 2)}\" x2=\"${fixed(p.x + half, 2)}\" y2=\"${fixed(p.y, 2)}\" stroke-opacity=\"0.45\"/>\n")
+            crosses.push("<line x1=\"${fixed(p.x, 2)}\" y1=\"${fixed(p.y - half, 2)}\" x2=\"${fixed(p.x, 2)}\" y2=\"${fixed(p.y + half, 2)}\" stroke-opacity=\"0.45\"/>\n")
+        }
+        let name = "Ø${short_length(means[i])}"
+        if fit_for(notes, means[i], i == main) is .Some(f) { name.push(" ${markup_text(f)}") }
+        if g.len() > 1 { name = "${g.len()} × $name" }
+        let p = v.place(g[0].x, g[0].y)
+        if circles[i] is .Some((middle, r)) {
+            let q = v.place(middle.x, middle.y)
+            marks.push("<circle cx=\"${fixed(q.x, 2)}\" cy=\"${fixed(q.y, 2)}\" r=\"${fixed(r * v.scale, 2)}\" fill=\"none\" stroke-dasharray=\"6,3,1.5,3\" stroke-opacity=\"0.65\"/>\n")
+            name.push(" on Ø${short_length(2.0 * r)} bolt circle")
+            for h in g {
+                let other = v.place(h.x, h.y)
+                if other.x + other.y < p.x + p.y { p = other }
+            }
+        } else {
+            let r = g[0].radius * v.scale
+            p = P2 { x: p.x + r * HALF_ROOT, y: p.y - r * HALF_ROOT }
+        }
+        // The labels are below each other, at the right and at the left in turn.
+        let y = v.y + 46.0 + i.to_f64() * 18.0
+        let is_right = i % 2 == 0
+        let bend = if is_right { v.x + v.w - 22.0 } else { v.x + 22.0 }
+        let text_x = if is_right { v.x + v.w - 18.0 } else { v.x + 18.0 }
+        let shoulder = if is_right { (p.x + 28.0).min(bend - 16.0) } else { (p.x - 28.0).max(bend + 16.0) }
+        labels.push("<polyline points=\"${fixed(p.x, 1)},${fixed(p.y, 1)} ${fixed(shoulder, 1)},${fixed(y, 1)} ${fixed(bend, 1)},${fixed(y, 1)}\" fill=\"none\" marker-start=\"url(#arr)\"/>\n")
+        labels.push("<text x=\"${fixed(text_x, 1)}\" y=\"${fixed(y - 3.0, 1)}\" text-anchor=\"${if is_right { "end" } else { "start" }}\" stroke=\"none\">$name</text>\n")
+    }
+    out.push_str("<g class=\"feature-callouts\" stroke=\"#0369a1\" stroke-width=\"1.0\" fill=\"#0369a1\" font-family=\"ui-monospace, Menlo, monospace\" font-size=\"11\">\n")
+    out.push_str(marks)
+    out.push_str(crosses)
+    out.push_str(labels)
+    out.push_str("</g>\n")
+}
+
+/// Draw lines, except for those too short to be seen.
+fn Panel2.draw(v: Panel2, lines: [(V3, V3)], mut out: std.bytes.Bytes) needs { Libm } {
+    for (a, b) in lines {
+        let p = v.place(a.dot(v.lens.right), a.dot(v.lens.up))
+        let q = v.place(b.dot(v.lens.right), b.dot(v.lens.up))
+        if !(Libm.hypot(q.x - p.x, q.y - p.y) > 0.3) { continue }
+        out.push_str("<line x1=\"${fixed(p.x, 2)}\" y1=\"${fixed(p.y, 2)}\" x2=\"${fixed(q.x, 2)}\" y2=\"${fixed(q.y, 2)}\"/>")
+    }
+}
+
+/// Draw the width and the height of the model next to it, from `a` to `b` on the sheet.
+fn label_sizes(a: P2, b: P2, width: f64, height: f64, unit: str, mut out: std.bytes.Bytes) {
+    let (x0, y0, x1, y1) = (fixed(a.x, 1), fixed(a.y, 1), fixed(b.x, 1), fixed(b.y, 1))
+    let below = b.y + 24.0
+    let beside = b.x + 24.0
+    let arrows = "marker-start=\"url(#arr)\" marker-end=\"url(#arr)\""
+    out.push_str("<g stroke=\"#2563eb\" stroke-width=\"1.1\" fill=\"#2563eb\" font-family=\"ui-monospace, Menlo, monospace\" font-size=\"12\">\n")
+    for x in [x0.clone(), x1.clone()] { out.push_str("<line x1=\"$x\" y1=\"$y1\" x2=\"$x\" y2=\"${fixed(below + 5.0, 1)}\" stroke-opacity=\"0.45\"/>\n") }
+    out.push_str("<line x1=\"$x0\" y1=\"${fixed(below, 1)}\" x2=\"$x1\" y2=\"${fixed(below, 1)}\" $arrows/>\n")
+    out.push_str("<text x=\"${fixed(0.5 * (a.x + b.x), 1)}\" y=\"${fixed(below + 16.0, 1)}\" text-anchor=\"middle\" stroke=\"none\">${fixed(width, 3)} $unit</text>\n")
+    for y in [y0.clone(), y1.clone()] { out.push_str("<line x1=\"$x1\" y1=\"$y\" x2=\"${fixed(beside + 5.0, 1)}\" y2=\"$y\" stroke-opacity=\"0.45\"/>\n") }
+    out.push_str("<line x1=\"${fixed(beside, 1)}\" y1=\"$y0\" x2=\"${fixed(beside, 1)}\" y2=\"$y1\" $arrows/>\n")
+    out.push_str("<text x=\"${fixed(beside + 8.0, 1)}\" y=\"${fixed(0.5 * (a.y + b.y) + 4.0, 1)}\" stroke=\"none\">${fixed(height, 3)} $unit</text>\n</g>\n")
+}
+
+/// A technical drawing of the mesh as SVG: three sides with sizes and a view at an angle.
+fn Mesh.blueprint(m: Mesh, title: str, unit: str, notes: Notes) -> std.bytes.Bytes needs { Libm } fails { Fault } {
+    if m.faces.is_empty() || m.verts.is_empty() { fail fault("cannot draw blueprint of empty mesh") }
+    let rounds = if notes.has_holes || !notes.fits.is_empty() { m.features().rounds } else { [] }
+    let stats = m.stats()
+    let size = m.bounds().size()
+    let normals = Vec.with_capacity<V3>(m.faces.len())
+    for f in 0..m.faces.len() { normals.push(m.normal(f)) }
+    // Edges that always show, and those between faces that turn only a little.
+    let sharp = Vec.new<(V3, V3)>()
+    let soft = Vec.new<EdgeRun>()
+    let limit = Libm.cos(to_radians(22.0))
+    for e in m.edge_runs([]) {
+        if e.count == 2 && !(normals[e.first].dot(normals[e.second]) < limit) { soft.push(e) } else { sharp.push((m.at(e.low), m.at(e.high))) }
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_str(SHEET_HEAD)
+    let views = [
+        ("FRONT (X-Z)", Y_AXIS, Z_AXIS, P2 { x: 20.0, y: 20.0 }, size.x, size.z)
+        ("RIGHT (Y-Z)", X_AXIS.neg(), Z_AXIS, P2 { x: 600.0, y: 20.0 }, size.y, size.z)
+        ("TOP (X-Y)", Z_AXIS.neg(), Y_AXIS, P2 { x: 20.0, y: 450.0 }, size.x, size.y)
+        ("ISOMETRIC 3/4", FROM_ISO, Z_AXIS, P2 { x: 600.0, y: 450.0 }, 0.0, 0.0)
+    ]
+    for i in 0..4 {
+        let (label, dir, up, corner, width, height) = views[i]
+        let has_sizes = i < 3
+        let lens = Lens.along(dir, up)
+        let seen = Bounds.of([])
+        for p in m.verts { seen.include(V3 { x: p.dot(lens.right), y: p.dot(lens.up), z: p.dot(lens.ahead) }) }
+        // Room for the title above, and for the sizes below and at the right.
+        let wide: f64 = if has_sizes { 580.0 - 36.0 - 116.0 } else { 580.0 - 36.0 - 36.0 }
+        let high: f64 = if has_sizes { 430.0 - 64.0 - 52.0 } else { 340.0 - 48.0 - 24.0 }
+        let above: f64 = if has_sizes { 64.0 } else { 48.0 }
+        let v = Panel2 {
+            lens, x: corner.x, y: corner.y, w: 580.0
+            at: P2 { x: corner.x + 36.0 + 0.5 * wide, y: corner.y + above + 0.5 * high }
+            mid: P2 { x: 0.5 * (seen.min.x + seen.max.x), y: 0.5 * (seen.min.y + seen.max.y) }
+            scale: (wide / (seen.max.x - seen.min.x).max(1e-9)).min(high / (seen.max.y - seen.min.y).max(1e-9))
+        }
+        out.push_str("<text x=\"${fixed(v.x + 16.0, 1)}\" y=\"${fixed(v.y + 26.0, 1)}\" font-family=\"ui-monospace, Menlo, monospace\" font-size=\"13\" font-weight=\"700\" fill=\"#475569\">$label</text>\n")
+        let lines = sharp.clone()
+        for e in soft {
+            // The outline runs between a face that looks here and one that looks away.
+            let a = facing(normals[e.first].dot(lens.ahead))
+            let b = facing(normals[e.second].dot(lens.ahead))
+            if a != b { lines.push((m.at(e.low), m.at(e.high))) }
+        }
+        let strokes = m.strokes(lens, lines)
+        if has_sizes && !strokes.hidden.is_empty() {
+            out.push_str("<g stroke=\"#94a3b8\" stroke-width=\"0.85\" stroke-dasharray=\"4,3\" stroke-linecap=\"round\">")
+            v.draw(strokes.hidden, mut out)
+            out.push_str("</g>\n")
+        }
+        out.push_str("<g stroke=\"#0f172a\" stroke-width=\"1.35\" stroke-linecap=\"round\">")
+        v.draw(strokes.shown, mut out)
+        out.push_str("</g>\n")
+        if !has_sizes { continue }
+        let a = v.place(seen.min.x, seen.max.y)
+        let b = v.place(seen.max.x, seen.min.y)
+        if a.x.is_finite() { label_sizes(a, b, width, height, unit, mut out) }
+        v.label_holes(rounds, notes, mut out)
+    }
+    let volume = stats.signed_volume.abs()
+    let volume_text = if volume > 0.0 && volume < 0.01 { sci(volume, 3) } else { fixed(volume, 4) }
+    out.push_str("""
+<g font-family="ui-monospace, Menlo, monospace">
+<rect x="615" y="795" width="555" height="75" fill="#ffffff" stroke="#1e293b" stroke-width="1.5"/>
+<line x1="615" y1="825" x2="1170" y2="825" stroke="#1e293b" stroke-width="1"/>
+<line x1="900" y1="825" x2="900" y2="870" stroke="#1e293b" stroke-width="1"/>
+<text x="628" y="815" font-size="14" font-weight="700" fill="#0f172a">PART: ${title.replace("&", "&amp;").replace("<", "&lt;")}</text>
+<text x="1158" y="815" text-anchor="end" font-size="12" font-weight="700" fill="#2563eb">SCULTA v0.6.0 CAD</text>
+<text x="628" y="844" font-size="11" fill="#334155">SIZE: ${fixed(size.x, 3)} x ${fixed(size.y, 3)} x ${fixed(size.z, 3)} $unit</text>
+<text x="628" y="861" font-size="11" fill="#334155">VOL:  $volume_text $unit^3  |  GENUS: ${stats.genus}</text>
+<text x="912" y="844" font-size="11" fill="#334155">MESH: V=${m.verts.len()} F=${m.faces.len()}</text>
+<text x="912" y="861" font-size="11" font-weight="700" fill="#059669">${if stats.watertight { "WATERTIGHT (NM=0)" } else { "NON-MANIFOLD" }}</text>
+</g>
+</svg>
+
+""")
+    out
+}
+
+/// Whether a face looks away (2), at us (0) or to the side (1).
+fn facing(d: f64) -> u8 { if d > 1e-9 { 2 } else if d < -1e-9 { 0 } else { 1 } }
+
+const SHEET_HEAD: str = """
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" width="1200" height="900">
+<rect width="1200" height="900" fill="#f8fafc"/>
+<rect x="20" y="20" width="1160" height="860" fill="none" stroke="#1e293b" stroke-width="2"/>
+<line x1="600" y1="20" x2="600" y2="880" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="6,4"/>
+<line x1="20" y1="450" x2="1180" y2="450" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="6,4"/>
+<defs><marker id="arr" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/></marker></defs>
+
+"""

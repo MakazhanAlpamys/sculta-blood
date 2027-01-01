@@ -166,9 +166,12 @@ fn Server.export_one(mut v: Server, path: str, o: Order) -> (str, Option<std.byt
         let line = "OK rendered ${side}x$side ${if o.whole_scene { "scene " } else { "" }}${shot.view}$look preview '$path'${if o.whole_scene { " (parts=$parts)" } else { "" }} [${since_text(start)}]"
         return (line, .Some(bytes))
     }
-    let bytes = v.scene.file_for(path, o.part, o.whole_scene)?
-    v.write(path, bytes) catch { std.sys.IoError { kind, .. } => fail fault("operation failed: ${if o.whole_scene { "" } else { "create $path: " }}${failure_text(kind, v.full_path(path))}") }
+    let start = std.perf.now_ns()
+    let is_drawing = extension_of(path) == "svg"
+    let bytes = if is_drawing { v.scene.drawing(o.part, o.whole_scene, Notes {})? } else { v.scene.file_for(path, o.part, o.whole_scene)? }
+    v.write(path, bytes) catch { std.sys.IoError { kind, .. } => fail fault("operation failed: ${if o.whole_scene && !is_drawing { "" } else { "create $path: " }}${failure_text(kind, v.full_path(path))}") }
     v.scene.exported = .Some(v.scene.revision)
+    if is_drawing { return ("OK drew ${if o.whole_scene { "scene " } else { "" }}engineering blueprint '$path'${if o.whole_scene { " (parts=$parts)" } else { "" }} [${since_text(start)}]", .None) }
     if o.whole_scene { return ("OK exported multi-node scene '$path' (${bytes.len()} bytes, parts=$parts)", .None) }
     let (id, name) = v.scene.single(o.part)?
     let st = v.scene.stats_of(name, id)
