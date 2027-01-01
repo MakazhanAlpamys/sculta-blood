@@ -3,7 +3,7 @@
 # sculta-blood
 
 **3D modelling from text, for scripts and coding agents.**<br>
-One native program, written from scratch in the [Blood](https://github.com/anomalyco/blood) language.
+One native program, written in the [Blood](https://github.com/anomalyco/blood) language.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-2b579a)](LICENSE)
 [![Written in Blood 0.0.28](https://img.shields.io/badge/written_in-Blood_0.0.28-a4262c)](https://github.com/anomalyco/blood)
@@ -87,7 +87,9 @@ sculta draw examples/bracket.sculta --callouts --fit 20=H7 --out bracket.svg
 | **Checks** | open or overlapping surfaces, parts that collide, gaps, clearances, thin walls |
 | **Output** | previews as PNG, turntables, technical drawings as SVG and PDF |
 
-| Command | |
+The commands:
+
+| | |
 |---|---|
 | `sculta eval` | run a script, report its parts, export them |
 | `sculta render` | draw a preview, a turntable, or the view of a camera |
