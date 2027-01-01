@@ -444,8 +444,16 @@ fn Mesh.boolean(a: Mesh, b: Mesh, op: BoolOp, name: str, id: u32, exact: bool) -
     }
     let body = Body.of(a, b, frame)
     if body.solid.tris.is_empty() || !b.has_area(frame) {
-        if op == .Intersect { return Made { mesh: Mesh.new() } }
-        return Made { mesh: if op == .Union && body.solid.tris.is_empty() { b.clone() } else { a.clone() } }
+        if op != .Intersect && !body.solid.tris.is_empty() { return Made { mesh: a.clone() } }
+        if op != .Union { return Made { mesh: Mesh.new() } }
+        let m = body.adopt(tool, job, tag)
+        for p in mut m.verts { p = frame.to_model(p) }
+        m.take_settings(a)
+        m.materials = body.palette.materials.clone()
+        m.surfaces = a.surfaces.clone()
+        m.surfaces.append_copy(b.surfaces)
+        m.join_marks(b)
+        return if m.is_closed() { Made { mesh: move m, proof: .Closed } } else { Made { mesh: move m } }
     }
     if skips_whole { return body.with_nudges(a, b, tool, job, tag, frame, exact, Attempt { shell: Shell.new(), flaws: std.u64.MAX, is_unsure: false }) }
     let first = body.run_whole(tool, job, tag, exact)

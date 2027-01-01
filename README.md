@@ -23,6 +23,7 @@ sculta spec                                      # describe the language; also: 
 
 Scripts can load `.glb`, `.gltf`, `.obj`, `.stl`, `.3mf`, `.ply`, `.off`, `.dae`, `.amf`, `.x3d`, `.wrl`, `.vox`, `.usda`, `.usdz` and `.fbx` files with `load`, and the parts of
 `.glb` files with `load_scene` and `load_solid`.
+STEP files for CAD programs (`.step`, only to write) have exact cylinders, cones, spheres and circles where the script made them.
 `load` also makes solids of the outlines in `.dxf` and `.svg` files.
 
 `sculta mcp` serves the engine to a coding agent with the Model Context Protocol over standard input and output. The

@@ -1,0 +1,2 @@
+# One part in a group is an assembly as well.
+a = cyl(1, 1) | group("only")

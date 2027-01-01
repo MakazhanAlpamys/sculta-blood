@@ -1,0 +1,6 @@
+# Without an exact surface every face stays flat, or falls apart into triangles.
+a = sphere(1, segs=16) | deform("twist", axis=z, angle=40)
+b = box(1, 1, 1) | subsurf(1)
+c = cyl(1, 1) | scale(2, 1, 1)
+d = cyl(1, 1, segs=12) | cut(box(1, 1, 1) | rot(10, 20, 30) | move(1, 0, 0.5))
+e = loft([(0, [(0, 0), (1, 0), (1, 1), (0, 1)]), (1, [(0.2, 0), (1, 0.3), (0.9, 1), (0, 0.8)])])

@@ -1,0 +1,3 @@
+# An imprint divides a flat face that is one plane.
+a = box(2, 2, 1) | imprint(cyl(0.5, 1))
+b = cyl(1, 1) | imprint(box(0.6, 0.6, 1))

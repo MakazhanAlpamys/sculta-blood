@@ -254,6 +254,18 @@ fn Scene.threemf(s: Scene) -> std.bytes.Bytes fails { Fault } {
     write_threemf(names, meshes, s.state.unit, true)
 }
 
+/// Every part and copy in a STEP file, in the tree of their groups.
+fn Scene.step(s: Scene) -> std.bytes.Bytes needs { Libm } fails { Fault } {
+    let exports = s.exports()
+    if exports.is_empty() { fail fault("scene has no parts to export") }
+    let parts = Vec.new<StepPart>()
+    for x in exports {
+        let m = s.meshes.at(x.mesh)
+        if !m.verts.is_empty() && !m.faces.is_empty() { parts.push(StepPart { name: x.name.clone(), group: x.group.clone(), mesh: m.placed(x.place) }) }
+    }
+    write_step(parts, s.state.unit) catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
+}
+
 /// A binary glTF file as JSON, with its data inside.
 fn as_gltf(glb: std.bytes.Bytes) -> std.bytes.Bytes {
     let b = glb.view_of()
@@ -331,7 +343,7 @@ fn unknown_format(ext: str, whole_scene: bool) -> Fault {
 /// Why no file with this extension can be written. Upstream lists .pdf, but only draws it.
 fn refuse_format(ext: str, whole_scene: bool) -> Fault {
     if ext == "pdf" || !formats_of(whole_scene).contains(ext) { return fault("operation failed: ${unknown_format(ext, whole_scene).msg}") }
-    fault("operation failed: export to .$ext is not implemented in sculta-blood yet (only .glb, .gltf, .stl, .obj, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .vox and .dxf)")
+    fault("operation failed: export to .$ext is not implemented in sculta-blood yet (only .glb, .gltf, .stl, .obj, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .vox, .dxf and .step)")
 }
 
 /// Strict mode gives nothing away that a shifted Boolean went into.
@@ -398,6 +410,7 @@ fn Scene.file_for(mut s: Scene, path: str, part: Option<str>, whole_scene: bool)
                 let (names, meshes) = s.named_meshes()?
                 named_file(ext, names, meshes, s.state.unit)?
             }
+            "step" | "stp" => s.step()?
             "svg" => s.drawing(.None, true, Notes {})?
             _ => fail refuse_format(ext, true)
         }
@@ -418,6 +431,11 @@ fn Scene.file_for(mut s: Scene, path: str, part: Option<str>, whole_scene: bool)
         }
         "vox" => s.meshes.at(id).vox(USUAL_VOXELS) catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
         "dxf" | "dae" | "amf" | "x3d" | "wrl" | "usda" | "usdz" => named_file(ext, [if ext == "dxf" { "sculta_mesh" } else { "mesh" }], [s.meshes.at(id).to_owned()], s.state.unit)?
+        "step" | "stp" => {
+            let m = s.meshes.at(id)
+            if m.faces.is_empty() || m.verts.is_empty() { fail fault("operation failed: cannot export empty mesh to STEP") }
+            write_step([StepPart { name: "sculta_solid", mesh: m.to_owned() }], s.state.unit) catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
+        }
         _ => fail refuse_format(ext, false)
     }
 }

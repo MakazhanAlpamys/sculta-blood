@@ -1,0 +1,4 @@
+# Planes through the axis of a torus, across it, and anywhere.
+a = torus(1, 0.3) | cut(box(4, 4, 4) | move(2, 0, 0))
+b = torus(1, 0.3) | cut(box(4, 4, 4) | move(0, 0, 2.1))
+c = torus(1, 0.3) | cut(box(4, 4, 4) | rot(0, 30, 0) | move(2.2, 0, 0))

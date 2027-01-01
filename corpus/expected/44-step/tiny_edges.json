@@ -1,0 +1,130 @@
+{
+ "exit": 0,
+ "ok": true,
+ "parts": {
+  "a": {
+   "bbox_max": [
+    0.50000004,
+    0.5,
+    1.5
+   ],
+   "bbox_min": [
+    -0.5,
+    -0.5,
+    -0.5
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 34,
+   "euler": 2,
+   "faces": 16,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 2.0,
+   "size": [
+    1.00000004,
+    1.0,
+    2.0
+   ],
+   "surface_area": 10.00000008,
+   "tags": {
+    "back": 4,
+    "bottom": 2,
+    "front": 4,
+    "left": 2,
+    "right": 2,
+    "top": 2
+   },
+   "tris": 36,
+   "verts": 20,
+   "volume": 2.0,
+   "watertight": true
+  },
+  "b": {
+   "bbox_max": [
+    5.0,
+    5.000000000000001,
+    5.000000000000001
+   ],
+   "bbox_min": [
+    -5.0,
+    -5.000000000000001,
+    -5.0
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 30,
+   "euler": 2,
+   "faces": 20,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 997.5,
+   "size": [
+    10.0,
+    10.000000000000002,
+    10.0
+   ],
+   "surface_area": 599.5,
+   "tags": {
+    "back": 4,
+    "bottom": 4,
+    "front": 4,
+    "left": 4,
+    "right": 2,
+    "top": 2
+   },
+   "tris": 20,
+   "verts": 12,
+   "volume": 997.5,
+   "watertight": true
+  },
+  "c": {
+   "bbox_max": [
+    1.0,
+    1.0,
+    0.5
+   ],
+   "bbox_min": [
+    -1.0,
+    -1.0,
+    -0.5
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 3090,
+   "euler": 2,
+   "faces": 2060,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 3.141513801143244,
+   "size": [
+    2.0,
+    2.0,
+    1.0
+   ],
+   "surface_area": 12.566173482715893,
+   "tags": {
+    "bottom": 512,
+    "front": 8,
+    "side": 1028,
+    "top": 512
+   },
+   "tris": 2060,
+   "verts": 1032,
+   "volume": 3.141513801143244,
+   "watertight": true
+  }
+ }
+}

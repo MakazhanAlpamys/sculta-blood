@@ -1,0 +1,5 @@
+# The tip of a cone is a vertex without edges.
+a = cone(1, 0, 2)
+b = cone(0, 1, 2) | cut(cyl(0.2, 1) | move(0.5, 0, 0.8))
+c = cone(1, 0, 2) | add(cone(1, 0, 2) | rot(180, 0, 0) | move(0, 0, -2))
+d = box(3, 3, 1) | cut(cone(0.5, 0, 0.5) | rot(180, 0, 0) | move(0, 0, 0.3))

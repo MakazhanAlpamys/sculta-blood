@@ -36,7 +36,7 @@ OURS = ROOT / ("sculta.exe" if sys.platform == "win32" else "sculta")
 ORACLE_MCP = [str(ROOT / "oracle" / "sculta-mcp.exe")]
 OURS_MCP = [str(OURS), "mcp"]
 TOL = 1e-6
-FORMATS = ["glb", "stl", "obj", "gltf", "ply", "off", "3mf", "usda", "usdz", "dae", "amf", "x3d", "wrl", "vox", "dxf"]
+FORMATS = ["glb", "stl", "obj", "gltf", "ply", "off", "3mf", "usda", "usdz", "dae", "amf", "x3d", "wrl", "vox", "dxf", "step"]
 DRAWINGS = ["svg", "pdf"]
 BUILT, WRITTEN = [], []  # Scripts with a model and files of the reference that were compared.
 PICTURES = ["", "--scene --view iso --size 300 --aa", "--mode wire --view left --size 256", "--scene --mode scale",

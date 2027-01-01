@@ -20,6 +20,7 @@ pub extern service Libm {
 }
 
 pub const PI: f64 = std.f64.PI
+pub const TAU: f64 = std.f64.TAU
 const RAD_PER_DEG: f64 = PI / 180.0
 const DEG_PER_RAD: f64 = 180.0 / PI
 

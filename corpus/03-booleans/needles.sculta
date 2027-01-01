@@ -1,0 +1,4 @@
+# flags: --no-strict
+# Faces this thin have no area for a boolean, which then takes the other solid for the result.
+a = prism(0.5, 100000000000000, 3) | add(prism(0.4, 100000000000000, 3) | move(3, 0, 0))
+c = prism(0.5, 100000000000000, 3) | intersect(prism(0.4, 100000000000000, 3) | move(0.2, 0, 0))

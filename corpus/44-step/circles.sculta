@@ -1,0 +1,7 @@
+# Edges where round surfaces with one axis meet are circles.
+a = cyl(1, 2) | add(cone(1, 0.4, 1) | move(0, 0, 1.5))
+b = cyl(0.5, 2) | add(sphere(0.8))
+c = cone(1, 0.2, 2) | add(sphere(0.7))
+d = torus(1, 0.3) | add(cyl(0.9, 0.4))
+e = sphere(1) | add(sphere(0.8) | move(0.3, 0.4, 1))
+f = cone(1, 0, 2) | add(cone(0.8, 0.5, 1) | move(0, 0, -0.9))

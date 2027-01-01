@@ -1,0 +1,5 @@
+# Parts of a cylinder have their seam where there is no face.
+a = cyl(1, 2) | cut(box(4, 4, 4) | move(2.3, 0, 0))
+b = box(2, 1, 1) | bevel("vertical", 0.2, segs=8)
+c = cyl(1, 2) | cut(cyl(0.8, 3)) | cut(box(1, 4, 1) | move(0, 0, 0.5))
+d = box(2, 2, 2) | cut(cyl(0.5, 3) | move(1, 1, 0))

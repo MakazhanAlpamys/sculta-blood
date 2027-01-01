@@ -1,0 +1,347 @@
+namespace sculta
+
+/// A STEP file (ISO 10303-21, AP214): entities with numbers, each after those it refers to.
+struct StepText {
+    out: std.bytes.Bytes
+    next: u64
+}
+
+/// A solid in the file: its number, and the number and material of each of its faces.
+struct StepSolid {
+    id: u64
+    faces: Vec<(u64, u16)>
+}
+
+/// An object to write. `group` is the path of its group.
+struct StepPart {
+    name: str
+    group: str = ""
+    mesh: Mesh
+}
+
+/// A product in the file that others can be placed in.
+@derive(Copy)
+struct StepNode {
+    product: u64
+    shape: u64
+    origin: u64
+}
+
+/// Write an entity and return its number.
+fn StepText.add(mut s: StepText, entity: str) -> u64 {
+    let id = s.next
+    s.next += 1
+    s.out.push_byte('#')
+    s.out.push_u64(id)
+    s.out.push_byte('=')
+    s.out.push_str(entity)
+    s.out.push_str(";\n")
+    id
+}
+
+/// Write an entity that begins with `head` and goes on with references to `ids`.
+fn StepText.link(mut s: StepText, head: str, ids: [u64], tail: str) -> u64 {
+    let id = s.next
+    s.next += 1
+    s.out.push_byte('#')
+    s.out.push_u64(id)
+    s.out.push_byte('=')
+    s.out.push_str(head)
+    for i in 0..ids.len() {
+        if i > 0 { s.out.push_byte(',') }
+        s.out.push_byte('#')
+        s.out.push_u64(ids[i])
+    }
+    s.out.push_str(tail)
+    s.out.push_str(";\n")
+    id
+}
+
+/// Write a `CARTESIAN_POINT` or a `DIRECTION`.
+fn StepText.triple(mut s: StepText, kind: str, p: V3) -> u64 {
+    let id = s.next
+    s.next += 1
+    s.out.push_byte('#')
+    s.out.push_u64(id)
+    s.out.push_byte('=')
+    s.out.push_str(kind)
+    s.out.push_str("('',(")
+    put_fixed(mut s.out, p.x, 8)
+    s.out.push_byte(',')
+    put_fixed(mut s.out, p.y, 8)
+    s.out.push_byte(',')
+    put_fixed(mut s.out, p.z, 8)
+    s.out.push_str("));\n")
+    id
+}
+
+fn step_ids(ids: [u64]) -> str {
+    let out = ""
+    for id in ids { out.push(if out.is_empty() { "#$id" } else { ",#$id" }) }
+    out
+}
+
+/// Characters that end a string or are not printable become underscores.
+fn step_name(name: str) -> str {
+    let out = ""
+    let at: u64 = 0
+    while at < name.len() {
+        let c = std.text.decode_char(name, at)
+        let code: u32 = c.c
+        out.push(if code == 39 || code < 32 || (code >= 127 && code < 160) { "_" } else { name[at..at + c.len] })
+        at += c.len
+    }
+    out
+}
+
+fn step_flag(x: bool) -> str { if x { ".T." } else { ".F." } }
+
+/// Numbers that are only rounding noise become zero.
+fn V3.without_noise(p: V3) -> V3 { v3(if p.x.abs() < 1e-13 { 0.0 } else { p.x }, if p.y.abs() < 1e-13 { 0.0 } else { p.y }, if p.z.abs() < 1e-13 { 0.0 } else { p.z }) }
+
+fn StepText.point(mut s: StepText, p: V3) -> u64 { s.triple("CARTESIAN_POINT", p.without_noise()) }
+
+fn StepText.direction(mut s: StepText, d: V3) -> u64 { s.triple("DIRECTION", (if d.len_sq() > 1e-24 { d.normalized() } else { X_AXIS }).without_noise()) }
+
+/// A point with the direction of its z axis and, roughly, of its x axis.
+fn StepText.frame(mut s: StepText, origin: V3, axis: V3, ref_dir: V3) -> u64 {
+    let z = if axis.len_sq() > 1e-24 { axis.normalized() } else { Z_AXIS }
+    let x = ortho_dir(z, ref_dir)
+    let p = s.point(origin)
+    let a = s.direction(z)
+    let r = s.direction(x)
+    s.link("AXIS2_PLACEMENT_3D('',", [p, a, r], ")")
+}
+
+/// A vertex, as the numbers of its point and of itself.
+fn StepText.vertex(mut s: StepText, p: V3) -> (u64, u64) {
+    let at = s.point(p)
+    (at, s.link("VERTEX_POINT('',", [at], ")"))
+}
+
+fn StepText.surface(mut s: StepText, f: Surface) -> u64 {
+    let at = s.frame(f.origin, f.axis, f.ref_dir)
+    let r = fixed(f.radius, 10)
+    s.add(match f.kind {
+        .Plane => "PLANE('',#$at)"
+        .Cylinder => "CYLINDRICAL_SURFACE('',#$at,$r)"
+        .Cone => "CONICAL_SURFACE('',#$at,$r,${fixed(f.extra, 10)})"
+        .Sphere => "SPHERICAL_SURFACE('',#$at,$r)"
+        .Torus => "TOROIDAL_SURFACE('',#$at,$r,${fixed(f.extra, 10)})"
+    })
+}
+
+fn StepText.circle(mut s: StepText, center: V3, axis: V3, ref_dir: V3, radius: f64) -> u64 {
+    let at = s.frame(center, axis, ref_dir)
+    s.add("CIRCLE('',#$at,${fixed(radius, 10)})")
+}
+
+/// The curve of an edge that starts at `from`, whose point has the number `from_id`.
+fn StepText.curve(mut s: StepText, c: Curve, from_id: u64, from: V3, to: V3) -> u64 {
+    match c {
+        .Line => {
+            let dir = s.direction(to.sub(from))
+            let along = s.link("VECTOR('',", [dir], ",1.0)")
+            s.link("LINE('',", [from_id, along], ")")
+        }
+        .Circle(e) => s.circle(e.center, e.axis, ortho_dir(e.axis, from.sub(e.center)), e.radius)
+        .Ellipse(e) => {
+            let at = s.frame(e.center, e.axis, e.long_dir)
+            s.add("ELLIPSE('',#$at,${fixed(e.radius, 10)},${fixed(e.short, 10)})")
+        }
+        .Spline(p) => {
+            let points = Vec.new<u64>()
+            for at in p.controls { points.push(s.point(at)) }
+            let uses = ""
+            let knots = ""
+            for i in 0..p.knots.len() {
+                let is_end = i == 0 || i + 1 == p.knots.len()
+                if i > 0 {
+                    uses.push(",")
+                    knots.push(",")
+                }
+                uses.push(if is_end { "4" } else { "3" })
+                knots.push(fixed(p.knots[i], 10))
+            }
+            s.add("B_SPLINE_CURVE_WITH_KNOTS('',3,(${step_ids(points)}),.UNSPECIFIED.,${step_flag(p.is_closed)},.F.,($uses),($knots),.UNSPECIFIED.)")
+        }
+    }
+}
+
+fn StepText.edge(mut s: StepText, from: u64, to: u64, curve: u64) -> u64 { s.link("EDGE_CURVE('',", [from, to, curve], ",.T.)") }
+
+/// A loop of edges, each with whether it is followed forward, as the border of a face.
+fn StepText.bound(mut s: StepText, edges: [(u64, bool)], is_outer: bool) -> u64 {
+    let sides = Vec.new<u64>()
+    for (id, is_forward) in edges { sides.push(s.link("ORIENTED_EDGE('',*,*,", [id], if is_forward { ",.T.)" } else { ",.F.)" })) }
+    let ring = s.link("EDGE_LOOP('',(", sides, "))")
+    s.link(if is_outer { "FACE_OUTER_BOUND(''," } else { "FACE_BOUND(''," }, [ring], ",.T.)")
+}
+
+fn StepText.face(mut s: StepText, bounds: [u64], surface: u64, same_sense: bool) -> u64 {
+    s.link("ADVANCED_FACE('',(", bounds, "),#$surface,${step_flag(same_sense)})")
+}
+
+/// A solid with one shell.
+fn StepText.solid(mut s: StepText, name: str, move faces: Vec<(u64, u16)>) -> StepSolid {
+    let ids = Vec.new<u64>()
+    for f in faces { ids.push(f.0) }
+    let shell = s.link("CLOSED_SHELL('',(", ids, "))")
+    StepSolid { id: s.add("MANIFOLD_SOLID_BREP('${step_name(name)}',#$shell)"), faces }
+}
+
+/// Write a mesh as a solid with exact surfaces, or nothing if it is none.
+fn StepText.exact_solid(mut s: StepText, m: Mesh, name: str, is_whole: bool) -> Option<StepSolid> needs { Libm } {
+    let length = s.out.len()
+    let next = s.next
+    let done = try s.lift(m, name, is_whole)
+    if done is .Ok(x) { return .Some(x) }
+    s.out.truncate(length)
+    s.next = next
+    .None
+}
+
+fn StepText.lift(mut s: StepText, m: Mesh, name: str, is_whole: bool) -> StepSolid needs { Libm } fails { NotExact } {
+    let l = Lift.of(m, is_whole)?
+    if l.regions.len() == 1 {
+        let .Some(f) = l.surface_of(0) else { fail NotExact {} }
+        let same_sense = l.regions[0].side % 2 == 1
+        return match f.kind {
+            .Sphere => s.ball(name, f, same_sense, m.faces[0].mat)
+            .Torus => s.ring(name, f, same_sense, m.faces[0].mat)
+            _ => fail NotExact {}
+        }
+    }
+    l.trace(m)?
+    l.snap(m)
+    let ids = Vec.filled<(u64, u64)>(m.verts.len(), (0, 0))
+    for v in 0..m.verts.len() {
+        if l.is_corner[v] { ids[v] = s.vertex(l.spots[v]) }
+    }
+    for i in 0..l.edges.len() {
+        let e = l.edges[i]
+        let from = l.path[e.start].to_u64()
+        let to = l.path[e.end - 1].to_u64()
+        if !e.is_closed && l.spots[from].sub(l.spots[to]).length() <= 1e-7 * l.size { fail NotExact {} }
+        let c = l.edge_curve(m, e)?
+        let entity = s.curve(c, ids[from].0, l.spots[from], l.spots[to])
+        l.edges[i].is_line = c is .Line
+        l.edges[i].entity = s.edge(ids[from].1, ids[to].1, entity)
+    }
+    let known = Vec.filled<u64>(l.surfaces.len(), 0)
+    let faces = Vec.new<(u64, u16)>()
+    for r in 0..l.regions.len() { faces.push((s.patch(l, m, r, mut known)?, l.main_mat(l.regions[r]))) }
+    s.solid(name, move faces)
+}
+
+/// The curve of an edge between the surfaces of its two regions.
+fn Lift.edge_curve(l: Lift, m: Mesh, e: SharedEdge) -> Curve needs { Libm } fails { NotExact } {
+    let points = Vec.with_capacity<V3>(e.end - e.start)
+    for v in l.path.view_of()[e.start..e.end] { points.push(l.spots[v.to_u64()]) }
+    let is_short = !e.is_closed && points.len() == 2
+    let a = l.surface_of(e.left)
+    let b = l.surface_of(e.right)
+    let is_flat = a is .None || b is .None
+    // A flat facet next to a round surface cuts it like a plane.
+    if a is .None && b is .Some(_) {
+        a = l.facet_plane(m, e.left)
+    } else if b is .None && a is .Some(_) { b = l.facet_plane(m, e.right) }
+    if a is .Some(p) && b is .Some(q) {
+        let w = Witness { points, is_closed: e.is_closed, tol: 2e-4 * l.size }
+        if w.curve(p, q, l.size) is .Some(c) { return c }
+        if p.kind == .Plane && q.kind == .Plane { fail NotExact {} }
+    }
+    if is_flat && is_short { .Line } else { fail NotExact {} }
+}
+
+/// Write the face of a region. `known` are the numbers of the surfaces written so far.
+fn StepText.patch(mut s: StepText, l: Lift, m: Mesh, patch: u64, mut known: Vec<u64>) -> u64 needs { Libm } fails { NotExact } {
+    let r = l.regions[patch]
+    let rings = l.rings(patch)?
+    let same_sense = r.side == NONE || r.side % 2 == 1
+    let outer: Option<u64> = .Some(0)
+    let surface: u64 = 0
+    if l.surface_of(patch.to_u32()) is .Some(f) {
+        if f.kind == .Plane && !l.encloses(f, same_sense, rings) { fail NotExact {} }
+        let id = (r.side / 2).to_u64()
+        if l.turned_seam(m, f, r) is .Some(t) {
+            surface = s.surface(t)
+        } else {
+            if known[id] == 0 { known[id] = s.surface(f) }
+            surface = known[id]
+        }
+        outer = outer_ring(f, same_sense, rings)
+    } else {
+        let v = l.tris[l.members[r.start].to_u64()].v
+        let p = l.spots[v[0].to_u64()]
+        let x = l.spots[v[1].to_u64()].sub(p)
+        let cross = x.cross(l.spots[v[2].to_u64()].sub(p))
+        let twice = cross.length()
+        if !twice.is_finite() || 0.5 * twice <= 1e-10 * l.size * l.size { fail NotExact {} }
+        if m.at(v[1]).sub(m.at(v[0])).cross(m.at(v[2]).sub(m.at(v[0]))).dot(cross) <= 0.0 { fail NotExact {} }
+        let n = cross.div(twice)
+        surface = s.surface(Surface { kind: .Plane, origin: p, axis: n, ref_dir: ortho_dir(n, x) })
+    }
+    let bounds = Vec.new<u64>()
+    for i in 0..rings.len() {
+        let sides = Vec.new<(u64, bool)>()
+        for (edge, is_forward) in rings[i].edges { sides.push((l.edges[edge.to_u64()].entity, is_forward)) }
+        bounds.push(s.bound(sides, outer == .Some(i)))
+    }
+    if l.surface_of(patch.to_u32()) is .Some(f) && l.tip(m, f, r) is .Some(p) {
+        let (_, v) = s.vertex(p)
+        let ring = s.add("VERTEX_LOOP('',#$v)")
+        bounds.push(s.add("FACE_BOUND('',#$ring,.T.)"))
+    }
+    s.face(bounds, surface, same_sense)
+}
+
+/// A whole sphere: two halves that meet at two half circles.
+fn StepText.ball(mut s: StepText, name: str, f: Surface, same_sense: bool, mat: u16) -> StepSolid {
+    let z = f.axis.normalized()
+    let x = ortho_dir(z, f.ref_dir)
+    let (_, a) = s.vertex(f.origin.add(x.mul(f.radius)))
+    let (_, b) = s.vertex(f.origin.sub(x.mul(f.radius)))
+    let front = s.circle(f.origin, z, x, f.radius)
+    let back = s.circle(f.origin, z, x.neg(), f.radius)
+    let there = s.edge(a, b, front)
+    let again = s.edge(b, a, back)
+    let surface = s.surface(Surface { axis: z, ref_dir: x, ..f })
+    let north = s.bound([(there, true), (again, true)], true)
+    let top = s.face([north], surface, same_sense)
+    let south = s.bound([(again, false), (there, false)], true)
+    let bottom = s.face([south], surface, same_sense)
+    s.solid(name, [(top, mat), (bottom, mat)])
+}
+
+/// A whole torus: four faces between the inner and outer equator and two cross-sections.
+fn StepText.ring(mut s: StepText, name: str, f: Surface, same_sense: bool, mat: u16) -> StepSolid {
+    let c = f.origin
+    let z = f.axis.normalized()
+    let x = ortho_dir(z, f.ref_dir)
+    let y = z.cross(x).normalized()
+    let out = f.radius + f.extra
+    let inn = f.radius - f.extra
+    let (_, o0) = s.vertex(c.add(x.mul(out)))
+    let (_, o1) = s.vertex(c.sub(x.mul(out)))
+    let (_, i0) = s.vertex(c.add(x.mul(inn)))
+    let (_, i1) = s.vertex(c.sub(x.mul(inn)))
+    let right = c.add(x.mul(f.radius))
+    let left = c.sub(x.mul(f.radius))
+    let arcs: [(V3, V3, V3, f64, u64, u64); 8] = [
+        (c, z, x, out, o0, o1), (c, z, x.neg(), out, o1, o0), (c, z, x, inn, i0, i1), (c, z, x.neg(), inn, i1, i0)
+        (right, y.neg(), x, f.extra, o0, i0), (right, y.neg(), x.neg(), f.extra, i0, o0), (left, y, x.neg(), f.extra, o1, i1), (left, y, x, f.extra, i1, o1)
+    ]
+    let e = Vec.new<u64>()
+    for (center, axis, toward, r, from, to) in arcs {
+        let curve = s.circle(center, axis, toward, r)
+        e.push(s.edge(from, to, curve))
+    }
+    let surface = s.surface(Surface { axis: z, ref_dir: x, ..f })
+    let faces = Vec.new<(u64, u16)>()
+    for (a, b, d, g) in [(0u64, 6u64, 2u64, 4u64), (1, 4, 3, 6), (2, 7, 0, 5), (3, 5, 1, 7)] {
+        let bound = s.bound([(e[a], true), (e[b], true), (e[d], false), (e[g], false)], true)
+        faces.push((s.face([bound], surface, same_sense), mat))
+    }
+    s.solid(name, move faces)
+}

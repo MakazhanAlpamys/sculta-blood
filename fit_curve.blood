@@ -1,0 +1,370 @@
+namespace sculta
+
+/// The curve of an edge in a STEP file. Edges run from its start to its end, counter-clockwise
+/// around `axis`.
+enum Curve {
+    Line
+    Circle(Ellipse)
+    Ellipse(Ellipse)
+    Spline(Spline)
+}
+
+/// A flat oval. Of a circle only `radius` matters.
+@derive(Copy)
+struct Ellipse {
+    center: V3
+    axis: V3
+    /// Where the longer radius points.
+    long_dir: V3 = ZERO
+    radius: f64
+    short: f64 = 0.0
+}
+
+/// Cubic pieces that meet at `knots` without a kink.
+struct Spline {
+    controls: Vec<V3>
+    knots: Vec<f64>
+    is_closed: bool
+}
+
+/// The points of an edge, and how far the curve may be from them.
+struct Witness {
+    points: Vec<V3>
+    is_closed: bool
+    tol: f64
+}
+
+fn Witness.first(w: Witness) -> V3 { w.points[0] }
+
+fn Witness.last(w: Witness) -> V3 { w.points[w.points.len() - 1] }
+
+/// Whether the points are on the line between the first and the last one.
+fn Witness.is_straight(w: Witness) -> bool {
+    if w.points.len() <= 2 { return true }
+    let a = w.first()
+    let along = w.last().sub(a)
+    let far = along.length()
+    if far <= 1e-12 { return false }
+    let dir = along.div(far)
+    w.points.view_of()[1..w.points.len() - 1].all({ p =>
+        let d = p.sub(a)
+        d.sub(dir.mul(d.dot(dir))).length() <= w.tol
+    })
+}
+
+fn Witness.line(w: Witness) -> Option<Curve> { if !w.is_closed && w.is_straight() { .Some(.Line) } else { .None } }
+
+/// `axis`, turned so that the points go around it counter-clockwise.
+fn Witness.turned_axis(w: Witness, center: V3, axis: V3) -> V3 {
+    let a = axis.normalized()
+    let sweep: f64 = 0.0
+    for i in 1..w.points.len() { sweep += w.points[i - 1].sub(center).cross(w.points[i].sub(center)).dot(a) }
+    if sweep < 0.0 { a.neg() } else { a }
+}
+
+/// The circle, if all points are on it.
+fn Witness.circle(w: Witness, center: V3, axis: V3, radius: f64) -> Option<Curve> {
+    if !radius.is_finite() || radius <= 1e-9 { return .None }
+    let a = axis.normalized()
+    for p in w.points {
+        let d = p.sub(center)
+        let z = d.dot(a)
+        if !(z.abs() <= w.tol && (d.sub(a.mul(z)).length() - radius).abs() <= w.tol) { return .None }
+    }
+    .Some(.Circle(Ellipse { center, axis: w.turned_axis(center, axis), radius }))
+}
+
+/// Whether all points are on the ellipse.
+fn Witness.is_on(w: Witness, e: Ellipse) -> bool needs { Libm } {
+    if !e.radius.is_finite() || !e.short.is_finite() || e.short <= 1e-9 || e.radius < e.short - 1e-12 { return false }
+    let z = e.axis.normalized()
+    let x = e.long_dir.normalized()
+    let y = z.cross(x).normalized()
+    for p in w.points {
+        let d = p.sub(e.center)
+        if d.dot(z).abs() > w.tol { return false }
+        let q = Libm.hypot(d.dot(x) / e.radius, d.dot(y) / e.short)
+        if !((q - 1.0).abs() * e.short <= w.tol * 2.0) { return false }
+    }
+    true
+}
+
+/// Whether the points go once along the ellipse without turning back, with the middle of the arc
+/// on both surfaces.
+fn Witness.goes_along(w: Witness, e: Ellipse, a: Surface, b: Surface) -> bool needs { Libm } {
+    if w.points.len() < 2 { return false }
+    let z = e.axis.normalized()
+    let x = e.long_dir.normalized()
+    let y = z.cross(x).normalized()
+    let start: f64 = 0.0
+    let gone: f64 = 0.0
+    for i in 0..w.points.len() {
+        let d = w.points[i].sub(e.center)
+        let t = Libm.atan2(d.dot(y) / e.short, d.dot(x) / e.radius)
+        if i == 0 {
+            start = t
+            continue
+        }
+        let step = t - start - gone
+        while step < -1e-6 { step += TAU }
+        while step >= TAU - 1e-6 { step -= TAU }
+        if step <= 1e-6 || step >= PI - 1e-3 { return false }
+        gone += step
+    }
+    if w.is_closed { return !((gone - TAU).abs() > 0.1) }
+    if gone <= 1e-4 || gone >= TAU - 1e-3 { return false }
+    let t = start + 0.5 * gone
+    let p = e.center.add(x.mul(e.radius * Libm.cos(t))).add(y.mul(e.short * Libm.sin(t)))
+    !(a.distance(p).abs() > w.tol * 2.0 || b.distance(p).abs() > w.tol * 2.0)
+}
+
+/// The curve where two surfaces meet, along the points. `None` if they do not meet there.
+fn Witness.curve(w: Witness, a: Surface, b: Surface, size: f64) -> Option<Curve> needs { Libm } {
+    if a.kind == .Plane && b.kind == .Plane { return w.line() }
+    let (s, t) = if b.kind == .Plane { (b, a) } else { (a, b) }
+    let exact = if s.kind == .Plane { w.cut(s, t) } else { w.crossing(s, t) }
+    if exact is .Some(_) { return exact }
+    if w.line() is .Some(_) {
+        let mid = w.first().add(w.last()).mul(0.5)
+        if a.distance(mid).abs() <= w.tol && b.distance(mid).abs() <= w.tol { return .Some(.Line) }
+    }
+    if w.spline(a, b, size) is .Some(c) { .Some(.Spline(c)) } else { .None }
+}
+
+/// The curve where a plane cuts a round surface.
+fn Witness.cut(w: Witness, plane: Surface, s: Surface) -> Option<Curve> needs { Libm } {
+    let n = plane.axis
+    let cos = s.axis.dot(n)
+    match s.kind {
+        .Cylinder => {
+            if cos.abs() < 1e-8 { return w.line() }
+            let center = s.origin.add(s.axis.mul(plane.origin.sub(s.origin).dot(n) / cos))
+            if cos.abs() > 1.0 - 1e-8 { return w.circle(center, s.axis, s.radius) }
+            let long_dir = n.cross(n.cross(s.axis).normalized()).normalized()
+            let e = Ellipse { center, axis: w.turned_axis(center, n), long_dir, radius: s.radius / cos.abs(), short: s.radius }
+            if w.is_on(e) { .Some(.Ellipse(e)) } else { .None }
+        }
+        .Cone => {
+            if !(cos.abs() > 1.0 - 1e-8) { return w.line() }
+            let z = plane.origin.sub(s.origin).dot(n) / cos
+            w.circle(s.origin.add(s.axis.mul(z)), s.axis, s.radius + z * Libm.tan(s.extra))
+        }
+        .Sphere => {
+            let d = plane.origin.sub(s.origin).dot(n)
+            let sq = s.radius * s.radius - d * d
+            if sq > 1e-18 { w.circle(s.origin.add(n.mul(d)), n, sq.sqrt()) } else { .None }
+        }
+        .Torus => {
+            let from = w.first().sub(s.origin)
+            if cos.abs() > 1.0 - 1e-8 {
+                let z = plane.origin.sub(s.origin).dot(s.axis)
+                let sq = s.extra * s.extra - z * z
+                if !(sq >= -1e-12) { return .None }
+                let d = sq.max(0.0).sqrt()
+                let center = s.origin.add(s.axis.mul(z))
+                let out = w.first().sub(center)
+                let r = out.sub(s.axis.mul(out.dot(s.axis))).length()
+                let is_outer = (r - (s.radius + d)).abs() <= (r - (s.radius - d)).abs()
+                return w.circle(center, s.axis, if is_outer { s.radius + d } else { s.radius - d })
+            }
+            if !(cos.abs() < 1e-8 && plane.origin.sub(s.origin).dot(n).abs() <= w.tol) { return .None }
+            let dir = n.cross(s.axis).normalized()
+            let side = if from.dot(dir) >= 0.0 { 1.0 } else { -1.0 }
+            w.circle(s.origin.add(dir.mul(side * s.radius)), n, s.extra)
+        }
+        .Plane => .None
+    }
+}
+
+/// The circle or ellipse where two round surfaces cross.
+fn Witness.crossing(w: Witness, a: Surface, b: Surface) -> Option<Curve> needs { Libm } {
+    if a.kind == .Cylinder && b.kind == .Cylinder && (a.radius - b.radius).abs() <= w.tol && a.axis.cross(b.axis).length() > 1e-6 { return w.pipe_joint(a, b) }
+    if a.kind == .Sphere && b.kind == .Sphere {
+        let apart = b.origin.sub(a.origin)
+        let d = apart.length()
+        if !(d > 1e-9 && d < a.radius + b.radius && d > (a.radius - b.radius).abs()) { return .None }
+        let axis = apart.div(d)
+        let x = (d * d - b.radius * b.radius + a.radius * a.radius) / (2.0 * d)
+        let sq = a.radius * a.radius - x * x
+        return if sq > 1e-18 { w.circle(a.origin.add(axis.mul(x)), axis, sq.sqrt()) } else { .None }
+    }
+    let .Some((axis, origin)) = shared_axis(a, b, w.tol) else { return .None }
+    let sum: f64 = 0.0
+    for p in w.points { sum += p.sub(origin).dot(axis) }
+    let z = sum / w.points.len().to_f64()
+    if coaxial_circle(a, b, axis, origin, z) is .Some((at, r)) { return w.circle(origin.add(axis.mul(at)), axis, r) }
+    let center = origin.add(axis.mul(z))
+    let total: f64 = 0.0
+    for p in w.points {
+        let d = p.sub(center)
+        total += d.sub(axis.mul(d.dot(axis))).length()
+    }
+    w.circle(center, axis, total / w.points.len().to_f64())
+}
+
+/// The ellipse where two cylinders of the same size meet.
+fn Witness.pipe_joint(w: Witness, a: Surface, b: Surface) -> Option<Curve> needs { Libm } {
+    let cross = a.axis.cross(b.axis)
+    let sq = cross.len_sq()
+    let apart = b.origin.sub(a.origin)
+    if !(apart.dot(cross).abs() / sq.sqrt() <= w.tol) { return .None }
+    let center = a.origin.add(a.axis.mul(apart.cross(b.axis).dot(cross) / sq))
+    let short_dir = cross.normalized()
+    for middle in [a.axis.add(b.axis), a.axis.sub(b.axis)] {
+        if middle.len_sq() < 1e-12 { continue }
+        let n = middle.normalized()
+        let cos = a.axis.dot(n).abs()
+        if cos <= 1e-6 { continue }
+        let short = 0.5 * (a.radius + b.radius)
+        let e = Ellipse { center, axis: w.turned_axis(center, n), long_dir: n.cross(short_dir).normalized(), radius: short / cos, short }
+        if w.is_on(e) && w.goes_along(e, a, b) { return .Some(.Ellipse(e)) }
+    }
+    .None
+}
+
+/// The axis that both surfaces turn around, and a point on it.
+fn shared_axis(a: Surface, b: Surface, tol: f64) -> Option<(V3, V3)> {
+    let (s, t) = if a.kind == .Sphere { (b, a) } else { (a, b) }
+    if s.kind is .Plane | .Sphere || t.kind == .Plane { return .None }
+    if t.kind != .Sphere && !(s.axis.dot(t.axis).abs() > 1.0 - 1e-8) { return .None }
+    let d = t.origin.sub(s.origin)
+    if d.sub(s.axis.mul(d.dot(s.axis))).length() <= tol { .Some((s.axis, s.origin)) } else { .None }
+}
+
+/// The radius of a cone at `origin`, and how it grows along `axis`.
+fn Surface.slope_along(s: Surface, axis: V3, origin: V3) -> (f64, f64) needs { Libm } {
+    let slope = (if s.axis.dot(axis) >= 0.0 { 1.0 } else { -1.0 }) * Libm.tan(s.extra)
+    (s.radius - slope * s.origin.sub(origin).dot(axis), slope)
+}
+
+/// Of two circles, given by height and radius, the one nearer to height `z`.
+fn nearer_circle(a: (f64, f64), b: (f64, f64), z: f64) -> Option<(f64, f64)> {
+    let best: Option<(f64, f64)> = .None
+    for c in [a, b] {
+        if !(c.0.is_finite() && c.1.is_finite() && c.1 > 1e-9) { continue }
+        if best is .Some(o) && (o.0 - z).abs() <= (c.0 - z).abs() { continue }
+        best = .Some(c)
+    }
+    best
+}
+
+/// The height and radius of the circle near height `z` where two surfaces around one axis cross.
+fn coaxial_circle(a: Surface, b: Surface, axis: V3, origin: V3, z: f64) -> Option<(f64, f64)> needs { Libm } {
+    // Cylinders first, then cones.
+    let (s, t) = if b.kind == .Cylinder || (b.kind == .Cone && a.kind != .Cylinder && a.kind != .Cone) { (b, a) } else { (a, b) }
+    let at = t.origin.sub(origin).dot(axis)
+    if s.kind == .Cylinder {
+        if t.kind == .Cone {
+            let (r, slope) = t.slope_along(axis, origin)
+            return if slope.abs() < 1e-12 { .None } else { .Some(((s.radius - r) / slope, s.radius)) }
+        }
+        let sq = match t.kind {
+            .Sphere => t.radius * t.radius - s.radius * s.radius
+            .Torus => t.extra * t.extra - (s.radius - t.radius) * (s.radius - t.radius)
+            _ => return .None
+        }
+        if sq < -1e-12 { return .None }
+        let d = sq.max(0.0).sqrt()
+        return nearer_circle((at + d, s.radius), (at - d, s.radius), z)
+    }
+    if s.kind != .Cone { return .None }
+    let (r, slope) = s.slope_along(axis, origin)
+    if t.kind == .Cone {
+        let (q, other) = t.slope_along(axis, origin)
+        let gap = slope - other
+        if gap.abs() < 1e-12 { return .None }
+        let h = (q - r) / gap
+        return if r + slope * h > 1e-9 { .Some((h, r + slope * h)) } else { .None }
+    }
+    if t.kind != .Sphere { return .None }
+    // (r + slope * h)^2 + (h - at)^2 = radius^2
+    let qa = 1.0 + slope * slope
+    let qb = 2.0 * (r * slope - at)
+    let qc = r * r + at * at - t.radius * t.radius
+    let disc = qb * qb - 4.0 * qa * qc
+    if disc < -1e-10 { return .None }
+    let root = disc.max(0.0).sqrt()
+    let h1 = (-qb + root) / (2.0 * qa)
+    let h2 = (-qb - root) / (2.0 * qa)
+    nearer_circle((h1, r + slope * h1), (h2, r + slope * h2), z)
+}
+
+/// The direction in which the surfaces meet at `p`, on the side of `hint`.
+fn meeting_dir(a: Surface, b: Surface, p: V3, hint: V3) -> V3 needs { Libm } {
+    let along = if hint.len_sq() > 1e-24 { hint.normalized() } else { X_AXIS }
+    let t = a.normal_at(p).cross(b.normal_at(p))
+    let far = t.length()
+    if !(far > 1e-4) { return along }
+    let dir = t.div(far)
+    if dir.dot(along) >= 0.0 { dir } else { dir.neg() }
+}
+
+/// A smooth curve through the points, moved onto both surfaces.
+fn Witness.spline(w: Witness, a: Surface, b: Surface, size: f64) -> Option<Spline> needs { Libm } {
+    let n = w.points.len()
+    if n < 2 { return .None }
+    let least = 1e-7 * size
+    let pts = Vec.with_capacity<V3>(n + 1)
+    for i in 0..n {
+        let p = if i == 0 || i + 1 == n { w.points[i] } else { project_onto_both(a, b, w.points[i], 0.03 * size) }
+        if !p.is_finite() { return .None }
+        if pts.is_empty() || p.sub(pts[pts.len() - 1]).length() > least { pts.push(p) }
+    }
+    if w.is_closed && pts[pts.len() - 1].sub(pts[0]).length() > least {
+        pts.push(pts[0])
+    } else {
+        pts[pts.len() - 1] = if w.is_closed { pts[0] } else { w.last() }
+    }
+    if pts.len() < 2 { return .None }
+    for _ in 0..4 {
+        if pts.len() >= 256 { break }
+        let more = halve_chords(pts, a, b, size)
+        let is_same = more.len() == pts.len()
+        pts = move more
+        if is_same { break }
+    }
+    for p in pts {
+        if a.distance(p).abs() > w.tol || b.distance(p).abs() > w.tol { return .None }
+    }
+    let last = pts.len() - 1
+    let dirs = Vec.with_capacity<V3>(pts.len())
+    for i in 0..pts.len() {
+        let hint = if w.is_closed && (i == 0 || i == last) {
+            pts[1].sub(pts[last - 1])
+        } else {
+            pts[std.num.min(i + 1, last)].sub(pts[if i == 0 { 0 } else { i - 1 }])
+        }
+        dirs.push(meeting_dir(a, b, pts[i], hint))
+    }
+    if w.is_closed { dirs[last] = dirs[0] }
+    let out = Spline { controls: [pts[0]], knots: [0.0], is_closed: w.is_closed }
+    let at: f64 = 0.0
+    for i in 0..last {
+        let far = pts[i + 1].sub(pts[i]).length().max(1e-12)
+        out.controls.push(pts[i].add(dirs[i].mul(far / 3.0)))
+        out.controls.push(pts[i + 1].sub(dirs[i + 1].mul(far / 3.0)))
+        out.controls.push(pts[i + 1])
+        at += far
+        out.knots.push(at)
+    }
+    .Some(out)
+}
+
+/// Add a point in the middle of every chord that is off the surfaces there.
+fn halve_chords(pts: [V3], a: Surface, b: Surface, size: f64) -> Vec<V3> needs { Libm } {
+    let off = 2e-6 * size
+    let least = 1e-7 * size
+    let out = Vec.with_capacity<V3>(pts.len() * 2)
+    for i in 1..pts.len() {
+        let from = pts[i - 1]
+        let to = pts[i]
+        out.push(from)
+        let chord = to.sub(from).length()
+        if !(chord > off * 4.0) || out.len() >= 256 { continue }
+        let mid = from.add(to).mul(0.5)
+        let p = project_onto_both(a, b, mid, chord * 0.5)
+        if p.is_finite() && p.sub(mid).length() > off && p.sub(from).length() > least && to.sub(p).length() > least { out.push(p) }
+    }
+    out.push(pts[pts.len() - 1])
+    out
+}

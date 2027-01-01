@@ -1,0 +1,2 @@
+# flags: -u ft
+a = cyl(0.5, 2) | cut(cyl(0.2, 3))

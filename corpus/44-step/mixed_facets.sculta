@@ -1,0 +1,5 @@
+# A flat facet next to an exact surface cuts it like a plane.
+a = cyl(1, 2) | add(sphere(0.6, segs=16) | scale(1, 1, 1.5) | move(1, 0, 0))
+b = cyl(1, 2) | extrude("top", 0.3)
+c = box(2, 2, 2) | add(cyl(0.5, 3) | scale(1.5, 1, 1))
+d = box(0.4, 1, 1) | rot(51, 25, 0) | move(0, 0, -0.5) | intersect(cyl(0.5, 1, segs=33) | rot(90, 0, 0)) | scale(2) | extrude("top", 0.2)

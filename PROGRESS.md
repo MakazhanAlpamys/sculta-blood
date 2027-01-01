@@ -116,8 +116,7 @@ How the code is laid out:
 
 Known differences:
 - When a file cannot be read or written the reason has the words of Blood ("No such file or directory"), not of Windows.
-- `.step`, `.usda`, `.fbx` and the other formats that are not in the list of phase 6 are refused with "not implemented in
-  sculta-blood yet".
+- `.blend` and `.fbx` are not written: upstream starts Blender for them. We refuse with "not implemented in sculta-blood yet".
 
 Speed (`python scripts/bench.py --files FILE...`, best of 7, extra time for the export with writing the file):
 
@@ -297,6 +296,13 @@ Done, with corpus folder and kind of `fuzz.py`:
   upstream sums the volume that decides which side is outside in two ways (`turn_outward_if_closed`, `face_outward_if_closed`).
 - `.fbx`, to read (`43-fbx`): `fbx`, binary and as text, which both become `FbxNode`s. Upstream writes `.fbx`, and reads and writes
   `.blend`, only by starting Blender; we refuse that. 22,500 random files: no difference.
+- `.step` and `.stp`, to write (`44-step`, `rounds`): `lift` cuts a mesh into regions of exact surfaces (`Face.surf`), finds the
+  corners and edges between them and moves the corners to where the surfaces meet; `fit_curve` finds the line, circle, ellipse
+  or spline of an edge; `step` writes that, `step_flat` the flat faces of a mesh that is no such solid, and `step_scene` the file
+  with its groups and colours. `parity.py` compares STEP files of the whole corpus byte for byte. 16,000 random scripts of 21
+  kinds: one difference, fixed (a quad that could be split both ways; upstream measures its diagonals in two ways).
+- A solid whose triangles are all too thin for a boolean (a needle 1e13 times as long as wide) now gives way to the other
+  solid as upstream's does (`03-booleans/needles`); we had left out the tag, and kept the part in `cut`.
 - `power.blood`: the `pow` of `ucrtbase.dll` gives another last bit than the one that upstream has linked statically, for 267 of
   a million random pairs. All other functions of `Libm` agree (a million arguments each). Both are `pow.c` of Arm's
   optimized-routines with tables of 256 entries; the static one fuses multiplications with additions. `power` does the same: of two
@@ -305,6 +311,8 @@ Done, with corpus folder and kind of `fuzz.py`:
   32-bit numbers and OBJ six decimals, which hid the above). 4000 scripts of 19 kinds: no difference.
 
 Known differences of phase 6:
+- Booleans of parts that are 1e13 times as large as their thinnest side or as the tool: one program may refuse the result as
+  lost where the other returns it (4 of 400 scripts made for this case). Coordinates have no digits left there.
 - The sign of a zero in the bounding box of `--json`, where some vertices have 0 and others -0 (8 of 6000 mirrored parts that
   were made for this case). Which of them wins depends on how upstream's compiler unrolled the loop; `Bounds.of` follows the
   usual one of its copies. For the positions in a GLB the rule is known exactly (`Pack.bounds`: eight lanes, then the rest).

@@ -1,0 +1,6 @@
+# Everywhere else round surfaces meet in curves without a name.
+a = cyl(1, 2) | cut(cyl(0.5, 3) | rot(90, 0, 0))
+b = cyl(1, 2) | add(cone(0.5, 0.2, 3) | rot(0, 70, 0))
+c = sphere(1) | cut(cyl(0.4, 3) | move(0.4, 0, 0))
+d = torus(1, 0.3) | cut(cyl(0.2, 3) | rot(20, 0, 0) | move(1, 0, 0))
+e = cone(1, 0.3, 2) | cut(box(3, 3, 3) | move(1.8, 0, 0))

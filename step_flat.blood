@@ -1,0 +1,257 @@
+namespace sculta
+
+/// A connected part of a mesh. A hollow has a negative volume.
+struct StepShell {
+    faces: Vec<u32>
+    bounds: Bounds
+    volume: f64
+}
+
+/// Flat faces to write, one after another.
+struct FlatFaces {
+    corners: Vec<u32>
+    /// The shell of each, the end of its corners, and its material.
+    faces: Vec<(u64, u64, u16)>
+}
+
+/// Edges that are in the file already, in a list for each lower vertex.
+struct FlatEdges {
+    heads: Vec<u32>
+    /// The higher vertex, the next edge in the list, and the number in the file.
+    items: Vec<(u32, u32, u64)>
+}
+
+fn FlatEdges.find(e: FlatEdges, a: u32, b: u32) -> Option<u64> {
+    let high = std.num.max(a, b)
+    let at = e.heads[std.num.min(a, b).to_u64()]
+    while at != NONE {
+        let item = e.items[at.to_u64()]
+        if item.0 == high { return .Some(item.2) }
+        at = item.1
+    }
+    .None
+}
+
+/// The connected parts of a mesh. Each is measured from its own first vertex, so that where a small
+/// part stands does not change what it is.
+fn Mesh.step_shells(m: Mesh) -> Vec<StepShell> {
+    let out = Vec.new<StepShell>()
+    let tris = Vec.new<Tri>()
+    for part in m.chunks() {
+        let b = Bounds.empty()
+        let volume: f64 = 0.0
+        let origin = m.at(m.corners(part.faces[0].to_u64())[0])
+        for f in part.faces {
+            tris.clear()
+            m.triangulate(f.to_u64(), mut tris)
+            for t in tris {
+                let p = m.at(t.a)
+                let q = m.at(t.b)
+                let r = m.at(t.c)
+                b.include(p)
+                b.include(q)
+                b.include(r)
+                volume += p.sub(origin).dot(q.sub(origin).cross(r.sub(origin))) / 6.0
+            }
+        }
+        out.push(StepShell { faces: part.faces.clone(), bounds: b, volume })
+    }
+    out
+}
+
+/// Whether `p` is inside the shell.
+fn StepShell.contains(s: StepShell, m: Mesh, p: V3) -> bool needs { Libm } {
+    if !s.bounds.overlaps(Bounds { min: p, max: p }, 0.0) { return false }
+    let sum: f64 = 0.0
+    let tris = Vec.new<Tri>()
+    for f in s.faces {
+        tris.clear()
+        m.triangulate(f.to_u64(), mut tris)
+        for t in tris { sum += 2.0 * half_angle([m.at(t.a), m.at(t.b), m.at(t.c)], p) }
+    }
+    (sum / (4.0 * PI)).abs() > 0.5
+}
+
+/// A copy without edges and faces that are too small for the digits of the file. `None` if there are
+/// none, or if the mesh does not stay a solid.
+fn Mesh.without_specks(m: Mesh) -> Option<Mesh> {
+    let size = m.bounds().size().length().max(1e-6)
+    let tol = (size * 1e-7).max(1e-7).min(1e-5)
+    let has_speck = false
+    for f in 0..m.faces.len() {
+        let c = m.corners(f)
+        for i in 0..c.len() {
+            let next = c[(i + 1) % c.len()]
+            if c[i] != next && m.at(next).sub(m.at(c[i])).len_sq() < tol * tol { has_speck = true }
+        }
+        if 0.5 * m.area_vector(f).length() < tol * tol { has_speck = true }
+        if has_speck { break }
+    }
+    if !has_speck { return .None }
+    let out = m.clone()
+    out.weld(tol)
+    if !out.faces.is_empty() && out.stats().is_solid() { .Some(out) } else { .None }
+}
+
+/// Write a mesh as solids: with exact surfaces if it is made of them, or else face by face.
+fn StepText.solids(mut s: StepText, given: Mesh, name: str) -> Vec<StepSolid> needs { Libm } fails { Fault } {
+    let clean = given.without_specks()
+    let m = if clean is .Some(c) { c } else { given }
+    if s.exact_solid(m, name, true) is .Some(x) { return [x] }
+    let shells = m.step_shells()
+    if shells.len() == 1 && shells[0].volume > 0.0 {
+        if s.exact_solid(m, name, false) is .Some(x) { return [x] }
+    } else if shells.len() > 1 && shells.all({ x => x.volume > 0.0 }) {
+        let length = s.out.len()
+        let next = s.next
+        let out = Vec.new<StepSolid>()
+        for i in 0..shells.len() {
+            let .Some(x) = s.exact_solid(m.only(shells[i].faces), "${name}_$i", false) else { break }
+            out.push(x)
+        }
+        if out.len() == shells.len() { return out }
+        s.out.truncate(length)
+        s.next = next
+    }
+    s.flat_solids(m, shells, name)?
+}
+
+/// The faces of all shells. One that is not flat is cut into triangles.
+fn Mesh.flat_faces(m: Mesh, shells: [StepShell]) -> FlatFaces {
+    let out = FlatFaces { corners: [], faces: [] }
+    let tris = Vec.new<Tri>()
+    for i in 0..shells.len() {
+        for id in shells[i].faces {
+            let f = id.to_u64()
+            let c = m.corners(f)
+            if c.len() < 3 { continue }
+            let mat = m.faces[f].mat
+            let is_flat = c.len() == 3
+            if !is_flat {
+                let n = m.normal(f)
+                let off: f64 = 0.0
+                for v in c { off = off.max(m.at(v).sub(m.at(c[0])).dot(n).abs()) }
+                is_flat = n.len_sq() >= 0.5 && off <= 1e-6
+            }
+            if is_flat {
+                for v in c { out.corners.push(v) }
+                out.faces.push((i, out.corners.len(), mat))
+                continue
+            }
+            tris.clear()
+            m.triangulate(f, mut tris)
+            for t in tris {
+                for v in [t.a, t.b, t.c] { out.corners.push(v) }
+                out.faces.push((i, out.corners.len(), mat))
+            }
+        }
+    }
+    out
+}
+
+/// Write every shell face by face.
+fn StepText.flat_solids(mut s: StepText, m: Mesh, shells: [StepShell], name: str) -> Vec<StepSolid> needs { Libm } fails { Fault } {
+    let points = Vec.with_capacity<u64>(m.verts.len())
+    for v in m.verts {
+        points.push(s.triple("CARTESIAN_POINT", v))
+        s.link("VERTEX_POINT('',", [points[points.len() - 1]], ")")
+    }
+    let flat = m.flat_faces(shells)
+    let edges = FlatEdges { heads: Vec.filled(m.verts.len(), NONE), items: [] }
+    let start: u64 = 0
+    for (_, end, _) in flat.faces {
+        for i in start..end { s.flat_edge(m, points, flat.corners[i], flat.corners[if i + 1 < end { i + 1 } else { start }], mut edges) }
+        start = end
+    }
+    let faces = Vec.filled<Vec<(u64, u16)>>(shells.len(), [])
+    start = 0
+    for (shell, end, mat) in flat.faces {
+        let c = flat.corners.slice(start, end)
+        start = end
+        // A hollow is written right side out, and then marked as reversed.
+        if shells[shell].volume < 0.0 { c.reverse() }
+        if s.flat_face(m, points, c, edges) is .Some(id) { faces[shell].push((id, mat)) }
+    }
+    let ids = Vec.new<u64>()
+    for f in faces {
+        if f.is_empty() { fail fault("empty STEP shell in '$name'") }
+        let own = Vec.new<u64>()
+        for x in f { own.push(x.0) }
+        ids.push(s.link("CLOSED_SHELL('',(", own, "))"))
+    }
+    let hollows = Vec.filled<Vec<u64>>(shells.len(), [])
+    let extra = Vec.filled<Vec<(u64, u16)>>(shells.len(), [])
+    for i in 0..shells.len() {
+        if !(shells[i].volume < 0.0) { continue }
+        let p = m.at(m.corners(shells[i].faces[0].to_u64())[0])
+        let owner: Option<u64> = .None
+        for k in 0..shells.len() {
+            if !(shells[k].volume > 0.0) || !shells[k].contains(m, p) { continue }
+            if owner is .Some(o) && shells[o].volume <= shells[k].volume { continue }
+            owner = .Some(k)
+        }
+        let .Some(o) = owner else { fail fault("orphan inward STEP shell in '$name'") }
+        hollows[o].push(s.add("ORIENTED_CLOSED_SHELL('',*,#${ids[i]},.F.)"))
+        for f in faces[i] { extra[o].push(f) }
+    }
+    let count: u64 = 0
+    for x in shells { if x.volume > 0.0 { count += 1 } }
+    let out = Vec.new<StepSolid>()
+    for i in 0..shells.len() {
+        if !(shells[i].volume >= 0.0) { continue }
+        if shells[i].volume == 0.0 { fail fault("zero-volume STEP shell in '$name'") }
+        let label = step_name(if count > 1 { "${name}_${out.len()}" } else { name })
+        let id = s.add(if hollows[i].is_empty() { "MANIFOLD_SOLID_BREP('$label',#${ids[i]})" } else { "BREP_WITH_VOIDS('$label',#${ids[i]},(${step_ids(hollows[i])}))" })
+        let own = faces[i].clone()
+        for f in extra[i] { own.push(f) }
+        out.push(StepSolid { id, faces: own })
+    }
+    out
+}
+
+/// Write the straight edge between two vertices, unless it is there or has no length.
+fn StepText.flat_edge(mut s: StepText, m: Mesh, points: [u64], a: u32, b: u32, mut edges: FlatEdges) {
+    if a == b || edges.find(a, b) is .Some(_) { return }
+    let low = std.num.min(a, b)
+    let high = std.num.max(a, b)
+    let d = m.at(high).sub(m.at(low))
+    if d.len_sq() <= 1e-18 { return }
+    let dir = s.triple("DIRECTION", d.normalized())
+    let along = s.link("VECTOR('',", [dir], ",1.0)")
+    let from = points[low.to_u64()]
+    let line = s.link("LINE('',", [from, along], ")")
+    let id = s.edge(from + 1, points[high.to_u64()] + 1, line)
+    edges.items.push((high, edges.heads[low.to_u64()], id))
+    edges.heads[low.to_u64()] = (edges.items.len() - 1).to_u32()
+}
+
+/// Write a flat face. `None` if it has no area.
+fn StepText.flat_face(mut s: StepText, m: Mesh, points: [u64], c: [u32], edges: FlatEdges) -> Option<u64> {
+    let p = m.at(c[0])
+    let sum = ZERO
+    for k in 1..c.len() - 1 { sum = sum.add(m.at(c[k]).sub(p).cross(m.at(c[k + 1]).sub(p))) }
+    let n = sum.normalized()
+    if n.len_sq() < 0.5 { return .None }
+    let toward = ZERO
+    for i in 0..c.len() {
+        let side = m.at(c[(i + 1) % c.len()]).sub(m.at(c[i]))
+        let flat = side.sub(n.mul(side.dot(n)))
+        if flat.len_sq() > 1e-20 {
+            toward = flat.normalized()
+            break
+        }
+    }
+    if toward == ZERO { toward = n.cross(if n.x.abs() < 0.9 { X_AXIS } else { Y_AXIS }).normalized() }
+    let sides = Vec.new<(u64, bool)>()
+    for i in 0..c.len() {
+        let next = c[(i + 1) % c.len()]
+        if c[i] != next && edges.find(c[i], next) is .Some(id) { sides.push((id, c[i] < next)) }
+    }
+    if sides.len() < 3 { return .None }
+    let bound = s.bound(sides, true)
+    let axis = s.triple("DIRECTION", n)
+    let ref_dir = s.triple("DIRECTION", toward)
+    let frame = s.link("AXIS2_PLACEMENT_3D('',", [points[c[0].to_u64()], axis, ref_dir], ")")
+    let plane = s.link("PLANE('',", [frame], ")")
+    .Some(s.face([bound], plane, true))
+}

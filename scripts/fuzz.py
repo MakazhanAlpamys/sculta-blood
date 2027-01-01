@@ -68,6 +68,34 @@ def booleans(r):
         text += f"\n  | {op}({tool}{at})"
     return text + "\n"
 
+def rounds(r):
+    """Solids whose round surfaces often meet in circles, ellipses and other exact curves."""
+    k = r.choice([1.0, 1.0, 1.0, 0.02, 40.0])
+    a, h = r.choice([1, 0.5, round(r.uniform(0.3, 1.5), 3)]), r.choice([1, 2, round(r.uniform(0.3, 3), 3)])
+    segs = lambda: r.choice(["", "", ", segs=16", ", segs=24", ", segs=33", ", segs=12"])
+    size = lambda: r.choice([a, a, a / 2, a * 0.8, a * 1.25, round(r.uniform(0.2, 1.2), 3)]) * k
+    def shape():
+        x, y = size(), size()
+        return r.choice([
+            f"cyl({x}, {h * k}{segs()})", f"cyl({x}, {h * k}{segs()})", f"cyl({x}, {3 * h * k}{segs()})", f"sphere({x}{segs()})", f"cone({x}, {y}, {h * k}{segs()})", f"cone({x}, 0, {h * k}{segs()})",
+            f"torus({max(x, y)}, {min(x, y) * r.choice([0.25, 0.4])}{segs()})", f"tube({max(x, y) * 1.1}, {min(x, y)}, {h * k})", f"box({x}, {2 * y}, {h * k})", f"box({4 * k}, {4 * k}, {h * k})"])
+    def placed():
+        turn = r.choice([""] * 4 + [" | rot(90, 0, 0)", " | rot(0, 90, 0)", " | rot(180, 0, 0)", " | rot(60, 0, 0)", " | rot(0, 45, 0)", f" | rot({r.randint(-90, 90)}, {r.randint(-90, 90)}, 0)"])
+        step = r.choice([0, 0, h / 2, h / 4, -h / 2, a, 0.1, round(r.uniform(-1, 1), 3)]) * k
+        move = r.choice(["", "", f" | move(0, 0, {step})", f" | move(0, 0, {step})", f" | move({step}, 0, 0)", f" | move({step}, {r.choice([0, step, 0.3 * k])}, {r.choice([0, step])})"])
+        return "(" + shape() + turn + move + ")"
+    lines = [f'units("{r.choice(["mm", "cm", "m", "in", "ft", "um"])}")'] if r.random() < 0.3 else []
+    for name in "abcd"[:r.choice([1, 1, 1, 2, 2, 4])]:
+        text = f"{name} = {placed()}"
+        for _ in range(r.choice([0, 1, 1, 2, 2, 3])):
+            text += "\n  | " + r.choice([f"{r.choice(['add', 'cut', 'cut', 'intersect'])}({placed()})"] * 8 + [
+                f'bevel("{r.choice(["top_rim", "bottom_rim", "vertical", "sharp"])}", {0.05 * k}, {r.choice([1, 2, 4])})', f"shell({0.05 * k})", "mirror(\"x\")", "scale(2)", "scale(1, 1, 2)", "scale(1.5, 1, 1)",
+                f'extrude("top", {0.2 * k})', f"rot({r.randint(0, 90)}, 20, 0)", 'imprint(text("o", 0.3))', f"add(sphere({0.1 * k}) | move({9 * k}, 0, 0))"])
+        if r.random() < 0.3:
+            text += look(r)
+        lines.append(text)
+    return "\n".join(lines) + "\n"
+
 FACES = ["top", "bottom", "front", "back", "left", "right", "sides", "all", "max_z", "min_x", "tag:side", "tag:top", "z>0", "x<0.2", "slope(0, 45)", "none"]
 
 def start(r, size):
@@ -626,7 +654,7 @@ def models(r):
 def conversions(r):
     """Commands of `convert` and `inspect`, and the files they read."""
     read = ["glb", "glb", "gltf", "obj", "obj", "stl", "ply", "off", "3mf", "dxf", "dxf", "svg", "svg", "dae", "dae", "amf", "amf", "x3d", "x3d", "wrl", "wrl", "vox", "usda", "usda", "usdz", "fbx", "fbx", "fbx"]
-    write = ["glb", "glb", "gltf", "obj", "stl", "ply", "off", "3mf", "png", "dxf", "dxf", "svg", "svg", "dae", "dae", "amf", "x3d", "x3d", "wrl", "wrl", "vox", "vox", "usda", "usda", "usdz"]
+    write = ["glb", "glb", "gltf", "obj", "stl", "ply", "off", "3mf", "png", "dxf", "dxf", "svg", "svg", "dae", "dae", "amf", "x3d", "x3d", "wrl", "wrl", "vox", "vox", "usda", "usda", "usdz", "step", "step", "stp"]
     files, lines = {}, []
     for n in range(3):
         kind = r.choice(read + ["sculta"] * 4)
@@ -860,7 +888,7 @@ def check(script):
         out += compare_lint(script, "--no-strict " + random.Random(script.stem).choice(parity.LINTS)) + compare_lint(script, "")
     return want["exit"], out
 
-KINDS = {"models": models, "cameras": cameras, "compact": compact, "profiles": profiles, "blueprints": blueprints, "unwraps": unwraps, "booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "warps": warps, "remakes": remakes, "drawings": drawings, "queries": queries, "fits": fits, "exports": exports, "coats": coats, "bisect": bisect,
+KINDS = {"models": models, "rounds": rounds, "cameras": cameras, "compact": compact, "profiles": profiles, "blueprints": blueprints, "unwraps": unwraps, "booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "warps": warps, "remakes": remakes, "drawings": drawings, "queries": queries, "fits": fits, "exports": exports, "coats": coats, "bisect": bisect,
          "assembly": assembly, "mistakes": mistakes, "sessions": sessions, "conversions": conversions}
 
 def main():

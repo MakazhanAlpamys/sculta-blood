@@ -1,0 +1,4 @@
+# Separate pieces of a part become solids of their own.
+a = cyl(0.5, 1) | add(cyl(0.5, 1) | move(3, 0, 0)) | add(box(1, 1, 1) | move(0, 3, 0))
+b = cyl(0.5, 1) | add(sphere(0.5, segs=16) | scale(1, 1, 2) | move(3, 0, 0))
+c = box(1, 1, 1) | array(4, (1.5, 0, 0))

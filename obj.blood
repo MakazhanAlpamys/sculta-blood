@@ -1,31 +1,32 @@
 namespace sculta
 
-/// Append `x` with six decimals, as Rust's `{:.6}` prints it.
-fn put_fixed6(mut out: std.bytes.Bytes, x: f64) {
-    let scaled = x.abs() * 1e6
+/// Append `x` with so many decimals, as Rust's `{:.6}` prints it.
+fn put_fixed(mut out: std.bytes.Bytes, x: f64, decimals: u64) {
+    let unit: u64 = 1
+    for _ in 0..decimals { unit *= 10 }
+    let scaled = x.abs() * unit.to_f64()
     let part = scaled - scaled.floor()
     // Next to a tie, and for huge numbers, only the exact decimal expansion can tell.
-    if !(scaled < 1e12) || (part - 0.5).abs() <= 1e-3 { return out.push_str(fixed(x, 6)) }
+    if !(scaled < 1e12) || (part - 0.5).abs() <= 1e-3 { return out.push_str(fixed(x, decimals)) }
     if x.to_bits() >> 63 == 1 { out.push_byte('-') }
     let n = scaled.round().to_u64()
-    out.push_u64(n / 1000000)
+    out.push_u64(n / unit)
     out.push_byte('.')
-    let rest = n % 1000000
-    let unit: u64 = 100000
-    while unit > 0 {
-        out.push_byte('0' + (rest / unit % 10).to_u8())
+    let rest = n % unit
+    while unit > 1 {
         unit /= 10
+        out.push_byte('0' + (rest / unit % 10).to_u8())
     }
 }
 
 fn put_line(mut out: std.bytes.Bytes, word: str, p: V3) {
     out.push_str(word)
     out.push_byte(' ')
-    put_fixed6(mut out, p.x)
+    put_fixed(mut out, p.x, 6)
     out.push_byte(' ')
-    put_fixed6(mut out, p.y)
+    put_fixed(mut out, p.y, 6)
     out.push_byte(' ')
-    put_fixed6(mut out, p.z)
+    put_fixed(mut out, p.z, 6)
     out.push_byte('\n')
 }
 
@@ -92,9 +93,9 @@ fn Mesh.put_obj_uvs(m: Mesh, mut out: std.bytes.Bytes, mut spots: Vec<u64>) -> u
             spots.push(seen.len())
             seen.insert(key, seen.len())
             out.push_str("vt ")
-            put_fixed6(mut out, uv[0].to_f64())
+            put_fixed(mut out, uv[0].to_f64(), 6)
             out.push_byte(' ')
-            put_fixed6(mut out, uv[1].to_f64())
+            put_fixed(mut out, uv[1].to_f64(), 6)
             out.push_byte('\n')
         }
     }

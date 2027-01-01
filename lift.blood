@@ -1,0 +1,743 @@
+namespace sculta
+
+/// The mesh is no solid of exact surfaces, so its faces have to be written as they are.
+@derive(Copy)
+struct NotExact {}
+
+/// A triangle and the exact surface it was found to lie on.
+@derive(Copy)
+struct LiftTri {
+    v: [u32; 3]
+    /// See `skin_side`; `NONE` for a flat facet.
+    side: u32
+    /// Keeps pieces apart that an imprinted curve has split.
+    split: u32
+    mat: u16
+}
+
+/// An exact surface as a number that also tells whether the solid's normal is the surface's own.
+fn skin_side(surface: u32, same_sense: bool) -> u32 { surface * 2 + (if same_sense { 1 } else { 0 }) }
+
+/// Connected triangles on one side of one exact surface, or a single flat facet.
+@derive(Copy)
+struct LiftRegion {
+    side: u32
+    /// Its triangles are `Lift.members[start..end]`.
+    start: u64
+    end: u64
+}
+
+/// A piece of the rim of a region, from corner to corner, with one other region across it.
+@derive(Copy)
+struct RimChain {
+    /// Its vertices are `Lift.path[start..end]`.
+    start: u64
+    end: u64
+    first_half: u32
+    last_half: u32
+    across: u32
+    /// Index into `Lift.edges`, and whether the chain runs the way the edge does.
+    edge: u32
+    is_forward: bool
+}
+
+/// An edge of the solid, as the first of its two regions runs along it.
+@derive(Copy)
+struct SharedEdge {
+    /// Its vertices are `Lift.path[start..end]`.
+    start: u64
+    end: u64
+    left: u32
+    right: u32
+    is_closed: bool
+    /// The number of its curve in the file, and whether that is a straight line.
+    entity: u64
+    is_line: bool
+}
+
+/// A closed walk along the rim of a region: edges with their direction, and the points passed.
+struct EdgeRing {
+    edges: Vec<(u32, bool)>
+    points: Vec<V3>
+}
+
+/// A mesh cut into regions of exact surfaces. The half-edge `3 * t + k` is side `k` of triangle `t`.
+struct Lift {
+    size: f64
+    /// The exact surfaces without repetition. Planes face out of the solid.
+    surfaces: Vec<Surface>
+    tris: Vec<LiftTri>
+    /// The half-edge on the other side of each half-edge.
+    twins: Vec<u32>
+    region_of: Vec<u32>
+    regions: Vec<LiftRegion>
+    members: Vec<u32>
+    path: Vec<u32>
+    /// The chains of each region.
+    chains: Vec<Vec<RimChain>>
+    /// The chain of its region that starts with a half-edge.
+    chain_at: Vec<u32>
+    edges: Vec<SharedEdge>
+    /// The regions around each vertex on a rim, in order.
+    around: Vec<Vec<u32>>
+    is_corner: Vec<bool>
+    /// The vertices, with every corner moved to where its surfaces meet.
+    spots: Vec<V3>
+}
+
+/// Whether both are the same surface. Cones never are.
+fn Surface.is_same(a: Surface, b: Surface, tol: f64) -> bool {
+    if a.kind != b.kind { return false }
+    let d = b.origin.sub(a.origin)
+    let cos = a.axis.dot(b.axis)
+    let is_like = (a.radius - b.radius).abs() <= tol && (a.extra - b.extra).abs() <= tol
+    match a.kind {
+        .Plane => cos > 1.0 - 1e-8 && d.dot(a.axis).abs() <= tol
+        .Cylinder => cos.abs() > 1.0 - 1e-8 && is_like && d.sub(a.axis.mul(d.dot(a.axis))).length() <= tol
+        .Sphere => is_like && d.length() <= tol
+        .Torus => is_like && d.length() <= tol && cos.abs() > 1.0 - 1e-8
+        .Cone => false
+    }
+}
+
+/// How far inside and outside the surface a vertex may be. A chord of a round with 16 sides lies
+/// about 2% of the radius inside.
+fn Surface.play(s: Surface, size: f64) -> (f64, f64) needs { Libm } {
+    let base = 1e-4 * size
+    let r = match s.kind {
+        .Plane => 0.0
+        .Cylinder | .Sphere => s.radius
+        .Cone => s.radius.max(size * 0.25 * Libm.sin(s.extra))
+        .Torus => s.radius + s.extra
+    }
+    (base.max(0.036 * r), base)
+}
+
+/// Whether `p` is within the play of the surface. Squares decide where they can.
+fn Surface.has_near(s: Surface, p: V3, play: (f64, f64)) -> bool needs { Libm } {
+    if s.kind is .Cylinder | .Sphere {
+        let d = p.sub(s.origin)
+        let sq = (if s.kind == .Sphere { d } else { d.sub(s.axis.mul(d.dot(s.axis))) }).len_sq()
+        let low = (s.radius - play.0).max(0.0)
+        let high = s.radius + play.1
+        if sq >= low * low * (1.0 + 1e-12) && sq <= high * high * (1.0 - 1e-12) { return true }
+        if sq < low * low * (1.0 - 1e-12) || sq > high * high * (1.0 + 1e-12) { return false }
+    }
+    let d = s.distance(p)
+    d >= -play.0 && d <= play.1
+}
+
+/// Cut a mesh into regions. `is_whole` also asks that it is one piece, right side out, without
+/// faces that have no area.
+fn Lift.of(m: Mesh, is_whole: bool) -> Lift needs { Libm } fails { NotExact } {
+    let box = m.bounds()
+    if m.surfaces.is_empty() || !m.faces.any({ f => f.surf != NO_SURFACE }) || !box.is_valid() { fail NotExact {} }
+    let l = Lift {
+        size: box.size().length().max(1.0)
+        surfaces: [], tris: [], twins: [], region_of: [], regions: [], members: [], path: [], chains: [], chain_at: [], edges: [], around: [], is_corner: [], spots: []
+    }
+    if l.add_faces(m, is_whole) && is_whole { fail NotExact {} }
+    if l.tris.len() < 4 || !l.tris.any({ t => t.side != NONE }) || !l.pair_up(m.verts.len()) { fail NotExact {} }
+    l.spread()
+    if is_whole {
+        let sets = Sets.new(l.regions.len())
+        for h in 0..l.twins.len() { sets.join(l.region_of[h / 3], l.region_of[l.twins[h].to_u64() / 3]) }
+        if sets.count() != 1 { fail NotExact {} }
+    }
+    l
+}
+
+/// The triangles of face `f`, each with its normal times twice its area. A quad is measured from its
+/// first corner only, which may round to another diagonal than `triangulate` takes.
+fn Mesh.areas(m: Mesh, f: u64, mut out: Vec<(Tri, V3)>) {
+    let c = m.corners(f)
+    if c.len() != 4 {
+        let tris = Vec.new<Tri>()
+        m.triangulate(f, mut tris)
+        for t in tris { out.push((t, m.at(t.b).sub(m.at(t.a)).cross(m.at(t.c).sub(m.at(t.a))))) }
+        return
+    }
+    let e1 = m.at(c[1]).sub(m.at(c[0]))
+    let e2 = m.at(c[2]).sub(m.at(c[0]))
+    let e3 = m.at(c[3]).sub(m.at(c[0]))
+    let n012 = e1.cross(e2)
+    let n023 = e2.cross(e3)
+    let n130 = e1.cross(e3)
+    let sum = n012.add(n023)
+    let sq = sum.len_sq()
+    let d0 = n012.dot(sum)
+    let d3 = n130.dot(sum)
+    let eps = 1e-12 * sq
+    let is_first = d0 >= 0.0 && sq - d0 >= 0.0
+    let is_second = sq - d3 >= 0.0 && d3 >= 0.0
+    if !(sq > 1e-24 && d0.abs() > eps && (sq - d0).abs() > eps && (sq - d3).abs() > eps && d3.abs() > eps) {
+        let n = m.normal(f)
+        let n123 = m.at(c[2]).sub(m.at(c[1])).cross(m.at(c[3]).sub(m.at(c[1])))
+        is_first = n012.dot(n) >= 0.0 && n023.dot(n) >= 0.0
+        is_second = n123.dot(n) >= 0.0 && n130.dot(n) >= 0.0
+    }
+    if if is_first != is_second { is_first } else { e2.len_sq() <= e1.sub(e3).len_sq() } {
+        out.push((Tri { a: c[0], b: c[1], c: c[2] }, n012))
+        out.push((Tri { a: c[0], b: c[2], c: c[3] }, n023))
+    } else {
+        out.push((Tri { a: c[1], b: c[2], c: c[3] }, sum.sub(n130)))
+        out.push((Tri { a: c[1], b: c[3], c: c[0] }, n130))
+    }
+}
+
+/// Add the triangles of all faces. Returns whether one had to be left out or the mesh is inside out.
+fn Lift.add_faces(mut l: Lift, m: Mesh, is_whole: bool) -> bool needs { Libm } {
+    let plays = Vec.new<(f64, f64)>()
+    let sides = Vec.filled(m.surfaces.len() * 2, NONE)
+    let has_gap = false
+    let volume: f64 = 0.0
+    let tris = Vec.new<(Tri, V3)>()
+    for f in 0..m.faces.len() {
+        let face = m.faces[f]
+        let side = NONE
+        if face.surf.to_u64() < m.surfaces.len() {
+            let slot = skin_side(face.surf, face.same_sense).to_u64()
+            if sides[slot] == NONE { sides[slot] = l.merge(m.surfaces[face.surf.to_u64()], face.same_sense, mut plays) }
+            side = sides[slot]
+        }
+        let split: u32 = if face.surf != NO_SURFACE && (m.has_tag(f, "imprint") || m.has_tag(f, "imprint_split")) { face.surf + 1 } else { 0 }
+        if m.corners(f).len() < 3 { has_gap = true }
+        tris.clear()
+        m.areas(f, mut tris)
+        for (t, cross) in tris {
+            let a = m.at(t.a)
+            let b = m.at(t.b)
+            let d = m.at(t.c)
+            let sq = cross.len_sq()
+            if t.a == t.b || t.b == t.c || t.c == t.a || !sq.is_finite() || sq <= 1e-48 {
+                has_gap = true
+                continue
+            }
+            if is_whole { volume += a.sub(m.at(m.loops[0])).dot(cross) }
+            let own = side
+            if side != NONE {
+                let s = l.surfaces[side.to_u64() / 2]
+                let play = plays[side.to_u64() / 2]
+                let n = s.normal_at(a.add(b).add(d).mul(1.0 / 3.0))
+                let cos = cross.div(sq.sqrt()).dot(if side % 2 == 1 { n } else { n.neg() })
+                if !(s.has_near(a, play) && s.has_near(b, play) && s.has_near(d, play) && cos > 0.65) { own = NONE }
+            }
+            l.tris.push(LiftTri { v: [t.a, t.b, t.c], side: own, split, mat: face.mat })
+        }
+    }
+    has_gap || volume <= 0.0
+}
+
+/// The side of a known surface that is the same, or else of this one from now on.
+fn Lift.merge(mut l: Lift, s: Surface, same_sense: bool, mut plays: Vec<(f64, f64)>) -> u32 needs { Libm } {
+    if !s.is_valid() { return NONE }
+    let is_plane = s.kind == SurfaceKind.Plane
+    let own = s
+    if is_plane && !same_sense {
+        own.axis = s.axis.neg()
+        own.ref_dir = ortho_dir(own.axis, s.ref_dir)
+    }
+    for i in 0..l.surfaces.len() {
+        if l.surfaces[i].is_same(own, 1e-6 * l.size) { return skin_side(i.to_u32(), is_plane || same_sense) }
+    }
+    plays.push(own.play(l.size))
+    l.surfaces.push(own)
+    skin_side((l.surfaces.len() - 1).to_u32(), is_plane || same_sense)
+}
+
+/// Find the other side of every half-edge. False unless each has exactly one.
+fn Lift.pair_up(mut l: Lift, verts: u64) -> bool {
+    let count = l.tris.len() * 3
+    let twins = Vec.filled(count, NONE)
+    // Half-edges without a twin so far, in a list for each lower vertex.
+    let heads = Vec.filled(verts, NONE)
+    let next = Vec.filled(count, NONE)
+    for h in 0..count {
+        let a = l.from(h.to_u32())
+        let b = l.to(h.to_u32())
+        let low = std.num.min(a, b).to_u64()
+        let at = heads[low]
+        while at != NONE {
+            let i = at.to_u64()
+            if l.from(at) == a && l.to(at) == b { return false }
+            if l.from(at) == b && l.to(at) == a {
+                if twins[i] != NONE { return false }
+                twins[i] = h.to_u32()
+                twins[h] = at
+                break
+            }
+            at = next[i]
+        }
+        if at == NONE {
+            next[h] = heads[low]
+            heads[low] = h.to_u32()
+        }
+    }
+    l.twins = move twins
+    !l.twins.contains(NONE)
+}
+
+/// The vertex a half-edge starts from.
+@inline
+fn Lift.from(l: Lift, h: u32) -> u32 { l.tris[(h / 3).to_u64()].v[(h % 3).to_u64()] }
+
+/// The vertex a half-edge goes to.
+@inline
+fn Lift.to(l: Lift, h: u32) -> u32 { l.tris[(h / 3).to_u64()].v[((h + 1) % 3).to_u64()] }
+
+/// Collect neighbouring triangles on the same side of the same surface.
+fn Lift.spread(mut l: Lift) {
+    l.region_of = Vec.filled(l.tris.len(), NONE)
+    for first in 0..l.tris.len() {
+        if l.region_of[first] != NONE { continue }
+        let id = l.regions.len().to_u32()
+        let start = l.members.len()
+        let like = l.tris[first]
+        l.region_of[first] = id
+        l.members.push(first.to_u32())
+        let at = start
+        while like.side != NONE && at < l.members.len() {
+            let t = l.members[at].to_u64()
+            at += 1
+            for k in 0..3 {
+                let other = l.twins[t * 3 + k] / 3
+                let o = l.tris[other.to_u64()]
+                if l.region_of[other.to_u64()] != NONE || o.side != like.side || o.split != like.split { continue }
+                l.region_of[other.to_u64()] = id
+                l.members.push(other)
+            }
+        }
+        l.regions.push(LiftRegion { side: like.side, start, end: l.members.len() })
+    }
+}
+
+/// The region a half-edge belongs to, and the one across it.
+@inline
+fn Lift.regions_at(l: Lift, h: u32) -> (u32, u32) { (l.region_of[(h / 3).to_u64()], l.region_of[(l.twins[h.to_u64()] / 3).to_u64()]) }
+
+/// Put `x` into a sorted list unless it is there.
+fn insert_once(mut list: Vec<u32>, x: u32) {
+    let at: u64 = 0
+    while at < list.len() && list[at] < x { at += 1 }
+    if at < list.len() && list[at] == x { return }
+    list.push(x)
+    for i in 0..list.len() - 1 - at {
+        let j = list.len() - 1 - i
+        list[j] = list[j - 1]
+    }
+    list[at] = x
+}
+
+/// Find the corners and edges of the solid.
+fn Lift.trace(mut l: Lift, m: Mesh) fails { NotExact } {
+    let border = Vec.new<(u64, u32)>()
+    for i in 0..l.twins.len() {
+        let h = i.to_u32()
+        let (left, right) = l.regions_at(h)
+        if left != right { border.push((l.from(h).to_u64() << 32 | l.to(h).to_u64(), h)) }
+    }
+    if border.is_empty() { fail NotExact {} }
+    border.sort_by { a, b => a.0.cmp(b.0) }
+    l.around = Vec.filled(m.verts.len(), [])
+    l.is_corner = Vec.filled(m.verts.len(), false)
+    let start: u64 = 0
+    while start < border.len() {
+        let v = border[start].0 >> 32
+        let end = start
+        while end < border.len() && border[end].0 >> 32 == v {
+            let (left, right) = l.regions_at(border[end].1)
+            insert_once(mut l.around[v], left)
+            insert_once(mut l.around[v], right)
+            end += 1
+        }
+        l.is_corner[v] = end - start != 2 || l.around[v].len() >= 3
+        if !l.is_corner[v] {
+            let into = m.verts[v].sub(m.at(l.to(border[start].1))).normalized()
+            let out = m.at(l.to(border[start + 1].1)).sub(m.verts[v]).normalized()
+            l.is_corner[v] = into.dot(out) < 0.70
+        }
+        start = end
+    }
+    l.chains = Vec.filled(l.regions.len(), [])
+    l.chain_at = Vec.filled(l.twins.len(), NONE)
+    let seen = Vec.filled(l.twins.len(), false)
+    // First from corner to corner. What is left are loops, which start at their lowest vertex.
+    for only_corners in [true, false] {
+        for b in border {
+            let v = b.0 >> 32
+            if seen[b.1.to_u64()] || (only_corners && !l.is_corner[v]) { continue }
+            l.follow(b.1, mut seen)?
+            l.is_corner[v] = true
+        }
+    }
+    l.share_edges()?
+}
+
+/// The half-edge that follows `h` on the rim of its region.
+fn Lift.next_on_rim(l: Lift, h: u32) -> u32 fails { NotExact } {
+    let id = l.region_of[(h / 3).to_u64()]
+    let at = h
+    for _ in 0..256 {
+        let next = if at % 3 == 2 { at - 2 } else { at + 1 }
+        at = l.twins[next.to_u64()]
+        if l.region_of[(at / 3).to_u64()] != id { return next }
+    }
+    fail NotExact {}
+}
+
+/// Add the chain from half-edge `first` to the next corner, or round to its start.
+fn Lift.follow(mut l: Lift, first: u32, mut seen: Vec<bool>) fails { NotExact } {
+    let (id, across) = l.regions_at(first)
+    let start = l.path.len()
+    let from = l.from(first)
+    l.path.push(from)
+    seen[first.to_u64()] = true
+    let h = first
+    while l.to(h) != from && !l.is_corner[l.to(h).to_u64()] {
+        l.path.push(l.to(h))
+        h = l.next_on_rim(h)?
+        if l.regions_at(h).1 != across || seen[h.to_u64()] { fail NotExact {} }
+        seen[h.to_u64()] = true
+    }
+    l.path.push(l.to(h))
+    let r = id.to_u64()
+    l.chain_at[first.to_u64()] = l.chains[r].len().to_u32()
+    l.chains[r].push(RimChain { start, end: l.path.len(), first_half: first, last_half: h, across, edge: NONE, is_forward: true })
+}
+
+/// Let the two chains along every edge share it.
+fn Lift.share_edges(mut l: Lift) fails { NotExact } {
+    let edge_at = Vec.filled(l.twins.len(), NONE)
+    let uses = Vec.new<u32>()
+    for r in 0..l.regions.len() {
+        for i in 0..l.chains[r].len() {
+            let c = l.chains[r][i]
+            let known = edge_at[l.twins[c.last_half.to_u64()].to_u64()]
+            if known == NONE {
+                l.chains[r][i].edge = l.edges.len().to_u32()
+                l.edges.push(SharedEdge {
+                    start: c.start, end: c.end, left: r.to_u32(), right: c.across, is_closed: l.path[c.start] == l.path[c.end - 1], entity: 0, is_line: false
+                })
+                uses.push(0)
+            } else {
+                let e = l.edges[known.to_u64()]
+                if e.end - e.start != c.end - c.start { fail NotExact {} }
+                for k in 0..c.end - c.start {
+                    if l.path[c.start + k] != l.path[e.end - 1 - k] { fail NotExact {} }
+                }
+                l.chains[r][i].edge = known
+                l.chains[r][i].is_forward = false
+                uses[known.to_u64()] += 1
+            }
+            edge_at[c.first_half.to_u64()] = l.chains[r][i].edge
+        }
+    }
+    if uses.any({ n => n != 1 }) { fail NotExact {} }
+}
+
+/// Move every corner to where its surfaces meet. Next to a flat facet it stays, so that the facet
+/// remains flat.
+fn Lift.snap(mut l: Lift, m: Mesh) needs { Libm } {
+    l.spots = m.verts.clone()
+    for v in 0..m.verts.len() {
+        if l.is_corner[v] { l.spots[v] = l.meeting_point(l.around[v], m.verts[v]) }
+    }
+}
+
+fn Lift.meeting_point(l: Lift, regions: [u32], seed: V3) -> V3 needs { Libm } {
+    let ids = Vec.new<u32>()
+    for r in regions {
+        let side = l.regions[r.to_u64()].side
+        if side == NONE { return seed }
+        if !ids.contains(side / 2) { ids.push(side / 2) }
+    }
+    let on = Vec.new<Surface>()
+    for id in ids { on.push(l.surfaces[id.to_u64()]) }
+    let reach = 0.03 * l.size
+    if on.is_empty() { return seed }
+    if on.len() == 1 {
+        let p = seed.sub(on[0].normal_at(seed).mul(on[0].distance(seed)))
+        return if p.sub(seed).length() <= reach { p } else { seed }
+    }
+    if on.len() == 2 { return project_onto_both(on[0], on[1], seed, reach) }
+    // The three surfaces that cross at the steepest angles.
+    let best: Option<([u64; 3], f64)> = .None
+    let n = std.num.min(on.len(), 8)
+    for a in 0..n {
+        for b in a + 1..n {
+            let ab = on[a].normal_at(seed).cross(on[b].normal_at(seed))
+            for c in b + 1..n {
+                let det = ab.dot(on[c].normal_at(seed)).abs()
+                if best is .Some(x) && !(det > x.1) { continue }
+                best = .Some(([a, b, c], det))
+            }
+        }
+    }
+    let .Some((i, det)) = best else { return seed }
+    if !(det > 1e-4) { return project_onto_both(on[0], on[1], seed, reach) }
+    let .Some(p) = meet_three(on[i[0]], on[i[1]], on[i[2]], seed, reach) else { return seed }
+    for s in on {
+        if !(s.distance(p).abs() <= 1e-6 * l.size) { return seed }
+    }
+    p
+}
+
+/// The point near `seed` that is on all three surfaces, if Newton's method finds it.
+fn meet_three(a: Surface, b: Surface, c: Surface, seed: V3, reach: f64) -> Option<V3> needs { Libm } {
+    let p = seed
+    for _ in 0..10 {
+        let fa = a.distance(p)
+        let fb = b.distance(p)
+        let fc = c.distance(p)
+        if fa.abs().max(fb.abs()).max(fc.abs()) < 1e-12 { return if p.sub(seed).length() <= reach { .Some(p) } else { .None } }
+        let na = a.normal_at(p)
+        let nb = b.normal_at(p)
+        let nc = c.normal_at(p)
+        if na.dot(nb.cross(nc)).abs() < 1e-6 { return .None }
+        let .Some(x) = solve3([[na.x, na.y, na.z], [nb.x, nb.y, nb.z], [nc.x, nc.y, nc.z]], [-fa, -fb, -fc]) else { return .None }
+        let step = v3(x[0], x[1], x[2])
+        let far = step.length()
+        if !far.is_finite() || far > reach * 4.0 { return .None }
+        p = p.add(step)
+        if p.sub(seed).length() > reach * 2.0 { return .None }
+        if far < 1e-13 { break }
+    }
+    let off = a.distance(p).abs().max(b.distance(p).abs()).max(c.distance(p).abs())
+    if off < 1e-10 && p.sub(seed).length() <= reach { .Some(p) } else { .None }
+}
+
+/// The point on both surfaces nearest to `seed`, or as near to it as damped steps get.
+fn project_onto_both(a: Surface, b: Surface, seed: V3, reach: f64) -> V3 needs { Libm } {
+    let p = seed
+    for _ in 0..12 {
+        let fa = a.distance(p)
+        let fb = b.distance(p)
+        let off = fa.abs().max(fb.abs())
+        if off < 1e-12 { break }
+        let na = a.normal_at(p)
+        let nb = b.normal_at(p)
+        let ab = na.dot(nb)
+        // Damp the step where the surfaces touch.
+        let damp = if na.cross(nb).len_sq() < 1e-6 { 1e-5 } else { 0.0 }
+        let aa = na.dot(na) + damp
+        let bb = nb.dot(nb) + damp
+        let det = aa * bb - ab * ab
+        if !det.is_finite() || det.abs() < 1e-18 { break }
+        let inv = 1.0 / det
+        let ka = (bb * -fa - ab * -fb) * inv
+        let kb = (-ab * -fa + aa * -fb) * inv
+        let step = na.mul(ka).add(nb.mul(kb))
+        let far = step.length()
+        if !far.is_finite() { break }
+        if far > reach { step = step.mul(reach / far) }
+        let next = p.add(step)
+        if next.sub(seed).length() > reach * 1.5 { break }
+        if a.distance(next).abs().max(b.distance(next).abs()) <= off + 1e-13 {
+            p = next
+            if far < 1e-13 { break }
+            continue
+        }
+        let half = p.add(step.mul(0.5))
+        if !(a.distance(half).abs().max(b.distance(half).abs()) < off) { break }
+        p = half
+    }
+    p
+}
+
+/// The closed walks around a region.
+fn Lift.rings(l: Lift, id: u64) -> Vec<EdgeRing> fails { NotExact } {
+    let chains = l.chains[id].view_of()
+    let used = Vec.filled(chains.len(), false)
+    let out = Vec.new<EdgeRing>()
+    for first in 0..chains.len() {
+        if used[first] { continue }
+        let ring = EdgeRing { edges: [], points: [] }
+        let goal = l.path[chains[first].start]
+        let at = first
+        loop {
+            if used[at] { fail NotExact {} }
+            used[at] = true
+            let c = chains[at]
+            ring.edges.push((c.edge, c.is_forward))
+            for i in c.start..c.end - 1 { ring.points.push(l.spots[l.path[i].to_u64()]) }
+            if l.path[c.end - 1] == goal { break }
+            let next = l.chain_at[l.next_on_rim(c.last_half)?.to_u64()]
+            if next == NONE { fail NotExact {} }
+            at = next.to_u64()
+        }
+        out.push(ring)
+    }
+    if out.is_empty() { fail NotExact {} }
+    out
+}
+
+/// The plane of a region that is a flat facet.
+fn Lift.facet_plane(l: Lift, m: Mesh, id: u32) -> Option<Surface> {
+    let t = l.tris[l.members[l.regions[id.to_u64()].start].to_u64()]
+    let a = m.at(t.v[0])
+    let n = m.at(t.v[1]).sub(a).cross(m.at(t.v[2]).sub(a)).normalized()
+    if n.len_sq() < 0.5 { return .None }
+    .Some(Surface { kind: .Plane, origin: a, axis: n, ref_dir: ortho_dir(n, m.at(t.v[1]).sub(a)) })
+}
+
+fn Lift.surface_of(l: Lift, id: u32) -> Option<Surface> {
+    let side = l.regions[id.to_u64()].side
+    if side == NONE { .None } else { .Some(l.surfaces[side.to_u64() / 2]) }
+}
+
+/// The material of most triangles of a region.
+fn Lift.main_mat(l: Lift, r: LiftRegion) -> u16 {
+    let counts = Vec.new<(u16, u64)>()
+    for t in l.members.view_of()[r.start..r.end] {
+        let mat = l.tris[t.to_u64()].mat
+        let at: u64 = 0
+        while at < counts.len() && counts[at].0 != mat { at += 1 }
+        if at == counts.len() { counts.push((mat, 0)) }
+        counts[at].1 += 1
+    }
+    let best = counts[0]
+    for c in counts {
+        if c.1 > best.1 || (c.1 == best.1 && c.0 < best.0) { best = c }
+    }
+    best.0
+}
+
+/// Which ring goes around the others. `None` when two go around the axis, one at each end.
+fn outer_ring(s: Surface, same_sense: bool, rings: [EdgeRing]) -> Option<u64> needs { Libm } {
+    if rings.len() == 1 { return .Some(0) }
+    let best: u64 = 0
+    if s.kind == .Plane {
+        let n = if same_sense { s.axis } else { s.axis.neg() }
+        let u = ortho_dir(n, s.ref_dir)
+        let v = n.cross(u).normalized()
+        let most: f64 = 0.0
+        for i in 0..rings.len() {
+            let p = rings[i].points.view_of()
+            if p.len() < 3 { continue }
+            let first = P2 { x: p[0].sub(s.origin).dot(u), y: p[0].sub(s.origin).dot(v) }
+            let a = first
+            let area: f64 = 0.0
+            for k in 1..p.len() {
+                let d = p[k].sub(s.origin)
+                let b = P2 { x: d.dot(u), y: d.dot(v) }
+                area += a.x * b.y - a.y * b.x
+                a = b
+            }
+            area += a.x * first.y - a.y * first.x
+            if area > most {
+                most = area
+                best = i
+            }
+        }
+        return .Some(best)
+    }
+    if s.kind is .Cylinder | .Cone {
+        let u = ortho_dir(s.axis, ZERO)
+        let v = s.axis.cross(u).normalized()
+        let around: u64 = 0
+        for r in rings {
+            let total: f64 = 0.0
+            for i in 0..r.points.len() {
+                let a = r.points[i].sub(s.origin)
+                let b = r.points[(i + 1) % r.points.len()].sub(s.origin)
+                let from = Libm.atan2(a.dot(v), a.dot(u))
+                let turn = Libm.atan2(b.dot(v), b.dot(u)) - from
+                if turn > PI {
+                    turn -= TAU
+                } else if turn < -PI {
+                    turn += TAU
+                }
+                total += turn
+            }
+            if total.abs() > 1.5 * PI { around += 1 }
+        }
+        if around >= 2 { return .None }
+    }
+    let widest: f64 = -1.0
+    for i in 0..rings.len() {
+        let b = Bounds.empty()
+        for p in rings[i].points { b.include(p) }
+        let span = if b.is_valid() { b.size().length() } else { 0.0 }
+        if span > widest {
+            widest = span
+            best = i
+        }
+    }
+    .Some(best)
+}
+
+/// Whether the edges of a plane face, as they will be written, still enclose an area.
+fn Lift.encloses(l: Lift, s: Surface, same_sense: bool, rings: [EdgeRing]) -> bool {
+    let n = if same_sense { s.axis } else { s.axis.neg() }
+    let u = ortho_dir(n, s.ref_dir)
+    let v = n.cross(u).normalized()
+    let least = 1e-10 * l.size * l.size
+    let has_outer = false
+    let total: f64 = 0.0
+    for r in rings {
+        let p = Vec.new<V3>()
+        for (id, is_forward) in r.edges {
+            let e = l.edges[id.to_u64()]
+            // Of a straight edge only the ends count.
+            let count = if e.is_line { 1 } else { e.end - e.start - 1 }
+            for k in 0..count { p.push(l.spots[l.path[if is_forward { e.start + k } else { e.end - 1 - k }].to_u64()]) }
+        }
+        if p.len() < 3 { return false }
+        let twice: f64 = 0.0
+        for i in 0..p.len() {
+            let a = p[i].sub(s.origin)
+            let b = p[(i + 1) % p.len()].sub(s.origin)
+            twice += a.dot(u) * b.dot(v) - a.dot(v) * b.dot(u)
+        }
+        let area = 0.5 * twice
+        if !area.is_finite() || area.abs() <= least { return false }
+        if area > 0.0 { has_outer = true }
+        total += area
+    }
+    has_outer && total > least
+}
+
+/// A cylinder or cone that the region covers only in part, turned so that its seam is in the middle
+/// of the gap.
+fn Lift.turned_seam(l: Lift, m: Mesh, s: Surface, r: LiftRegion) -> Option<Surface> needs { Libm } {
+    if !(s.kind is .Cylinder | .Cone) { return .None }
+    let axis = s.axis.normalized()
+    let u = ortho_dir(axis, ZERO)
+    let v = axis.cross(u).normalized()
+    let angles = Vec.new<f64>()
+    for t in l.members.view_of()[r.start..r.end] {
+        for k in 0..3 {
+            let d = m.at(l.tris[t.to_u64()].v[k]).sub(s.origin)
+            let out = d.sub(axis.mul(d.dot(axis)))
+            if out.len_sq() > 1e-18 { angles.push(Libm.atan2(out.dot(v), out.dot(u))) }
+        }
+    }
+    if angles.len() < 3 { return .None }
+    angles.sort_by { a, b => order_key(a).cmp(order_key(b)) }
+    let widest: f64 = 0.0
+    let middle: f64 = 0.0
+    for i in 0..angles.len() {
+        let a = angles[i]
+        let is_last = i + 1 == angles.len()
+        let gap = if is_last { TAU + angles[0] - a } else { angles[i + 1] - a }
+        if gap > widest {
+            widest = gap
+            middle = 0.5 * (a + (if is_last { a + gap } else { angles[i + 1] }))
+        }
+    }
+    if widest <= 0.25 { return .None }
+    .Some(Surface { ref_dir: u.mul(Libm.cos(middle)).add(v.mul(Libm.sin(middle))).normalized(), ..s })
+}
+
+/// The tip of a cone when it is inside the region and not on its rim.
+fn Lift.tip(l: Lift, m: Mesh, s: Surface, r: LiftRegion) -> Option<V3> needs { Libm } {
+    if s.kind != SurfaceKind.Cone { return .None }
+    let tip = s.origin.sub(s.axis.mul(s.radius / Libm.tan(s.extra)))
+    for t in l.members.view_of()[r.start..r.end] {
+        for k in 0..3 {
+            let v = l.tris[t.to_u64()].v[k]
+            if !l.is_corner[v.to_u64()] && m.at(v).sub(tip).length() <= 1e-4 * l.size { return .Some(tip) }
+        }
+    }
+    .None
+}

@@ -1,0 +1,7 @@
+# flags: -u mm
+# Groups are products, and every part is placed in its own.
+wheel = cyl(3, 1) | cut(cyl(1, 2)) | group("car/front")
+axle = cyl(1, 9) | rot(90, 0, 0) | group("car/front/axle")
+body = box(20, 8, 4) | move(0, 0, 5) | group("car")
+inst(wheel, name="spare", at=[(0, 9, 0), (0, 12, 1)], rot=(0, 90, 0), group="car / rear")
+sign = box(1, 1, 1) | move(30, 0, 0)

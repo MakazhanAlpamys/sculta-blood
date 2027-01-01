@@ -1,0 +1,5 @@
+# A sphere and a torus have no edges of their own.
+a = sphere(1)
+b = torus(1, 0.25) | rot(30, 20, 0) | move(1, 2, 3)
+c = sphere(0.5) | move(3, 0, 0) | scale(2)
+d = sphere(1, segs=12)

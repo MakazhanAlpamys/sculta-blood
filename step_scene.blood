@@ -1,0 +1,148 @@
+namespace sculta
+
+/// The entities of the unit of length. An inch and a foot are so many millimetres.
+fn Unit.step_entities(u: Unit) -> str {
+    let (prefix, name, size): (str, str, str) = match u {
+        .Meter => ("$$", "", "")
+        .Centimeter => (".CENTI.", "", "")
+        .Millimeter => (".MILLI.", "", "")
+        .Micrometer => (".MICRO.", "", "")
+        .Inch => (".MILLI.", "INCH", "25.4")
+        .Foot => (".MILLI.", "FOOT", "304.8")
+    }
+    let si = "(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT($prefix,.METRE.))"
+    if name.is_empty() { return "#9=$si;\n" }
+    "#9=(CONVERSION_BASED_UNIT('$name',#14)LENGTH_UNIT()NAMED_UNIT(#15));\n#14=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE($size),#16);\n#15=DIMENSIONAL_EXPONENTS(1.,0.,0.,0.,0.,0.,0.);\n#16=$si;\n"
+}
+
+/// The objects, none of them empty, as a STEP file. Several become an assembly, with a product for
+/// every group.
+fn write_step(parts: [StepPart], unit: Unit) -> std.bytes.Bytes needs { Libm } fails { Fault } {
+    let has_groups = parts.any({ p => !group_names(p.group).is_empty() })
+    if parts.is_empty() { fail fault("cannot export empty scene to STEP") }
+    let title = if parts.len() > 1 || has_groups { "sculta_scene" } else { "sculta_part" }
+    let s = StepText { out: std.bytes.Bytes.new(), next: 20 }
+    s.out.push_str("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Sculta Pure-Rust Manifold Solid B-Rep'),'2;1');\n")
+    s.out.push_str("FILE_NAME('$title.step','2026-12-03T00:00:00',('sculta'),('sculta-core 0.4'),'sculta-core','sculta','');\n")
+    s.out.push_str("FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n")
+    s.out.push_str("#1=APPLICATION_CONTEXT('automotive design');\n#2=APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#1);\n")
+    s.out.push_str("#3=PRODUCT_CONTEXT('',#1,'mechanical');\n#4=PRODUCT('$title','$title','',(#3));\n#5=PRODUCT_DEFINITION_FORMATION('','',#4);\n")
+    s.out.push_str("#6=PRODUCT_DEFINITION_CONTEXT('part definition',#1,'design');\n#7=PRODUCT_DEFINITION('design','',#5,#6);\n#8=PRODUCT_DEFINITION_SHAPE('','',#7);\n")
+    s.out.push_str(unit.step_entities())
+    s.out.push_str("#10=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($$,.RADIAN.));\n#11=(NAMED_UNIT(*)SI_UNIT($$,.STERADIAN.)SOLID_ANGLE_UNIT());\n")
+    s.out.push_str("#12=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(${sci(1e-6 / unit.meters(), 6).replace("e", "E")}),#9,'distance_accuracy_value','');\n")
+    s.out.push_str("#13=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#12))GLOBAL_UNIT_ASSIGNED_CONTEXT((#9,#10,#11))REPRESENTATION_CONTEXT('Context3D','3D Context'));\n")
+    let solids = Vec.new<Vec<StepSolid>>()
+    for p in parts { solids.push(s.solids(p.mesh, p.name)?) }
+    if parts.len() == 1 && !has_groups {
+        let ids = Vec.new<u64>()
+        for x in solids[0] { ids.push(x.id) }
+        let shape = s.add("ADVANCED_BREP_SHAPE_REPRESENTATION('$title',(${step_ids(ids)}),#13)")
+        s.add("SHAPE_DEFINITION_REPRESENTATION(#8,#$shape)")
+        s.add("PRODUCT_RELATED_PRODUCT_CATEGORY('part','',(#4))")
+    } else {
+        s.assembly(title, parts, solids)
+    }
+    s.styles(parts, solids)
+    s.out.push_str("ENDSEC;\nEND-ISO-10303-21;\n")
+    s.out
+}
+
+/// The names along the path of a group.
+fn group_names(path: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    for name in path.split("/") {
+        if !bare(name).is_empty() { out.push(bare(name)) }
+    }
+    out
+}
+
+/// Write the tree of products: the scene, its groups and its parts.
+fn StepText.assembly(mut s: StepText, title: str, parts: [StepPart], solids: [Vec<StepSolid>]) {
+    let zero = s.add("CARTESIAN_POINT('',(0.00000000,0.00000000,0.00000000))")
+    let z = s.add("DIRECTION('',(0.00000000,0.00000000,1.00000000))")
+    let x = s.add("DIRECTION('',(1.00000000,0.00000000,0.00000000))")
+    let frame = "#$zero,#$z,#$x"
+    let origin = s.add("AXIS2_PLACEMENT_3D('world',$frame)")
+    let shape = s.add("SHAPE_REPRESENTATION('$title',(#$origin),#13)")
+    s.add("SHAPE_DEFINITION_REPRESENTATION(#8,#$shape)")
+    let root = StepNode { product: 7, shape, origin }
+    let products: Vec<u64> = [4]
+    let groups = Map.new<str, StepNode>()
+    for i in 0..parts.len() {
+        let parent = root
+        let path = ""
+        for name in group_names(parts[i].group) {
+            path.push(if path.is_empty() { name } else { "/$name" })
+            if groups.lookup(path) is .Some(known) {
+                parent = known
+                continue
+            }
+            parent = s.product(name, parent, frame, [], mut products)
+            groups.insert(path.clone(), parent)
+        }
+        let ids = Vec.new<u64>()
+        for x in solids[i] { ids.push(x.id) }
+        s.product(parts[i].name, parent, frame, ids, mut products)
+    }
+    let _ = s.link("PRODUCT_RELATED_PRODUCT_CATEGORY('part','',(", products, "))")
+}
+
+/// Write a product and place it in its parent. A group has no solids.
+fn StepText.product(mut s: StepText, name: str, parent: StepNode, frame: str, solids: [u64], mut products: Vec<u64>) -> StepNode {
+    let label = step_name(name)
+    let id = s.add("PRODUCT('$label','$label','',(#3))")
+    products.push(id)
+    let version = s.add("PRODUCT_DEFINITION_FORMATION('','',#$id)")
+    let product = s.add("PRODUCT_DEFINITION('design','',#$version,#6)")
+    let form = s.add("PRODUCT_DEFINITION_SHAPE('','',#$product)")
+    let origin = s.add("AXIS2_PLACEMENT_3D('$label',$frame)")
+    let shape = s.add(if solids.is_empty() { "SHAPE_REPRESENTATION('$label',(#$origin),#13)" } else { "ADVANCED_BREP_SHAPE_REPRESENTATION('$label',(${step_ids(solids)},#$origin),#13)" })
+    s.add("SHAPE_DEFINITION_REPRESENTATION(#$form,#$shape)")
+    let step = s.add("ITEM_DEFINED_TRANSFORMATION('','',#${parent.origin},#$origin)")
+    let relation = s.add("(REPRESENTATION_RELATIONSHIP('','',#$shape,#${parent.shape})REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#$step)SHAPE_REPRESENTATION_RELATIONSHIP())")
+    let use = s.add("NEXT_ASSEMBLY_USAGE_OCCURRENCE('$label','$label','',#${parent.product},#$product,$$)")
+    let placed = s.add("PRODUCT_DEFINITION_SHAPE('','',#$use)")
+    s.add("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#$relation,#$placed)")
+    StepNode { product, shape, origin }
+}
+
+/// Write the colours of all solids, or of their faces where these differ.
+fn StepText.styles(mut s: StepText, parts: [StepPart], solids: [Vec<StepSolid>]) {
+    let known = Map.new<(str, i32, i32, i32), u64>()
+    let items = Vec.new<u64>()
+    for i in 0..parts.len() {
+        let materials = parts[i].mesh.materials.view_of()
+        if materials.is_empty() { continue }
+        for x in solids[i] {
+            if x.faces.is_empty() { continue }
+            let first = x.faces[0].1
+            let is_plain = x.faces.all({ f => f.1 == first })
+            let looks: Vec<(u64, u16)> = if is_plain { [(x.id, first)] } else { x.faces.clone() }
+            for (face, mat) in looks {
+                let look = materials[std.num.min(mat.to_u64(), materials.len() - 1)]
+                let name = step_name(look.name)
+                let style = s.style(name, look.color, mut known)
+                items.push(s.add("STYLED_ITEM('$name',(#$style),#$face)"))
+            }
+        }
+    }
+    if !items.is_empty() { let _ = s.link("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(", items, "),#13)") }
+}
+
+/// The number of the style with this name and colour.
+fn StepText.style(mut s: StepText, name: str, color: [f32; 4], mut known: Map<(str, i32, i32, i32), u64>) -> u64 {
+    let c = [0.0f64, 0.0, 0.0]
+    for k in 0..3 { c[k] = unit32(color[k]).to_f64() }
+    let key = (name.clone(), (c[0] * 10000.0).round().to_i32(), (c[1] * 10000.0).round().to_i32(), (c[2] * 10000.0).round().to_i32())
+    if known.lookup(key) is .Some(id) { return id }
+    let rgb = s.add("COLOUR_RGB('$name',${fixed(c[0], 6)},${fixed(c[1], 6)},${fixed(c[2], 6)})")
+    let fill = s.add("FILL_AREA_STYLE_COLOUR('',#$rgb)")
+    let area = s.add("FILL_AREA_STYLE('',(#$fill))")
+    let on = s.add("SURFACE_STYLE_FILL_AREA(#$area)")
+    let side = s.add("SURFACE_SIDE_STYLE('',(#$on))")
+    let usage = s.add("SURFACE_STYLE_USAGE(.BOTH.,#$side)")
+    let id = s.add("PRESENTATION_STYLE_ASSIGNMENT((#$usage))")
+    known.insert(key, id)
+    id
+}

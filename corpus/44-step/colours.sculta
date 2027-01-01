@@ -1,0 +1,5 @@
+# A part with one material has a style, and otherwise each of its faces. Equal ones are shared.
+a = box(1, 1, 1) | mat("it's", color=(0.5, 0.25, 0.125))
+b = box(1, 1, 1) | move(2, 0, 0) | mat("it's", color=(0.5, 0.25, 0.125)) | add(cyl(0.3, 2) | move(2, 0, 0) | mat("pin", color=(1, 0, 0)))
+c = cyl(1, 1) | move(5, 0, 0) | mat("red", color=(1, 0, 0)) | mat("blue", color=(0, 0, 1), faces="top")
+d = sphere(0.5) | move(8, 0, 0) | mat("pin", color=(1, 0, 0))
