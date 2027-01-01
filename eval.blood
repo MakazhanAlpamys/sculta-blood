@@ -178,10 +178,14 @@ pub fn Eval.run(mut e: Eval, src: str) needs { Libm, std.sys.Fs } fails { Fault 
     tokenize(src, mut e.names, mut e.toks)?
     e.run_statements()?
     e.check_selector_only()?
-    if e.nested is .Some(s) {
-        e.nested = .None
-        e.accept_shift(s, if e.scene.strict { "eval" } else { "eval: nested Boolean" }, "scene", "")?
-    }
+    e.report_nested()?
+}
+
+/// Report what booleans inside of others had to move.
+fn Eval.report_nested(mut e: Eval) fails { Fault } {
+    let .Some(s) = e.nested else { return }
+    e.nested = .None
+    e.accept_shift(s, if e.scene.strict { "eval" } else { "eval: nested Boolean" }, "scene", "")?
 }
 
 fn Eval.run_statements(mut e: Eval) needs { Libm, std.sys.Fs } fails { Fault } {

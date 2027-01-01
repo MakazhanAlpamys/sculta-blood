@@ -727,6 +727,77 @@ def blueprints(r):
     return "\n".join(lines) + "\n", files
 
 
+def compact(r):
+    """Scripts of the compact dialect, now and then with a mistake."""
+    def n(lo, hi):
+        x = max(lo, round(r.uniform(lo, hi), r.choice([1, 2, 3])))
+        return r.choice(["nan", "1e999", "x", "1/0", "0"] if r.random() < 0.005 else [f"{x:g}"] * 12 + [f"{x:g}/2", f"0.5*{x:g}", f"{x:.1e}"])
+    def sides():
+        return r.choice(["", "", "", " 12", " 24", " 7", " 32", " 3", " 2", " 200", " 16.7", " -5"][:r.choice([7, 7, 12])])
+    def places(many):
+        return r.choice([" , ", ", ", ","]).join(f"{n(-2, 2)} {n(-2, 2)} {n(-1, 1)}" for _ in range(r.randint(1, 4) if many else 1))
+    def shape(small):
+        k = 0.5 if small else 1.5
+        kind = r.choice(["box"] * 3 + ["cyl"] * 3 + ["cone", "sph", "sphere", "ico", "icosphere", "tor", "torus", "rev", "arc", "tube", "ext2"])
+        if kind == "box":
+            out = f"{n(0.3, 2 * k)} {n(0.3, 2 * k)} {n(0.3, 2 * k)}"
+        elif kind == "cyl":
+            out = f"{n(0.1, k)} {n(0.3, 4)}{sides()}{r.choice(['', '', ' x', ' y', ' Z'])}"
+        elif kind == "cone":
+            out = f"{n(0.1, k)} {r.choice(['0', n(0, k)])} {n(0.3, 2)}{sides()}{r.choice(['', '', ' x', ' Y'])}"
+        elif kind in ("sph", "sphere"):
+            out = n(0.2, k) + sides()
+        elif kind in ("ico", "icosphere"):
+            out = n(0.2, k) + r.choice(["", " 2", " 0", " 1.5", " 9"][:r.choice([3, 3, 5])])
+        elif kind in ("tor", "torus"):
+            out = f"{n(0.6, 2 * k)} {n(0.05, 0.6)}"
+        elif kind == "rev":
+            p = [(0, -k)] * r.choice([0, 1, 1]) + [(round(r.uniform(0.1, k), 2), round(-k + 2 * k * i / 5 + 0.1, 2)) for i in range(r.randint(2, 5))] + [(0, k + 0.2)] * r.choice([0, 1, 1])
+            out = f"{r.choice([8, 16, 24, 24, 2])} " + " ".join(f"{a},{b}" for a, b in p + p[:1] * r.choice([0, 0, 1]))
+        elif kind == "arc":
+            out = f"{n(-1, 1)} {n(-1, 1)} {n(-1, 1)} {n(0.5, 2)} {n(0.5, 2)} {r.choice([0, -90, 30])} {r.choice([90, 180, 270, 360])} {n(0.05, 0.3)}{sides()}"
+        elif kind == "tube":
+            out = f"{n(0.05, 0.2)} " + " ".join(f"{i},{round(r.uniform(-1, 1), 1)},{round(r.uniform(-1, 1), 1)}" for i in range(r.randint(2, 5)))
+        else:
+            out = f"{n(-1, 0)} {n(0.2, 1)} " + " ".join(f"{k * math.cos(i * 6.28318 / m):.3f},{k * math.sin(i * 6.28318 / m):.3f}" for m in [r.choice([3, 4, 6, 9])] for i in range(m))
+        out = kind + " " + out
+        if r.random() < 0.15:
+            out += f" rot {r.choice([0, 30, 90])} {r.choice([0, 20, 45])} {r.choice([0, 15, 90])}"
+        if r.random() < 0.1:
+            out += " ax " + r.choice(["x", "y", "z", "X", "w"][:r.choice([4, 4, 5])])
+        if r.random() < 0.15:
+            out += " z0 " + n(-1, 1)
+        if r.random() < (0.7 if small else 0.3):
+            out += " @ " + places(small and r.random() < 0.4)
+        return out
+    lines, names = [], []
+    for _ in range(r.randint(2, 9)):
+        name = r.choice(names) if names else None
+        way = r.random()
+        if not names or way < 0.2:
+            new = r.choice(["a", "b", "c", "lid", "a"])
+            text = shape(False)
+            kind, rest = text.split(" ", 1)
+            lines.append(f"new {new} {text}" if r.random() < 0.7 else f"{kind} {new} {rest}")
+            names.append(new)
+        elif way < 0.5:
+            lines.append(f"{r.choice(['add', 'sub', 'sub', 'sub', 'int'])} {name} {shape(True)}")
+        elif way < 0.58:
+            # A part with itself takes minutes if it has many faces.
+            other = r.choice([x for x in names if x != name] or names if r.random() < 0.95 else names)
+            lines.append(f"{r.choice(['add', 'sub', 'int'])} {name} {other}")
+            names = [x for x in names if x != other or x == name] or names
+        elif way < 0.9:
+            lines.append(r.choice([
+                f"bev {name} {r.choice(['vertical', 'top_rim', 'bottom_rim', 'outer_rim', 'sharp', 'all', 'sharp:50', 'seam', 'between:top,sides', 'wild'][:r.choice([6, 9, 10])])} {n(0.01, 0.1)}{r.choice(['', ' 2', ' 3', ' 9', ' 1.5'][:r.choice([3, 3, 5])])}",
+                f"shl {name} {n(0.03, 0.15)}{r.choice(['', ' open', ' closed'])}", f"ext {name} {r.choice(['top', 'bottom', 'sides', '+x', 'slope(0,20)'])} {n(0.1, 0.6)}",
+                f"ins {name} {r.choice(['top', 'bottom', 'sides'])} {n(0.02, 0.2)}{r.choice(['', ' 0.1', ' -0.1'])}", f"subdiv {name} {r.choice([1, 1, 1, 0]) if 'subdiv' not in str(lines) else 0}", f"mov {name} {n(-2, 2)} {n(-2, 2)} {n(-2, 2)}",
+                f"rot {name} {r.choice([0, 30, 90])} {r.choice([0, 20])} {r.choice([0, 45])}", f"scl {name} {n(0.5, 2)} {n(0.5, 2)} {n(0.5, 2)}", f"scl {name} 2 2 2", f"z0 {name} {n(-1, 1)}", f"mir {name} {r.choice('xyz')}"]))
+        else:
+            lines.append(r.choice([f"del {name}", "ckpt t", "ckpt t", "rb t", "undo", "units mm", "units in", "units yards", "", "# note", f"z0 {name} 1 2", f"mir {name} q", "wild 1", "new x", "bev a", f"sub nobody {shape(True)}", f"add {name} nobody", f"new {name} blob 1", "box", "box q"][:r.choice([10, 10, 20])]))
+    return "\n".join(line + r.choice([""] * 9 + ["  # why", " "]) for line in lines) + "\n"
+
+
 # These kinds get a folder of their own with the files that their commands read.
 COMMANDS = (conversions, cameras, blueprints)
 
@@ -761,7 +832,7 @@ def check(script):
         out += compare_lint(script, "--no-strict " + random.Random(script.stem).choice(parity.LINTS)) + compare_lint(script, "")
     return want["exit"], out
 
-KINDS = {"models": models, "cameras": cameras, "blueprints": blueprints, "unwraps": unwraps, "booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "warps": warps, "remakes": remakes, "drawings": drawings, "queries": queries, "fits": fits, "exports": exports, "coats": coats, "bisect": bisect,
+KINDS = {"models": models, "cameras": cameras, "compact": compact, "blueprints": blueprints, "unwraps": unwraps, "booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "warps": warps, "remakes": remakes, "drawings": drawings, "queries": queries, "fits": fits, "exports": exports, "coats": coats, "bisect": bisect,
          "assembly": assembly, "mistakes": mistakes, "sessions": sessions, "conversions": conversions}
 
 def main():
@@ -774,7 +845,7 @@ def main():
     for seed in range(first, first + count):
         path = folder / f"{args[0]}{seed}.{'jsonl' if kind is sessions else 'sculta'}"
         made = kind(random.Random(seed))
-        if RESIZE and kind not in COMMANDS:
+        if RESIZE and kind not in (*COMMANDS, compact):
             made = resized(made, random.Random(seed))
         if kind in COMMANDS:
             made, files = made
@@ -782,6 +853,8 @@ def main():
             path.parent.mkdir()
             for name, data in files.items():
                 (path.parent / name).write_bytes(data)
+        if kind is compact:
+            made = "# flags: --dialect compact\n" + made
         path.write_text(made, encoding="utf-8")
         scripts.append(path)
     failed, solids = 0, 0

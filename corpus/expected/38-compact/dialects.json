@@ -1,0 +1,130 @@
+{
+ "exit": 3,
+ "runs": [
+  [
+   "spec --dialect compact",
+   0,
+   "Sculta-DSL, one statement per line, Z-up, default meters.\n# starts a comment.\nEBNF:\n  stmt := 'new' ID prim | ('add'|'sub'|'int') ID (ID|prim) ['@' x y z (',' x y z)*] | mod | tx\n  prim := 'box' sx sy sz [opts] | 'cyl' r h [segs] [ax] [opts] | 'cone' r0 r1 h [segs] [ax] [opts]\n        | 'sph' r [opts] | 'ico' r [subdiv] [opts] | 'tor' R r [opts] | 'rev' segs r0,z0 r1,z1 ...\n        | 'arc' cx cy cz rx rz a0 a1 r [segs] | 'tube' r x0,y0,z0 ... | 'ext2' z0 z1 x0,y0 ...\n  opts := ('@' x y z | 'z0' z | 'ax' x|y|z | 'rot' rx ry rz)*\n  mod  := 'bev' ID vertical|top_rim|bottom_rim|outer_rim|sharp|all w [segs]\n        | 'shl' ID t [open|closed] | 'ext' ID top|bottom|sides d | 'ins' ID top|bottom a [d]\n        | 'subdiv' ID n | 'mov'|'rot'|'scl' ID a b c | 'z0' ID z | 'mir' ID x|y|z\n  tx   := 'del' ID | ('ckpt'|'rb') TAG | 'undo' | 'units' m|cm|mm|um|in|ft\nNotes: centered unless `@ x y z` or `z0 z`. `cyl` 6 segs vertices at k*60deg. Open `rev` profiles close to r=0. Repeat the first r,z pair for a ring. `arc` is XZ ellipse (deg).\n",
+   "",
+   []
+  ],
+  [
+   "spec -d b",
+   0,
+   "Sculta-DSL, one statement per line, Z-up, default meters.\n# starts a comment.\nEBNF:\n  stmt := 'new' ID prim | ('add'|'sub'|'int') ID (ID|prim) ['@' x y z (',' x y z)*] | mod | tx\n  prim := 'box' sx sy sz [opts] | 'cyl' r h [segs] [ax] [opts] | 'cone' r0 r1 h [segs] [ax] [opts]\n        | 'sph' r [opts] | 'ico' r [subdiv] [opts] | 'tor' R r [opts] | 'rev' segs r0,z0 r1,z1 ...\n        | 'arc' cx cy cz rx rz a0 a1 r [segs] | 'tube' r x0,y0,z0 ... | 'ext2' z0 z1 x0,y0 ...\n  opts := ('@' x y z | 'z0' z | 'ax' x|y|z | 'rot' rx ry rz)*\n  mod  := 'bev' ID vertical|top_rim|bottom_rim|outer_rim|sharp|all w [segs]\n        | 'shl' ID t [open|closed] | 'ext' ID top|bottom|sides d | 'ins' ID top|bottom a [d]\n        | 'subdiv' ID n | 'mov'|'rot'|'scl' ID a b c | 'z0' ID z | 'mir' ID x|y|z\n  tx   := 'del' ID | ('ckpt'|'rb') TAG | 'undo' | 'units' m|cm|mm|um|in|ft\nNotes: centered unless `@ x y z` or `z0 z`. `cyl` 6 segs vertices at k*60deg. Open `rev` profiles close to r=0. Repeat the first r,z pair for a ring. `arc` is XZ ellipse (deg).\n",
+   "",
+   []
+  ],
+  [
+   "spec -d compact patterns",
+   0,
+   "Sculta-Pipe // Modeling Patterns for Complex Multi-Part & Organic/Mechanical Props:\n1. Silhouette-first contoured bodies: build side/plan profiles with `fillet2d([(x,z,r),...], segs=6)` + `extrude2d(..., -w/2, w/2, plane=\"xz\")` (and `plane=\"yz\"` for end profiles, or `intersect()` two orthogonal profiles for sculpted grips/cases/ergonomic shells) instead of stacking raw boxes.\n2. Conformal curved-surface detailing: wrap/project flat detail meshes (knurling, checkering, ribs, bezels, `text3d`, vents) onto curved bodies with `detail | map_surface(target, mode=\"project\"|\"wrap\"|\"radial\", offset=-0.2)` (negative `offset` embeds cleanly for `add`/`cut`).\n3. Functional decomposition & material separation: split real-world assemblies into named sub-parts (body, moving/trim hardware, translucent glass/lenses, fasteners) with distinct `mat(name, color=, metallic=, roughness=)` finishes and `group(\"sub/part\")` hierarchy; use `inst(proto, at=[...], rot=[...])` for repeated screws/pins/ticks.\n4. Clean parametric reuse: define reusable `def` macros, use inline `a if cond else b` and nested/filtered comprehensions `[e for i in range(nx) for j in range(ny) if cond]` for checker grids, serrations, and radial patterns; keep helpers prefixed with `_`.\n5. 2\u20133 pass visual refinement (targeted patches): render `--strict --critique --profile visual --scene --view quad --size 1024`, inspect the PNG visually, and patch only the lines that need better proportions, bevels, contacts, or secondary/tertiary detail (do not rewrite the whole file). If `--critique` prints no `lint[...]` lines, lint is already clean (`0` findings) \u2014 skip any separate `sculta lint` pass.\n",
+   "",
+   []
+  ],
+  [
+   "spec --dialect",
+   2,
+   "",
+   "ERR: --dialect requires value (pipe|compact)\n",
+   []
+  ],
+  [
+   "spec -d latin",
+   2,
+   "",
+   "ERR: unknown dialect 'latin' (use 'pipe' or 'compact')\n",
+   []
+  ],
+  [
+   "eval -d compact edits.sculta --json",
+   0,
+   "{\"ok\":true,\"boolean_approximate\":false,\"elapsed_ms\":0,\"parts\":{\"a\":{\"verts\":128,\"edges\":224,\"faces\":100,\"tris\":248,\"euler\":4,\"genus\":0,\"watertight\":true,\"consistent_winding\":true,\"non_manifold_edges\":0,\"non_manifold_verts\":0,\"boundary_edges\":0,\"degenerate_faces\":0,\"nan_verts\":0,\"components\":2,\"signed_volume\":1.7055236977593555,\"volume\":1.7055236977593555,\"surface_area\":33.569427344761024,\"bbox_min\":[-1.0,-1.0,-0.5],\"bbox_max\":[1.0,1.0,1.0],\"size\":[2.0,2.0,1.5],\"tags\":{\"bevel\":18,\"bottom\":1,\"cap\":17,\"cavity\":50,\"inner\":1,\"outer\":50,\"rim\":16,\"side\":16,\"top\":1,\"wall\":16}},\"b\":{\"verts\":24,\"edges\":40,\"faces\":18,\"tris\":44,\"euler\":2,\"genus\":0,\"watertight\":true,\"consistent_winding\":true,\"non_manifold_edges\":0,\"non_manifold_verts\":0,\"boundary_edges\":0,\"degenerate_faces\":0,\"nan_verts\":0,\"components\":1,\"signed_volume\":0.42399999999999993,\"volume\":0.42399999999999993,\"surface_area\":8.879999999999999,\"bbox_min\":[2.5,-0.5,-0.5],\"bbox_max\":[3.5,0.5,0.5],\"size\":[1.0,1.0,1.0],\"tags\":{\"back\":1,\"bool:cavity\":5,\"bottom\":2,\"front\":1,\"left\":1,\"right\":1,\"side\":4,\"top\":8}},\"c\":{\"verts\":194,\"edges\":384,\"faces\":192,\"tris\":384,\"euler\":2,\"genus\":0,\"watertight\":true,\"consistent_winding\":true,\"non_manifold_edges\":0,\"non_manifold_verts\":0,\"boundary_edges\":0,\"degenerate_faces\":0,\"nan_verts\":0,\"components\":1,\"signed_volume\":0.5095096505869304,\"volume\":0.5095096505869304,\"surface_area\":3.2746324527118573,\"bbox_min\":[5.502401839949595,-0.4975981600504038,-0.5],\"bbox_max\":[6.497598160050405,0.4975981600504038,0.5],\"size\":[0.9951963201008098,0.9951963201008076,1.0],\"tags\":{\"bottom\":32,\"side\":128,\"top\":32}}},\"diff\":\"+a (vol=1.706); +b (vol=0.424); +c (vol=0.510)\",\"warnings\":[],\"text\":\"OK [ms] parts=3\\n- a: V=128 F=100 WT=ok NM=0 B=0 g=0 vol=1.706 bbox=[-1.00,-1.00,-0.50]..[1.00,1.00,1.00] size=[2.00,2.00,1.50]\\n  tags: bevel(18) bottom(1) cap(17) cavity(50) inner(1) outer(50) rim(16) side(16)\\n- b: V=24 F=18 WT=ok NM=0 B=0 g=0 vol=0.424 bbox=[2.50,-0.50,-0.50]..[3.50,0.50,0.50] size=[1.00,1.00,1.00]\\n  tags: back(1) bool:cavity(5) bottom(2) front(1) left(1) right(1) side(4) top(8)\\n- c: V=194 F=192 WT=ok NM=0 B=0 g=0 vol=0.510 bbox=[5.50,-0.50,-0.50]..[6.50,0.50,0.50] size=[1.00,1.00,1.00]\\n  tags: bottom(32) side(128) top(32)\\ndiff: +a (vol=1.706); +b (vol=0.424); +c (vol=0.510)\"}\n",
+   "",
+   []
+  ],
+  [
+   "eval -d DSL - < holes.sculta",
+   0,
+   "OK [ms] parts=1\n- plate: V=366 F=748 WT=ok NM=0 B=0 g=5 vol=12.088 bbox=[-3.00,-2.00,-0.25]..[3.00,2.00,1.20] size=[6.00,4.00,1.45]\n  tags: back(5) bottom(191) front(7) left(5) right(4) side(343) top(193)\ndiff: +plate (vol=12.088)\n",
+   "",
+   []
+  ],
+  [
+   "eval -d pipe edits.sculta",
+   1,
+   "",
+   "ERR: line 7: unexpected character '@'\n",
+   []
+  ],
+  [
+   "eval -d compact pipe.sculta",
+   1,
+   "",
+   "ERR: line 1: unknown command 'a' (accepted: new, add, sub, int, bev, shl, ext, ins, subdiv, mov, rot, scl, z0, mir, del, ckpt, rb, undo, units)\n",
+   []
+  ],
+  [
+   "lint --dialect sculta-dsl two_parts.sculta",
+   0,
+   "OK lint: 0 findings\n",
+   "",
+   []
+  ],
+  [
+   "render -d compact shapes.sculta --scene -o a.png",
+   0,
+   "OK [ms] parts=10\n- ball: V=266 F=288 WT=ok NM=0 B=0 g=0 vol=0.879 bbox=[-3.60,-0.60,-0.60]..[-2.40,0.60,0.60] size=[1.20,1.20,1.20]\n  tags: surface(288)\n- block: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=1.000 bbox=[-1.00,-0.50,0.75]..[1.00,0.50,1.25] size=[2.00,1.00,0.50]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\n- gem: V=162 F=320 WT=ok NM=0 B=0 g=0 vol=0.506 bbox=[-3.50,2.50,-0.50]..[-2.50,3.50,0.50] size=[1.00,1.00,1.00]\n  tags: surface(320)\n- handle: V=204 F=194 WT=ok NM=0 B=0 g=0 vol=0.211 bbox=[6.85,-0.15,0.00]..[9.15,0.15,1.15] size=[2.30,0.30,1.15]\n  tags: cap_end(1) cap_start(1) tube(192)\n- ring: V=512 F=512 WT=ok NM=0 B=0 g=1 vol=0.764 bbox=[-1.20,-5.20,-0.20]..[1.20,-2.80,0.20] size=[2.40,2.40,0.40]\n  tags: surface(512)\n- rod: V=32 F=18 WT=ok NM=0 B=0 g=0 vol=0.367 bbox=[-1.50,2.80,-0.20]..[1.50,3.20,0.20] size=[3.00,0.40,0.40]\n  tags: bottom(1) side(16) top(1)\n- spike: V=25 F=25 WT=ok NM=0 B=0 g=0 vol=0.259 bbox=[3.50,-0.50,-0.50]..[4.50,0.50,0.50] size=[1.00,1.00,1.00]\n  tags: bottom(1) side(24)\n- tile: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=0.900 bbox=[-8.00,0.00,0.00]..[-6.00,2.00,0.30] size=[2.00,2.00,0.30]\n  tags: bottom(1) side(4) top(1)\n- vase: V=74 F=96 WT=ok NM=0 B=0 g=0 vol=1.133 bbox=[3.40,3.40,-1.00]..[4.60,4.60,1.00] size=[1.20,1.20,2.00]\n  tags: cap(48) profile(48)\n- wire: V=36 F=26 WT=ok NM=0 B=0 g=0 vol=0.064 bbox=[8.00,3.90,-0.10]..[9.10,5.04,0.59] size=[1.10,1.14,0.69]\n  tags: cap_end(1) cap_start(1) tube(24)\ndiff: +10 parts\n",
+   "",
+   [
+    "a.png"
+   ]
+  ],
+  [
+   "draw -d compact holes.sculta --callouts -o a.svg",
+   0,
+   "OK [ms] parts=1\n- plate: V=366 F=748 WT=ok NM=0 B=0 g=5 vol=12.088 bbox=[-3.00,-2.00,-0.25]..[3.00,2.00,1.20] size=[6.00,4.00,1.45]\n  tags: back(5) bottom(191) front(7) left(5) right(4) side(343) top(193)\ndiff: +plate (vol=12.088)\n",
+   "",
+   [
+    "a.svg"
+   ]
+  ],
+  [
+   "convert -d compact edits.sculta a.glb",
+   0,
+   "OK [ms] sculta -> glb (m -> m, up z -> y) parts=3 V=346 F=310 WT=ok NM=0 B=0 size=[7.50,2.00,1.50] -> a.glb (30304 B)\n",
+   "",
+   [
+    "a.glb"
+   ]
+  ],
+  [
+   "convert edits.sculta a.glb",
+   1,
+   "",
+   "ERR: import failed: line 7: unexpected character '@'\n",
+   []
+  ],
+  [
+   "convert -d latin edits.sculta a.glb",
+   2,
+   "",
+   "ERR: unknown dialect 'latin' (use 'pipe' or 'compact')\n",
+   []
+  ],
+  [
+   "eval -d compact places.sculta -u in",
+   0,
+   "OK [ms] parts=2 unit=mm\n- a: V=16 F=12 WT=ok NM=0 B=0 g=0 vol=12.000 bbox=[-4.40,1.77,0.00]..[4.40,6.23,1.50] size=[8.79,4.46,1.50]\n  tags: back(2) bottom(2) front(2) left(2) right(2) top(2)\n- b: V=64 F=34 WT=ok NM=0 B=0 g=0 vol=0.291 bbox=[-0.58,4.46,-1.00]..[0.40,5.63,-0.21] size=[0.98,1.16,0.79]\n  tags: bottom(1) side(32) top(1)\ndiff: +a (vol=12.000); +b (vol=0.291)\n",
+   "",
+   []
+  ],
+  [
+   "eval -d compact shapes.sculta --chord-tol 0.001",
+   3,
+   "OK [ms] parts=10\n- ball: V=266 F=288 WT=ok NM=0 B=0 g=0 vol=0.879 bbox=[-3.60,-0.60,-0.60]..[-2.40,0.60,0.60] size=[1.20,1.20,1.20]\n  tags: surface(288)\n- block: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=1.000 bbox=[-1.00,-0.50,0.75]..[1.00,0.50,1.25] size=[2.00,1.00,0.50]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\n- gem: V=162 F=320 WT=ok NM=0 B=0 g=0 vol=0.506 bbox=[-3.50,2.50,-0.50]..[-2.50,3.50,0.50] size=[1.00,1.00,1.00]\n  tags: surface(320)\n- handle: V=204 F=194 WT=ok NM=0 B=0 g=0 vol=0.211 bbox=[6.85,-0.15,0.00]..[9.15,0.15,1.15] size=[2.30,0.30,1.15]\n  tags: cap_end(1) cap_start(1) tube(192)\n- ring: V=512 F=512 WT=ok NM=0 B=0 g=1 vol=0.764 bbox=[-1.20,-5.20,-0.20]..[1.20,-2.80,0.20] size=[2.40,2.40,0.40]\n  tags: surface(512)\n- rod: V=32 F=18 WT=ok NM=0 B=0 g=0 vol=0.367 bbox=[-1.50,2.80,-0.20]..[1.50,3.20,0.20] size=[3.00,0.40,0.40]\n  tags: bottom(1) side(16) top(1)\n- spike: V=25 F=25 WT=ok NM=0 B=0 g=0 vol=0.259 bbox=[3.50,-0.50,-0.50]..[4.50,0.50,0.50] size=[1.00,1.00,1.00]\n  tags: bottom(1) side(24)\n- tile: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=0.900 bbox=[-8.00,0.00,0.00]..[-6.00,2.00,0.30] size=[2.00,2.00,0.30]\n  tags: bottom(1) side(4) top(1)\n- vase: V=74 F=96 WT=ok NM=0 B=0 g=0 vol=1.133 bbox=[3.40,3.40,-1.00]..[4.60,4.60,1.00] size=[1.20,1.20,2.00]\n  tags: cap(48) profile(48)\n- wire: V=36 F=26 WT=ok NM=0 B=0 g=0 vol=0.064 bbox=[8.00,3.90,-0.10]..[9.10,5.04,0.59] size=[1.10,1.14,0.69]\n  tags: cap_end(1) cap_start(1) tube(24)\ndiff: +10 parts\nWARN: chord_tol: rod shaft (r=0.2000) achieved radial deviation 0.003843 > target 0.001000 | chord_tol: wire shaft (r=0.1000) achieved radial deviation 0.003407 > target 0.001000 | chord_tol: wire shaft (r=0.1000) achieved radial deviation 0.003407 > target 0.001000\n",
+   "",
+   []
+  ]
+ ]
+}

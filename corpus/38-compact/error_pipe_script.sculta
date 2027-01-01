@@ -1,0 +1,2 @@
+# flags: --dialect compact
+a = box(1, 1, 1)

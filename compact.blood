@@ -1,0 +1,481 @@
+namespace sculta
+
+/// The words of a line in the compact dialect.
+struct Words {
+    all: Vec<str>
+    /// The next word to read.
+    at: u64
+    line: u64
+}
+
+fn Words.fault(w: Words, msg: str) -> Fault { fault("line ${w.line}: $msg") }
+
+fn Words.is_past(w: Words, count: u64) -> bool { w.at + count > w.all.len() }
+
+fn Words.next(mut w: Words) -> str {
+    w.at += 1
+    w.all[w.at - 1].clone()
+}
+
+/// A number, or a ratio or product of two.
+fn Words.number_in(w: Words, s: str) -> f64 fails { Fault } {
+    let whole = std.num.parse_f64(s) catch { std.Malformed { .. } => return w.small_sum(s)? }
+    w.finite(whole, s)?
+}
+
+fn Words.finite(w: Words, x: f64, s: str) -> f64 fails { Fault } { if x.is_finite() { x } else { fail w.fault("non-finite number '$s'") } }
+
+fn Words.small_sum(w: Words, s: str) -> f64 fails { Fault } {
+    for sign in ["/", "*"] {
+        let at = s.find(sign) catch { NotFound => continue }
+        let a = std.num.parse_f64(s[..at]) catch { std.Malformed { .. } => continue }
+        let b = std.num.parse_f64(s[at + 1..]) catch { std.Malformed { .. } => continue }
+        let _ = w.finite(a, s)?
+        let _ = w.finite(b, s)?
+        return w.finite(if sign == "/" { a / b } else { a * b }, s)?
+    }
+    fail w.fault("expected number, got '$s'")
+}
+
+fn Words.number(w: Words, i: u64) -> f64 fails { Fault } { w.number_in(w.all[i])? }
+
+fn Words.next_number(mut w: Words) -> f64 fails { Fault } { w.number_in(w.next())? }
+
+fn Words.next_point(mut w: Words) -> V3 fails { Fault } {
+    let x = w.next_number()?
+    let y = w.next_number()?
+    v3(x, y, w.next_number()?)
+}
+
+/// Whether the next word belongs to the numbers of a shape.
+fn Words.has_more(w: Words) -> bool { w.at < w.all.len() && !(w.all[w.at] is "@" | "z0" | "ax" | "rot") }
+
+fn Words.pairs(mut w: Words) -> Vec<P2> fails { Fault } {
+    let out = Vec.new<P2>()
+    while w.has_more() {
+        let s = w.next()
+        let at = s.find(",") catch { NotFound => fail w.fault("expected 'r,z' pair, got '$s'") }
+        let x = w.number_in(s[..at].clone())?
+        out.push(P2 { x, y: w.number_in(s[at + 1..].clone())? })
+    }
+    out
+}
+
+/// A count, which has no upper end here. The shapes have their own limits.
+fn to_count(x: f64) -> u64 { if x > 0.0 { x.min(1e9).to_u64() } else { 0 } }
+
+/// How many sides a shape shall have, if the line says it.
+fn Words.sides_or(mut w: Words, usual: u64) -> u64 fails { Fault } { if w.has_more() { to_count(w.next_number()?) } else { usual } }
+
+fn is_axis_word(s: str) -> bool { s is "x" | "y" | "z" | "X" | "Y" | "Z" }
+
+fn is_shape_word(s: str) -> bool { s is "box" | "cyl" | "cone" | "sph" | "sphere" | "ico" | "icosphere" | "tor" | "torus" | "rev" | "arc" | "tube" | "ext2" }
+
+/// The sides and the axis that may follow a cylinder or cone.
+fn Words.sides_and_axis(mut w: Words) -> (u64, str) fails { Fault } {
+    let sides: u64 = 32
+    if w.has_more() && !is_axis_word(w.all[w.at]) { sides = to_count(w.next_number()?) }
+    let axis = if w.at < w.all.len() && is_axis_word(w.all[w.at]) { w.next() } else { "z" }
+    (std.num.clamp(sides, 3, 128), axis)
+}
+
+/// Run a script of the compact dialect: a command per line, its words parted by spaces.
+fn Eval.run_compact(mut e: Eval, src: str) needs { Libm } fails { Fault } {
+    let lines = src.split("\n")
+    for i in 0..lines.len() {
+        let text = bare(lines[i].split("#")[0])
+        if text.is_empty() { continue }
+        e.statements += 1
+        if e.statements > MAX_STATEMENTS {
+            fail fault("script exceeds maximum statement limit ($MAX_STATEMENTS). Batch placements with '@' or split across multiple eval calls")
+        }
+        let spaced = text.replace(" ,", ",").replace(", ", " , ")
+        let spans = Vec.new<(u64, u64)>()
+        word_spans(spaced, std.bytes.of_str(spaced), 0, spaced.len(), true, mut spans)
+        let w = Words { all: spans.map({ s => spaced[s.0..s.1].clone() }), at: 0, line: i + 1 }
+        e.command(mut w) catch {
+            // Upstream finds broken promises by their text here, and wraps them once more.
+            Fault { msg, strict } => fail Fault { msg: if strict { ": ${broken_promise("", msg)}" } else { msg }, strict }
+        }
+    }
+    e.report_nested()?
+}
+
+/// How a command with a fixed number of words looks, and how many it has at most.
+fn command_usage(name: str) -> Option<(u64, str)> {
+    let use = match name {
+        "undo" => "undo"
+        "del" => "del ID"
+        "ckpt" => "ckpt ID"
+        "rb" => "rb ID"
+        "units" => "units m|cm|mm|um|in|ft"
+        "subdiv" => "subdiv ID n"
+        "z0" => "z0 ID z"
+        "mir" => "mir ID x|y|z"
+        "shl" => "shl ID t [open|closed]"
+        "ext" => "ext ID face_sel d"
+        "bev" => "bev ID edge_sel w [segs]"
+        "ins" => "ins ID face_sel a [d]"
+        "mov" => "mov ID dx dy dz"
+        "rot" => "rot ID rx ry rz"
+        "scl" => "scl ID sx sy sz"
+        _ => return .None
+    }
+    .Some((use.split(" ").len(), use))
+}
+
+/// What a command needs at least.
+fn Words.need(w: Words, count: u64, what: str) fails { Fault } {
+    if w.all.len() < count { fail w.fault("${w.all[0]} requires $what") }
+}
+
+fn Words.check(w: Words) fails { Fault } {
+    let name = w.all[0]
+    let .Some((most, use)) = command_usage(name) else { return }
+    if w.all.len() > most { fail w.fault("$name: unexpected trailing token '${w.all[most]}' (usage: $use)") }
+    if w.all.len() == most {
+        let last = w.all[most - 1]
+        if name == "shl" && !(last is "open" | "closed") { fail w.fault("shl: expected open or closed, got '$last' (usage: $use)") }
+        if name == "mir" && !(last is "x" | "y" | "z") { fail w.fault("mir: invalid axis '$last' (usage: $use)") }
+    }
+    let at: u64 = if name == "bev" { 4 } else if name == "subdiv" { 2 } else { return }
+    if at >= w.all.len() { return }
+    let n = w.number(at)?
+    if !(n >= 0.0 && n <= 1024.0 && n == n.floor()) { fail w.fault("$name: ${if at == 4 { "segs" } else { "n" }} must be a whole number >= 0 and <= 1024, got '${w.all[at]}'") }
+}
+
+fn Eval.command(mut e: Eval, mut w: Words) needs { Libm } fails { Fault } {
+    w.check()?
+    let name = w.all[0].clone()
+    match name {
+        "new" => {
+            w.need(3, "ID prim...")?
+            w.at = 2
+            e.new_part(w.all[1].clone(), mut w)?
+        }
+        "add" | "sub" | "int" => {
+            w.need(3, "TARGET (PART | prim...)")?
+            w.at = 2
+            e.combine(mut w)?
+        }
+        "bev" | "shl" | "ext" | "ins" | "subdiv" | "mov" | "rot" | "scl" | "z0" | "mir" => e.edit_part(w)?
+        "del" | "ckpt" | "rb" | "undo" | "units" => e.manage(w)?
+        _ => {
+            if !is_shape_word(name) { fail w.fault("unknown command '$name' (accepted: new, add, sub, int, bev, shl, ext, ins, subdiv, mov, rot, scl, z0, mir, del, ckpt, rb, undo, units)") }
+            w.need(2, "ID ...")?
+            // The name is between the shape and its sizes here.
+            let id = std.mem.replace(mut w.all[1], name)
+            w.at = 1
+            e.new_part(id, mut w)?
+        }
+    }
+}
+
+fn Eval.new_part(mut e: Eval, name: str, mut w: Words) needs { Libm } fails { Fault } {
+    let (m, places) = e.shape(mut w)?
+    if places[0].len_sq() > 1e-12 { m.translate(places[0]) }
+    e.put_part(name, move m, w)?
+}
+
+/// Store a part and report what its booleans had to move.
+fn Eval.put_part(mut e: Eval, name: str, move m: Mesh, w: Words, pair: str = "") needs { Libm } fails { Fault } {
+    let shift = m.shift.take()
+    if shift is .Some(s) && e.scene.strict { e.accept_shift(s, "line ${w.line}", name, pair)? }
+    let id = e.scene.meshes.put(move m)
+    e.scene.set_part(name, id) catch { Fault { msg, strict } => fail Fault { msg: "line ${w.line}: $msg", strict } }
+    if shift is .Some(s) { e.accept_shift(s, name, name, pair)? }
+}
+
+fn Eval.part_mesh(e: Eval, name: str, w: Words) -> Mesh fails { Fault } {
+    let .Some(id) = e.scene.find(name) else { fail w.fault(unknown_part(e.scene, name).msg) }
+    e.scene.meshes.at(id).to_owned()
+}
+
+fn Eval.combine(mut e: Eval, mut w: Words) needs { Libm } fails { Fault } {
+    let name = w.all[1].clone()
+    let op = match w.all[0] {
+        "add" => BoolOp.Union
+        "sub" => BoolOp.Difference
+        _ => BoolOp.Intersect
+    }
+    let other = w.all[2].clone()
+    if is_shape_word(other) {
+        let (tool, places) = e.shape(mut w)?
+        let m = e.part_mesh(name, w)?
+        for p in places {
+            let copy = tool.clone()
+            if p.len_sq() > 1e-12 { copy.translate(p) }
+            m = m.join(copy, op, "", e.scene.next_op(), false) catch { Fault { msg, strict } => fail Fault { msg: "line ${w.line}: $msg", strict } }
+        }
+        e.nested = merged(e.nested, m.shift)
+        m.shift = .None
+        return e.put_part(name, move m, w)?
+    }
+    let a = e.part_mesh(name, w)?
+    let b = e.part_mesh(other, w)?
+    let m = a.join(b, op, other, e.scene.next_op(), false) catch { Fault { msg, strict } => fail Fault { msg: "line ${w.line}: operation failed: $msg", strict } }
+    let verb = if op == .Union { "add" } else if op == .Difference { "cut" } else { "intersect" }
+    e.put_part(name, move m, w, "$name $verb $other")?
+    if name == other { return }
+    let (i, found) = e.scene.slot(other)
+    if found { let _ = e.scene.state.parts.remove(i) catch { NotFound => return } }
+    drop_name(mut e.scene.state.order, other)
+}
+
+/// Change one part.
+fn Eval.edit_part(mut e: Eval, w: Words) needs { Libm } fails { Fault } {
+    let verb = w.all[0]
+    w.need(command_least(verb), command_needs(verb))?
+    let name = w.all[1].clone()
+    let ctx = "line ${w.line}: operation failed"
+    let out = match verb {
+        "bev" => {
+            let sel = EdgeSel.parse(w.all[2]) catch { Fault { msg, .. } => fail w.fault(msg) }
+            let width = w.number(3)?
+            let segs = if w.all.len() > 4 { to_count(w.number(4)?) } else { 1 }
+            let m = e.part_mesh(name, w)?
+            let made = m.beveled(sel, width, segs, 0.5, e.scene.next_op()) catch { Fault { msg, strict } => fail Fault { msg: "$ctx: $msg", strict } }
+            let notes = std.text.join(made.notes, "; ")
+            e.put_part(name, move made.mesh, w)?
+            if !notes.is_empty() { e.scene.warn(notes) }
+            return
+        }
+        "shl" => {
+            let t = w.number(2)?
+            let m = e.part_mesh(name, w)?
+            m.hollowed(t, w.all.len() < 4 || w.all[3] != "closed", e.scene.next_op()) catch { Fault { msg, strict } => fail Fault { msg: "$ctx: $msg", strict } }
+        }
+        "ext" | "ins" => {
+            let sel = FaceSel.parse(w.all[2]) catch { Fault { msg, .. } => fail w.fault(msg) }
+            let far = w.number(3)?
+            let depth = if w.all.len() > 4 { w.number(4)? } else { 0.0 }
+            let m = e.part_mesh(name, w)?
+            let op = e.scene.next_op()
+            if verb == "ext" { m.extrude_faces(m.picked(sel), far, op) catch { Fault { msg, strict } => fail Fault { msg: "$ctx: $msg", strict } } } else { m.inset_faces(m.picked(sel), far, depth, op) catch { BadShape { why } => fail fault("$ctx: $why") } }
+        }
+        "subdiv" => {
+            let levels = to_count(w.number(2)?)
+            let m = e.part_mesh(name, w)?
+            let op = e.scene.next_op()
+            if levels > 4 { e.scene.warn("subsurf: levels=$levels clamped to 4 (supported range 0..=4)") }
+            if levels == 0 { m } else { m.subdivided(std.num.min(levels, 4), .None, op) }
+        }
+        "z0" => {
+            let z = w.number(2)?
+            let m = e.part_mesh(name, w)?
+            let b = m.bounds()
+            if b.is_valid() { m.translate(v3(0.0, 0.0, z - b.min.z)) }
+            m
+        }
+        "mir" => {
+            let axis = w.all[2]
+            let m = e.part_mesh(name, w)?
+            let half = m.clone()
+            half.scale(v3(if axis == "x" { -1.0 } else { 1.0 }, if axis == "y" { -1.0 } else { 1.0 }, if axis == "z" { -1.0 } else { 1.0 }))
+            m.join(half, .Union, "mirror", e.scene.next_op(), false) catch { Fault { msg, strict } => fail Fault { msg: "$ctx: $msg", strict } }
+        }
+        _ => {
+            let v = v3(w.number(2)?, w.number(3)?, w.number(4)?)
+            if verb == "scl" && (v.x.abs() <= 1e-9 || v.y.abs() <= 1e-9 || v.z.abs() <= 1e-9) { fail fault("$ctx: scale requires non-zero finite axes (sx=${num(v.x)}, sy=${num(v.y)}, sz=${num(v.z)})") }
+            let m = e.part_mesh(name, w)?
+            if verb == "scl" {
+                if (v.x - 1.0).abs() > 1e-12 || (v.y - 1.0).abs() > 1e-12 || (v.z - 1.0).abs() > 1e-12 { m.scale(v) }
+            } else if v.len_sq() > 1e-12 {
+                if verb == "mov" { m.translate(v) } else { m.rotate_deg(v.x, v.y, v.z) }
+            }
+            m
+        }
+    }
+    e.put_part(name, move out, w)?
+}
+
+fn command_least(verb: str) -> u64 {
+    match verb {
+        "shl" | "subdiv" | "z0" | "mir" => 3
+        "bev" | "ext" | "ins" => 4
+        _ => 5
+    }
+}
+
+fn command_needs(verb: str) -> str {
+    match verb {
+        "bev" => "ID edge_sel width [segs]"
+        "shl" => "ID thickness [open|closed]"
+        "ext" => "ID face_sel dist"
+        "ins" => "ID face_sel amt [depth]"
+        "subdiv" => "ID levels"
+        "mov" => "ID dx dy dz"
+        "rot" => "ID rx ry rz"
+        "scl" => "ID sx sy sz"
+        "z0" => "ID z"
+        _ => "ID x|y|z"
+    }
+}
+
+/// Commands about the whole scene.
+fn Eval.manage(mut e: Eval, w: Words) fails { Fault } {
+    let verb = w.all[0]
+    if verb == "undo" {
+        if !e.scene.undo_last() { fail w.fault("nothing to undo. Undo reverts a whole earlier eval. Within this script, use ckpt x before editing and rb x to restore it.") }
+        return
+    }
+    w.need(2, if verb == "units" { "NAME (m, cm, mm, um, in, ft)" } else if verb == "del" { "ID" } else { "TAG" })?
+    let name = w.all[1]
+    try {
+        match verb {
+            "del" => e.scene.remove_part(name)?
+            "ckpt" => e.scene.checkpoint(name)
+            "rb" => e.scene.rollback(name)?
+            _ => { e.scene.state.unit = Unit.parse(name)? }
+        }
+    } catch {
+        Fault { msg, .. } => fail w.fault(msg)
+    }
+}
+
+/// A shape with the places where it stands. The first word is its kind.
+fn Eval.shape(mut e: Eval, mut w: Words) -> (Mesh, Vec<V3>) needs { Libm } fails { Fault } {
+    if w.is_past(1) { fail w.fault("expected primitive") }
+    let kind = w.next()
+    let op = e.scene.next_op()
+    let (m, axis) = e.plain_shape(kind, mut w, op)?
+    let turn = Option<V3>.None
+    let z0 = Option<f64>.None
+    let places = Vec.new<V3>()
+    while w.at < w.all.len() {
+        let word = w.next()
+        match word {
+            "ax" => {
+                if w.is_past(1) { fail w.fault("ax requires x|y|z") }
+                axis = w.next()
+                if !is_axis_word(axis) { fail w.fault("ax: invalid axis '$axis' (usage: ax x|y|z)") }
+            }
+            "rot" => {
+                if w.is_past(3) { fail w.fault("rot requires rx ry rz") }
+                turn = .Some(w.next_point()?)
+            }
+            "z0" => {
+                if w.is_past(1) { fail w.fault("z0 requires value") }
+                z0 = .Some(w.next_number()?)
+            }
+            "@" => {
+                let rest = std.text.join(w.all.slice(w.at, w.all.len()), " ")
+                w.at = w.all.len()
+                for group in rest.split(",") {
+                    let words = bare(group).split(" ").filter { x => !x.is_empty() }
+                    if words.is_empty() { continue }
+                    if words.len() != 3 { fail w.fault("'@' placement expects 'x y z', got '$group'") }
+                    places.push(v3(w.number_in(words[0])?, w.number_in(words[1])?, w.number_in(words[2])?))
+                }
+            }
+            _ => fail w.fault("unexpected trailing token '$word'")
+        }
+    }
+    if axis is "x" | "X" { m.rotate_deg(0.0, 90.0, 0.0) }
+    if axis is "y" | "Y" { m.rotate_deg(90.0, 0.0, 0.0) }
+    if turn is .Some(r) { m.rotate_deg(r.x, r.y, r.z) }
+    if z0 is .Some(z) {
+        let b = m.bounds()
+        if b.is_valid() { m.translate(v3(0.0, 0.0, z - b.min.z)) }
+    }
+    if places.is_empty() { places.push(ZERO) }
+    (move m, move places)
+}
+
+/// A shape around the origin, and the axis that it shall have.
+fn Eval.plain_shape(mut e: Eval, kind: str, mut w: Words, op: u32) -> (Mesh, str) needs { Libm } fails { Fault } {
+    let axis = "z"
+    let m = match kind {
+        "box" => {
+            if w.is_past(3) { fail w.fault("box requires sx sy sz") }
+            let s = w.next_point()?
+            if s.x <= 1e-9 || s.y <= 1e-9 || s.z <= 1e-9 { fail w.fault("box requires finite dimensions > 1e-9 (sx=${num(s.x)}, sy=${num(s.y)}, sz=${num(s.z)})") }
+            make_box(s.x, s.y, s.z, op)
+        }
+        "cyl" => {
+            if w.is_past(2) { fail w.fault("cyl requires r h [segs] [ax]") }
+            let r = w.next_number()?
+            let h = w.next_number()?
+            if r <= 1e-9 || h <= 1e-9 { fail w.fault("cyl requires positive radius and height (r=${num(r)}, h=${num(h)})") }
+            let (sides, along) = w.sides_and_axis()?
+            axis = along
+            make_cone(r, r, h, sides, op)
+        }
+        "cone" => {
+            if w.is_past(3) { fail w.fault("cone requires r0 r1 h [segs] [ax]") }
+            let low = w.next_number()?
+            let high = w.next_number()?
+            let h = w.next_number()?
+            if h <= 1e-9 || low < 0.0 || high < 0.0 || low.max(high) <= 1e-9 { fail w.fault("cone requires positive height and at least one positive radius") }
+            let (sides, along) = w.sides_and_axis()?
+            axis = along
+            make_cone(low, high, h, sides, op)
+        }
+        "sph" | "sphere" => {
+            if w.is_past(1) { fail w.fault("sph requires r") }
+            let r = w.next_number()?
+            if r <= 1e-9 { fail w.fault("sphere requires positive radius (r=${num(r)})") }
+            let sides = w.sides_or(32)?
+            make_sphere(r, std.num.clamp(sides, 4, 96), std.num.clamp(std.num.max(sides / 2, 12), 3, 48), op)
+        }
+        "ico" | "icosphere" => {
+            if w.is_past(1) { fail w.fault("ico requires r") }
+            let r = w.next_number()?
+            let level = if w.has_more() { w.next_number()? } else { 1.0 }
+            let ctx = "line ${w.line}: ico"
+            if r <= 1e-9 { fail fault("$ctx: icosphere requires a positive radius (r=${num(r)})") }
+            let n = whole(level, "icosphere subdivision levels", ctx)?
+            if n > MAX_ICO_LEVEL { fail fault("$ctx: icosphere subdiv=$n (${ico_faces(n)} faces) exceeds max subdiv $MAX_ICO_LEVEL (${ico_faces(MAX_ICO_LEVEL)} faces)") }
+            make_icosphere(r, n, op)
+        }
+        "tor" | "torus" => {
+            if w.is_past(2) { fail w.fault("tor requires R r") }
+            let major = w.next_number()?
+            let minor = w.next_number()?
+            if major <= 1e-9 || minor <= 1e-9 { fail w.fault("torus requires positive major and minor radii (R=${num(major)}, r=${num(minor)})") }
+            if minor >= major { fail w.fault("torus minor radius (r=${num(minor)}) must be less than the major radius (R=${num(major)})") }
+            make_torus(major, minor, 32, 16, op)
+        }
+        "rev" => {
+            if w.is_past(3) { fail w.fault("rev requires segs r0,z0 r1,z1 ...") }
+            let sides = to_count(w.next_number()?)
+            let first = w.all[w.at].clone()
+            let profile = w.pairs()?
+            let r = make_revolve(profile, std.num.clamp(sides, 3, 128), op) catch { BadShape { why } => fail w.fault(why) }
+            if r.warning is .Some(_) { e.scene.warn("line ${w.line}: The open rev profile never reaches r=0, so both ends were joined to the axis. For a hollow ring, repeat $first at the end of the profile.") }
+            r.mesh.clone()
+        }
+        "arc" => {
+            if w.is_past(8) { fail w.fault("arc requires cx cy cz rx rz a0 a1 r [segs]") }
+            let c = w.next_point()?
+            let size = w.next_point()?
+            let (rx, rz, start) = (size.x, size.y, size.z)
+            let end = w.next_number()?
+            let r = w.next_number()?
+            let sides = w.sides_or(16)?
+            make_arc_tube(c, rx, rz, start, end, r, sides, op) catch { BadShape { why } => fail w.fault(why) }
+        }
+        "tube" => {
+            if w.is_past(3) { fail w.fault("tube requires r x0,y0,z0 x1,y1,z1 ...") }
+            let r = w.next_number()?
+            let path = Vec.new<V3>()
+            while w.has_more() {
+                let s = w.next()
+                let p = s.split(",")
+                if p.len() != 3 { fail w.fault("expected 'x,y,z' triple, got '$s'") }
+                path.push(v3(w.number_in(p[0])?, w.number_in(p[1])?, w.number_in(p[2])?))
+            }
+            make_tube(path, r, 12, false, op) catch { BadShape { why } => fail w.fault(why) }
+        }
+        "ext2" => {
+            if w.is_past(5) { fail w.fault("ext2 requires z0 z1 x0,y0 x1,y1 x2,y2 ...") }
+            let z0 = w.next_number()?
+            let z1 = w.next_number()?
+            let outline = w.pairs()?
+            make_extrusion(outline, z0, z1, op) catch { BadShape { why } => fail w.fault(why) }
+        }
+        _ => fail w.fault("unknown primitive '$kind'")
+    }
+    m.is_clear = kind is "box" | "cyl" | "cone" || (kind is "sph" | "sphere" | "ico" | "icosphere" | "tor" | "torus" && m.faces.len() >= 64)
+    (move m, axis)
+}

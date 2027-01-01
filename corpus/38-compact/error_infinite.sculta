@@ -1,0 +1,2 @@
+# flags: --dialect compact
+new a box 1e999 1 1

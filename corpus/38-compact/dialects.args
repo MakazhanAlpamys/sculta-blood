@@ -1,0 +1,18 @@
+# Every command that takes a dialect
+spec --dialect compact
+spec -d b
+spec -d compact patterns
+spec --dialect
+spec -d latin
+eval -d compact edits.sculta --json
+eval -d DSL - < holes.sculta
+eval -d pipe edits.sculta
+eval -d compact pipe.sculta
+lint --dialect sculta-dsl two_parts.sculta
+render -d compact shapes.sculta --scene -o a.png
+draw -d compact holes.sculta --callouts -o a.svg
+convert -d compact edits.sculta a.glb
+convert edits.sculta a.glb
+convert -d latin edits.sculta a.glb
+eval -d compact places.sculta -u in
+eval -d compact shapes.sculta --chord-tol 0.001

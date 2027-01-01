@@ -1,0 +1,56 @@
+namespace sculta
+
+/// The volume of a part of a compact script, or what is wrong with the script.
+fn compact_volume(src: str, part: str) -> Result<f64, str> needs { Libm, std.sys.Fs } {
+    let s = Scene.new()
+    let _ = s.eval_as(src, .Compact) catch { Fault { msg, .. } => return .Err(msg) }
+    let .Some(id) = s.find(part) else { return .Err("no such part") }
+    .Ok(s.meshes.at(id).stats().signed_volume)
+}
+
+test "both dialects make the same meshes" {
+    provide { Libm, std.sys.MemFs } {
+        let pairs: [(str, str); 3] = [
+            ("new a cyl 0.5 2 24 x @ 1 2 3", "a = cyl(0.5, 2, segs=24, axis=x) | move(1, 2, 3)")
+            ("box a 4 3 1\nsub a cyl 0.4 2 @ -1 0 0, 1 0 0", "a = box(4, 3, 1) | cut(cyl(0.4, 2) | move(-1, 0, 0)) | cut(cyl(0.4, 2) | move(1, 0, 0))")
+            ("new a box 1 1 1\nbev a vertical 0.1 2\nmir a x", "a = box(1, 1, 1) | bevel(vertical, 0.1, 2) | mirror(x)")
+        ]
+        for (short, long) in pairs {
+            let a = Scene.new()
+            let b = Scene.new()
+            let _ = a.eval_as(short, .Compact) catch { Fault { .. } => assert(false) }
+            let _ = b.eval(long) catch { Fault { .. } => assert(false) }
+            assert(a.meshes.at(a.find("a") ?? 0).verts == b.meshes.at(b.find("a") ?? 0).verts)
+        }
+    }
+}
+
+test "ratios and products are numbers, and comments are not" {
+    provide { Libm, std.sys.MemFs } {
+        let v = compact_volume("new a box 1/2 2*3 1e0 # new a box 9 9 9", "a").ok().unwrap_or(0.0)
+        assert((v - 3.0).abs() < 1e-12)
+    }
+}
+
+test "a part that is used up is gone" {
+    provide { Libm, std.sys.MemFs } {
+        let src = "new a box 2 2 2\nnew b box 1 1 4\nsub a b"
+        assert((compact_volume(src, "a").ok().unwrap_or(0.0) - 6.0).abs() < 1e-9)
+        assert(compact_volume(src, "b").is_err())
+    }
+}
+
+test "mistakes name their line" {
+    provide { Libm, std.sys.MemFs } {
+        let cases: [(str, str); 4] = [
+            ("\nnew a box 1 1", "line 2: box requires sx sy sz")
+            ("new a box 1 1 1\nmov a 1 2 3 4", "line 2: mov: unexpected trailing token '4' (usage: mov ID dx dy dz)")
+            ("rb x", "line 1: unknown checkpoint 'x'")
+            ("new a box 1e999 1 1", "line 1: non-finite number '1e999'")
+        ]
+        for (src, why) in cases {
+            let r = compact_volume(src, "a")
+            assert(r.err().unwrap_or("") == why)
+        }
+    }
+}

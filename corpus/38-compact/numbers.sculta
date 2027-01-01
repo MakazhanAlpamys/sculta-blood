@@ -1,0 +1,4 @@
+# flags: --dialect compact
+new a box 2/3 0.5*3 1e0
+new b cyl .5 1. 12.9 @ 3 0 0
+new c sph 0.5 7 rot 0 0 2/4 @ -3 0 0

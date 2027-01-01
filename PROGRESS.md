@@ -196,7 +196,7 @@ Known differences:
   that work. `help` and `version` have their own texts.
 - `spec` prints line ends as LF; the Windows build of upstream has CRLF in `spec --gbnf`.
 - `spec` describes the whole language of upstream, also what belongs to phase 6 here. Calling that fails with "not implemented
-  in sculta-blood yet". The compact dialect, `doctor` and `ledger` are refused with exit code 2.
+  in sculta-blood yet". `doctor` and `ledger` are refused with exit code 2.
 - With `--root` we also refuse `a.stl:stream` and take `C:a.stl` relative to the first root folder.
 - If the program itself crashes in a tool call, the server ends. Upstream catches that and answers with an error.
 - Upstream remembers finished operations (32 MB), so a script that is sent again with a small change only redoes what
@@ -282,6 +282,8 @@ Done, with corpus folder and kind of `fuzz.py`:
 - Reading `.dxf` and `.svg`, `convert --extrude` and `--section` (`37-outlines`, `models`, `conversions`): `contour` (sections as
   files, solids from outlines inside of each other), `read_dxf`, `read_svg`. 15,000 random files and 700 random sets of commands:
   no difference. One known: after a number behind the `Z` of a path (`... Z 5 5`) upstream never returns; we end the path there.
+- The compact dialect, `--dialect compact` (`38-compact`, `compact`): `compact` (one command per line, on the same operations).
+  2300 random scripts with `--files --text`: no difference. Combining a part of many faces with itself takes minutes in both.
 
 Known differences of phase 6:
 - The sign of a zero in the bounding box of `--json`, where some vertices have 0 and others -0 (8 of 6000 mirrored parts that

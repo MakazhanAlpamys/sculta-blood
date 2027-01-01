@@ -122,7 +122,7 @@ fn evaluate(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, Li
     s.state.pivot = o.pivot
     s.state.smooth_deg = o.smooth_deg
     if o.unit is .Some(u) { s.state.unit = u }
-    let report = s.eval(src) catch {
+    let report = s.eval_as(src, o.dialect) catch {
         Fault { msg, strict } => {
             report_failure(msg, [], o.json)?
             return if o.strict && strict { 3 } else { 1 }

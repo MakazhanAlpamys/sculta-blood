@@ -1,0 +1,6 @@
+# flags: --dialect compact
+new plate box 6 4 0.5
+sub plate cyl 0.3 2 @ -2 -1 0 , 2 -1 0 , 2 1 0 , -2 1 0
+sub plate cyl 0.6 2 24
+add plate box 0.5 4 1 z0 0.2 @ 2.7 0 0
+int plate cyl 3.2 9 64

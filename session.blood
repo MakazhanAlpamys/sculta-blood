@@ -48,13 +48,13 @@ fn Scene.commit(mut s: Scene, move p: Savepoint) {
 const SHIFTED_HISTORY: str = "SCULTA_BOOLEAN_APPROXIMATE: scene history contains a shifted Boolean. Undo it, restore a clean checkpoint or reset the scene."
 
 /// Run a script on the scene, which stays half changed after an error.
-fn Scene.run(mut s: Scene, src: str) needs { Libm, std.sys.Fs } fails { Fault } {
+fn Scene.run(mut s: Scene, src: str, dialect: Dialect) needs { Libm, std.sys.Fs } fails { Fault } {
     if s.strict && s.state.is_shifted { fail Fault { msg: "eval: ${broken_promise("scene", SHIFTED_HISTORY)}", strict: true } }
     s.forget_messages()
     let e = Eval.new()
     e.scene = std.mem.replace(mut s, Scene.new())
     e.restore_vars()
-    let done = try e.run(src)
+    let done = if dialect == .Pipe { try e.run(src) } else { try e.run_compact(src) }
     s = move e.scene
     done?
 }
@@ -64,15 +64,18 @@ const REPAIR_NS: u64 = 400_000_000
 
 /// Run a script on the scene and describe what it did. After an error the scene is as it was, and
 /// the message ends with a corrected line if one works.
-pub fn Scene.eval(mut s: Scene, script: str) -> Report needs { Libm, std.sys.Fs } fails { Fault } {
+pub fn Scene.eval(mut s: Scene, script: str) -> Report needs { Libm, std.sys.Fs } fails { Fault } { s.eval_as(script, .Pipe)? }
+
+/// `Scene.eval` for both dialects. Only the usual one gets corrected lines.
+fn Scene.eval_as(mut s: Scene, script: str, dialect: Dialect) -> Report needs { Libm, std.sys.Fs } fails { Fault } {
     let start = std.perf.now_ns()
     let src = if script.starts_with("\u{FEFF}") { script[3..].clone() } else { script.clone() }
     let before = s.marks()
     let saved = s.savepoint()
-    let done = try s.run(src)
+    let done = try s.run(src, dialect)
     if done is .Err(problem) {
         s.restore(move saved)
-        if problem.strict { fail problem }
+        if problem.strict || dialect == .Compact { fail problem }
         let deadline = std.perf.now_ns() + REPAIR_NS
         fail fault(corrected(src, problem.msg, { text => s.why_not(text, deadline) }))
     }
@@ -89,7 +92,7 @@ fn Scene.why_not(mut s: Scene, src: str, deadline: u64) -> Option<str> needs { L
     let saved = s.savepoint()
     let tol = s.chord_tol
     let is_capped = s.chord_capped
-    let done = try s.run(src)
+    let done = try s.run(src, .Pipe)
     s.restore(move saved)
     s.chord_tol = tol
     s.chord_capped = is_capped

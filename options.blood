@@ -17,6 +17,7 @@ struct Options {
     verb: Verb
     /// The script; `-` or nothing reads standard input.
     file: str
+    dialect: Dialect
     strict: bool
     json: bool
     unit: Option<Unit>
@@ -76,6 +77,7 @@ sculta (Blood) - headless 3D modelling
   --draw FILE            make a drawing of three sides with sizes as .svg or .pdf, or the model as .dxf
   --callouts             label round holes and circles of holes on drawings
   --fit [DIAMETER=]FIT   write a fit such as H7 next to holes of this diameter, or to the largest hole
+  -d, --dialect NAME     how the script is written: pipe (default) or compact; also for convert and spec
   -u, --unit UNIT        m, cm, mm, um, in or ft
   --chord-tol X          give round shapes enough sides to stay within X of the true surface
   --critique             let eval and render print the findings of lint as well
@@ -114,11 +116,18 @@ fn value_of(args: [str], i: u64, need: str) -> str fails { Misuse } {
 /// Every kind of file that belongs to a later phase says so instead of being ignored.
 fn not_yet(what: str) -> Misuse { Misuse { why: "$what is not implemented in sculta-blood yet" } }
 
-fn parse_dialect(args: [str], i: u64) fails { Misuse } {
+/// How a script is written: as expressions, or as short commands.
+@derive(Copy, Eq)
+enum Dialect {
+    Pipe
+    Compact
+}
+
+fn parse_dialect(args: [str], i: u64) -> Dialect fails { Misuse } {
     let name = value_of(args, i, "value (pipe|compact)") catch { Misuse { .. } => fail Misuse { why: "--dialect requires value (pipe|compact)" } }
     match std.text.ascii_lower_str(name) {
-        "pipe" | "sculta-pipe" | "a" | "default" => {}
-        "compact" | "dsl" | "sculta-dsl" | "b" => fail not_yet("the compact dialect")
+        "pipe" | "sculta-pipe" | "a" | "default" => .Pipe
+        "compact" | "dsl" | "sculta-dsl" | "b" => .Compact
         _ => fail Misuse { why: "unknown dialect '$name' (use 'pipe' or 'compact')" }
     }
 }
@@ -156,7 +165,7 @@ fn usual_max_faces() -> u64 needs { std.sys.Env } {
 
 fn parse_options(args: [str], verb: Verb) -> Options needs { std.sys.Stdio } fails { Misuse } {
     let is_render = verb == .Render
-    let o = Options { file: "-", strict: true, json: false, unit: .None, chord_tol: .None, outs: [], whole_scene: false, pivot: .Origin, smooth_deg: .None, renders: [], shot: Shot {}, camera: .None, frames: 0, drawings: [], notes: Notes {}, verb, critique: verb == .Lint, lint: LintOptions {}, max_faces: .None, max_bytes: .None, disk: Disk.new() }
+    let o = Options { file: "-", dialect: .Pipe, strict: true, json: false, unit: .None, chord_tol: .None, outs: [], whole_scene: false, pivot: .Origin, smooth_deg: .None, renders: [], shot: Shot {}, camera: .None, frames: 0, drawings: [], notes: Notes {}, verb, critique: verb == .Lint, lint: LintOptions {}, max_faces: .None, max_bytes: .None, disk: Disk.new() }
     let has_raw_box = false
     let has_preset = false
     let lists_apart = false
@@ -290,7 +299,7 @@ fn parse_options(args: [str], verb: Verb) -> Options needs { std.sys.Stdio } fai
                 i += 1
             }
             "--dialect" | "-d" => {
-                parse_dialect(args, i - 1)?
+                o.dialect = parse_dialect(args, i - 1)?
                 i += 1
             }
             _ => fail Misuse { why: "unknown flag '$a'. Run `sculta --help`." }
@@ -316,12 +325,13 @@ fn parse_options(args: [str], verb: Verb) -> Options needs { std.sys.Stdio } fai
 fn spec_text(args: [str]) -> str fails { Misuse } {
     let topic = Option<str>.None
     let is_grammar = false
+    let dialect = Dialect.Pipe
     let i: u64 = 0
     while i < args.len() {
         let a = args[i]
         match a {
             "--dialect" | "-d" => {
-                parse_dialect(args, i)?
+                dialect = parse_dialect(args, i)?
                 i += 1
             }
             "--topic" | "-t" => {
@@ -338,5 +348,5 @@ fn spec_text(args: [str]) -> str fails { Misuse } {
         i += 1
     }
     if topic is .Some(name) { return spec_topic(name) catch { Fault { msg, .. } => fail Misuse { why: msg } } }
-    if is_grammar { SPEC_GBNF } else { SPEC }
+    if is_grammar { SPEC_GBNF } else if dialect == .Compact { SPEC_COMPACT } else { SPEC }
 }

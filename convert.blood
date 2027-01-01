@@ -9,6 +9,8 @@ const WRITTEN_FORMATS: str = "glb gltf obj stl 3mf ply off dxf svg png"
 /// What `sculta convert` was asked for.
 struct Conversion {
     input: str
+    /// How the input is written if it is a script.
+    dialect: Dialect
     outs: Vec<str>
     /// The formats, where the names of the files do not say them.
     from: Option<str>
@@ -79,7 +81,7 @@ fn number_after(args: [str], i: u64) -> f64 {
 }
 
 fn parse_conversion(args: [str]) -> Conversion fails { Misuse } {
-    let c = Conversion { input: "", outs: [], from: .None, to: .None, from_unit: .None, to_unit: .None, from_y_up: .None, to_y_up: .None, merges: false, repairs: false, as_text: false, json: false, pivot: .Origin, smooth_deg: .None, shot: Shot {}, height: 1.0, section: .None }
+    let c = Conversion { input: "", dialect: .Pipe, outs: [], from: .None, to: .None, from_unit: .None, to_unit: .None, from_y_up: .None, to_y_up: .None, merges: false, repairs: false, as_text: false, json: false, pivot: .Origin, smooth_deg: .None, shot: Shot {}, height: 1.0, section: .None }
     let files = Vec.new<str>()
     let ended = false
     let i: u64 = 0
@@ -121,7 +123,7 @@ fn parse_conversion(args: [str]) -> Conversion fails { Misuse } {
                 let name = value_of(args, i, "a format (glb|gltf|obj|stl|3mf|ply|off|usda|usdz|dae|amf|x3d|wrl|vox|dxf|step|svg|png|blend|fbx)")?
                 c.to = .Some(format_named(name) catch { Fault { msg, .. } => fail Misuse { why: msg } })
             }
-            "--dialect" | "-d" => parse_dialect(args, i)?
+            "--dialect" | "-d" => { c.dialect = parse_dialect(args, i)? }
             "--from-unit" | "--to-unit" | "--unit" | "-u" => {
                 let name = value_of(args, i, "value (m|cm|mm|um|in|ft)")?
                 let unit = Unit.parse(name) catch { Fault { msg, .. } => fail Misuse { why: msg } }
@@ -256,7 +258,7 @@ fn Conversion.run_script(c: Conversion, mut s: Scene) -> Vec<LoadedPart> needs {
     let bytes = std.sys.Fs.read(path) catch { std.sys.IoError { kind, .. } => fail fault("I/O error on '$path': ${failure_text(kind, path)}") }
     let src = std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => fail fault("I/O error on '$path': stream did not contain valid UTF-8") }
     if c.from_unit is .Some(u) { s.state.unit = u }
-    let _ = s.eval(src) catch { Fault { msg, .. } => fail fault("import failed: $msg") }
+    let _ = s.eval_as(src, c.dialect) catch { Fault { msg, .. } => fail fault("import failed: $msg") }
     let parts = Vec.new<LoadedPart>()
     for x in s.exports() { parts.push(LoadedPart { name: x.name.clone(), group: x.group.clone(), mesh: s.meshes.at(x.mesh).placed(x.place) }) }
     if parts.is_empty() { fail fault("input produced no geometry") }

@@ -17,6 +17,7 @@ sculta render wall.sculta --scene --turntable 36 # 36 pictures from all around; 
 sculta lint wall.sculta                          # look for probable mistakes and for parts that collide
 sculta convert part.3mf part.glb                 # from one format to another; also takes scripts
 sculta inspect part.stl                          # measure a model file: parts, planes, round holes and walls
+sculta eval --dialect compact part.txt           # the short dialect: new a box 1 1 1
 sculta spec                                      # describe the language; also: sculta spec patterns
 ```
 

@@ -1,0 +1,3 @@
+# flags: --dialect compact
+new cup rev 16 1,0 1.2,1 0.9,1
+new hoop rev 16 1,0 1.2,1 0.9,1 1,0 @ 4 0 0

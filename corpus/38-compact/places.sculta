@@ -1,0 +1,9 @@
+# flags: --dialect compact
+units mm
+new a box 1 2 3
+mov a 4 0 0
+rot a 0 0 30
+scl a 1 2 0.5
+z0 a 0
+mir a x
+new b cone 0.4 0.2 1 ax y rot 10 20 30 z0 -1 @ 0 5 0

@@ -1,0 +1,3 @@
+# flags: --dialect compact
+ckpt a
+rb b

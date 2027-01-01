@@ -1,0 +1,4 @@
+# flags: --dialect compact
+box base 4 3 0.4 z0 0   # the name comes after the shape
+cyl post 0.2 2 z0 0.4
+cone tip 0.3 0 0.5 z0 2.4

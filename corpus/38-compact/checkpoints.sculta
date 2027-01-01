@@ -1,0 +1,10 @@
+# flags: --dialect compact
+new a box 1 1 1
+ckpt clean
+sub a cyl 0.3 2
+new b sph 1 @ 3 0 0
+rb clean
+ckpt clean
+add a box 0.5 0.5 3
+del a
+new c box 2 2 2

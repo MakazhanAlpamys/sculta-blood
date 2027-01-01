@@ -1,0 +1,10 @@
+# flags: --dialect compact
+new a box 2 2 1
+bev a vertical 0.3 3
+ins a top 0.1 0.1
+ext a top 0.4
+shl a 0.1 closed
+new b box 1 1 1 @ 3 0 0
+shl b 0.1
+new c cyl 0.5 1 @ 6 0 0
+subdiv c 1
