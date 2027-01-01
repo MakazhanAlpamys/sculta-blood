@@ -156,6 +156,11 @@ fn Pack.is_see_through(p: Pack) -> bool { p.colors.any({ c => c[3] < 65535 }) }
 /// Which of 8 lanes decides the sign of a zero, best first.
 const LANES: [u64; 8] = [4, 0, 5, 1, 6, 2, 7, 3]
 
+fn Pack.has_finite_bounds(p: Pack) -> bool {
+    let (low, high) = p.bounds()
+    !low.any({ x => !x.is_finite() }) && !high.any({ x => !x.is_finite() })
+}
+
 /// The lowest and the highest coordinates. When some vertices have 0 there and others -0, the compiled
 /// loops of upstream decide which one is written: for a pack that is the whole mesh, without picture
 /// points and colours, the last one. The loop for other packs goes in steps of 8 vertices and compares

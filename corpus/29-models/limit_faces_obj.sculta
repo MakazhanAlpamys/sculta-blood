@@ -1,0 +1,2 @@
+# flags: --max-faces 4
+a = load("../28-models/box.obj")

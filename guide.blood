@@ -140,7 +140,7 @@ const TOOLS: str = """
     },
     "required": ["action"]
   }},
-  {"name": "export", "description": "Export .glb/.stl/.obj/.png (inline=false skips image embed).", "inputSchema": {
+  {"name": "export", "description": "Export .glb/.gltf/.stl/.obj/.3mf/.ply/.off/.png (inline=false skips image embed).", "inputSchema": {
     "type": "object",
     "properties": {
       "inline": {"type": "boolean"},

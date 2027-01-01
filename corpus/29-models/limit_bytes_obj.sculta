@@ -1,0 +1,2 @@
+# flags: --max-import-bytes 100
+a = load("../28-models/box.obj")

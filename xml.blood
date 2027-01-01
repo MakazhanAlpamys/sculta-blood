@@ -1,0 +1,164 @@
+namespace sculta
+
+/// A tag of an XML text. Its name has no prefix.
+struct XmlTag {
+    name: str
+    attributes: Vec<(str, str)>
+    is_end: bool
+    /// It ends itself, as in `<a/>`.
+    is_closed: bool
+}
+
+enum XmlEvent {
+    Tag(XmlTag)
+    Text(str)
+}
+
+/// The value of an attribute, whatever prefix and case its name has.
+fn XmlTag.attribute(t: XmlTag, key: str) -> Option<str> {
+    for (name, value) in t.attributes {
+        if std.text.eq_ignore_ascii_case(name, key) || std.text.eq_ignore_ascii_case(after_colon(name), key) { return .Some(value.clone()) }
+    }
+    .None
+}
+
+fn after_colon(name: str) -> str {
+    let parts = name.split(":")
+    parts[parts.len() - 1].clone()
+}
+
+/// A text with its entities replaced. What is no entity stays.
+fn xml_plain(s: str) -> str {
+    if !s.contains("&") { return s.clone() }
+    let out = ""
+    let at: u64 = 0
+    while at < s.len() {
+        let next = s.find_from("&", at) ?? s.len()
+        out.push(s[at..next])
+        if next == s.len() { break }
+        at = next + 1
+        let end = s.find_from(";", at) ?? s.len()
+        if end < s.len() && entity(s[at..end].clone()) is .Some(c) {
+            let b = std.bytes.Bytes.new()
+            push_utf8(mut b, c)
+            out.push(b.to_str() ?? "")
+            at = end + 1
+        } else {
+            out.push("&")
+        }
+    }
+    out
+}
+
+/// The character that an entity stands for.
+fn entity(name: str) -> Option<u32> {
+    match name {
+        "amp" => return .Some('&')
+        "lt" => return .Some('<')
+        "gt" => return .Some('>')
+        "quot" => return .Some('"')
+        "apos" => return .Some('\'')
+        _ => {}
+    }
+    if !name.starts_with("#") { return .None }
+    let code: u64 = 0
+    if name.starts_with("#x") || name.starts_with("#X") {
+        let from: u64 = if name.len() > 3 && name.byte(2) == '+' { 3 } else { 2 }
+        if name.len() == from { return .None }
+        for i in from..name.len() { code = std.num.min(code * 16 + (hex_value(name.byte(i)) ?? return .None).to_u64(), MAX_U32) }
+    } else {
+        code = read_count(name[1..].clone(), MAX_U32, "") ?? return .None
+    }
+    if code > 0x10FFFF || (code >= 0xD800 && code < 0xE000) { .None } else { .Some(code.to_u32()) }
+}
+
+/// Where an XML text is read.
+struct XmlReader {
+    text: str
+    at: u64
+}
+
+/// The tags and texts of an XML document. It need not be well formed beyond single tags.
+fn read_xml(text: str) -> Vec<XmlEvent> fails { Fault } {
+    let r = XmlReader { text: text.clone(), at: 0 }
+    let out = Vec.new<XmlEvent>()
+    while r.at < text.len() {
+        let next = text.find_from("<", r.at) ?? text.len()
+        let said = bare(text[r.at..next].clone())
+        if !said.is_empty() { out.push(.Text(xml_plain(said))) }
+        r.at = next + 1
+        if r.at >= text.len() { break }
+        if r.text[r.at..].starts_with("!--") {
+            let _ = r.skip_past(3, "-->", "unterminated XML comment")?
+        } else if r.text[r.at..].starts_with("![CDATA[") {
+            let data = bare(r.skip_past(8, "]]>", "unterminated XML CDATA")?)
+            if !data.is_empty() { out.push(.Text(data)) }
+        } else if text.byte(r.at) == '?' {
+            let _ = r.skip_past(1, "?>", "unterminated XML processing instruction")?
+        } else if text.byte(r.at) == '!' {
+            let _ = r.skip_past(1, ">", "unterminated XML declaration")?
+        } else {
+            out.push(.Tag(r.tag()?))
+        }
+    }
+    out
+}
+
+/// Go past the next `mark` and answer what was before it, without the first `lead` bytes.
+fn XmlReader.skip_past(mut r: XmlReader, lead: u64, mark: str, missing: str) -> str fails { Fault } {
+    let end = r.text.find_from(mark, r.at + lead) catch { NotFound => fail fault(missing) }
+    let out = r.text[r.at + lead..end].clone()
+    r.at = end + mark.len()
+    out
+}
+
+fn XmlReader.peek(r: XmlReader) -> u8 { if r.at < r.text.len() { r.text.byte(r.at) } else { 0 } }
+
+fn is_xml_space(b: u8) -> bool { b == ' ' || (b >= 9 && b <= 13 && b != 11) }
+
+fn XmlReader.skip_space(mut r: XmlReader) {
+    while is_xml_space(r.peek()) { r.at += 1 }
+}
+
+/// The text up to white space or one of the `stops`.
+fn XmlReader.name(mut r: XmlReader, stops: [u8]) -> str {
+    let from = r.at
+    while r.at < r.text.len() && !is_xml_space(r.peek()) && !stops.any({ x => x == r.peek() }) { r.at += 1 }
+    r.text[from..r.at].clone()
+}
+
+fn XmlReader.tag(mut r: XmlReader) -> XmlTag fails { Fault } {
+    let is_end = r.peek() == '/'
+    if is_end { r.at += 1 }
+    r.skip_space()
+    let name = r.name(['>', '/'])
+    if name.is_empty() { fail fault("malformed XML tag with empty name") }
+    let out = XmlTag { name: after_colon(name), attributes: [], is_end, is_closed: false }
+    loop {
+        r.skip_space()
+        if r.at >= r.text.len() { fail fault("unterminated XML tag '<$name'") }
+        if r.peek() == '>' { break }
+        if r.peek() == '/' {
+            r.at += 1
+            r.skip_space()
+            if r.peek() != '>' { fail fault("malformed self-closing XML tag '<$name'") }
+            out.is_closed = true
+            break
+        }
+        let key = r.name(['=', '>', '/'])
+        r.skip_space()
+        if r.peek() != '=' { fail fault("XML attribute '$key' missing '=' in '<$name>'") }
+        r.at += 1
+        r.skip_space()
+        let quote = r.peek()
+        if quote != '"' && quote != '\'' { fail fault("XML attribute '$key' missing quote in '<$name>'") }
+        let from = r.at + 1
+        r.at = from
+        while r.at < r.text.len() && r.peek() != quote { r.at += 1 }
+        if r.at >= r.text.len() { fail fault("unterminated XML attribute '$key' in '<$name>'") }
+        out.attributes.push((key, xml_plain(r.text[from..r.at].clone())))
+        r.at += 1
+    }
+    r.at += 1
+    out
+}

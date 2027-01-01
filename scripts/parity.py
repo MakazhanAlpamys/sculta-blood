@@ -8,8 +8,8 @@
   python scripts/parity.py --record        # write reference results to corpus/expected/
 The references are oracle/sculta.exe and oracle/sculta-mcp.exe (v0.6.0). Elapsed times are ignored.
 
-Statistics may differ by a relative 1e-6 (TOL). Exported files (.glb, .stl and .obj, of the last
-part and of the whole scene) have to be equal byte for byte, so there is no tolerance for them.
+Statistics may differ by a relative 1e-6 (TOL). Exported files (all the FORMATS, of the last part
+and of the whole scene) have to be equal byte for byte, so there is no tolerance for them.
 Previews are drawn with every set of options in PICTURES. All their pixels have to be equal, again
 without a tolerance; only the compression of the PNG files may differ. The findings of `lint` with
 every set of options in LINTS have to be equal character by character, as text and as JSON.
@@ -19,6 +19,9 @@ equal, and so do the files that the servers write; pictures are compared by thei
 
 An `.args` file holds command lines. Each runs in a new folder with a copy of the files next to it, and
 `< FILE` at the end gives it a file as input. Exit codes, output, messages and written files have to be equal.
+
+Two programs that fail in the same way match too. So the last line also says how many scripts make a
+model in the reference, and how many exported files it wrote: a folder where these are 0 tests only errors.
 
 A line `# flags: --pivot base --smooth 50` in a script adds options to the command line.
 """
@@ -31,7 +34,8 @@ OURS = ROOT / ("sculta.exe" if sys.platform == "win32" else "sculta")
 ORACLE_MCP = [str(ROOT / "oracle" / "sculta-mcp.exe")]
 OURS_MCP = [str(OURS), "mcp"]
 TOL = 1e-6
-FORMATS = ["glb", "stl", "obj"]
+FORMATS = ["glb", "stl", "obj", "gltf", "ply", "off", "3mf"]
+BUILT, WRITTEN = [], []  # Scripts with a model and files of the reference that were compared.
 PICTURES = ["", "--scene --view iso --size 300 --aa", "--mode wire --view left --size 256", "--scene --mode scale",
             "--mode scale --view top --size 256", "--scene --mode section", "--mode section --view right --aa --size 200"]
 LINTS = ["", "--no-strict --report-disjoint --profile print", "--no-strict --raw-box --profile visual",
@@ -128,6 +132,7 @@ def compare_files(script, text=False):
         want, got = export(ORACLE, script, scene, text), export(OURS, script, scene, text)
         out += [name + d for d in diff(want[0], got[0])]
         out += [f"{name}: {want[1]!r} != {got[1]!r}"] * (text and want[1] != got[1])
+        WRITTEN.extend(kind for kind, data in want[2].items() if data is not None)
         for kind, data in want[2].items():
             if data != got[2][kind]:
                 out.append(f"{name}{kind}: {explain(kind, data, got[2][kind])}")
@@ -262,7 +267,10 @@ def compare(script, text=True, files=True):
             return compare_session(script)
         if script.suffix == ".args":
             return compare_commands(script)
-        out = diff(run(ORACLE, script, text), run(OURS, script, text))
+        want = run(ORACLE, script, text)
+        if want["parts"]:
+            BUILT.append(script)
+        out = diff(want, run(OURS, script, text))
         if files:
             out += compare_files(script, text)
             out += [d for o in PICTURES for d in compare_preview(script, o, text)]
@@ -311,7 +319,8 @@ def main():
         for name, problems in zip(names, pool.map(lambda s: compare(s, text, files), scripts)):
             failed += bool(problems)
             print(("FAIL " if problems else "ok   ") + str(name) + ("  " + "; ".join(p[:300] for p in problems[:3]) if problems else ""))
-    print(f"\n{len(scripts) - failed}/{len(scripts)} match")
+    plain = sum(s.suffix == ".sculta" for s in scripts)
+    print(f"\n{len(scripts) - failed}/{len(scripts)} match; {len(BUILT)} of {plain} scripts make a model, {len(WRITTEN)} exported files")
     sys.exit(1 if failed else 0)
 
 if __name__ == "__main__":

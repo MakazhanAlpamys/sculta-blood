@@ -1,0 +1,2 @@
+# flags: --no-fs
+a = load("../28-models/part.step")

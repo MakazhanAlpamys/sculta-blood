@@ -16,6 +16,19 @@ fn cuts_first(p: [V3; 4], n: V3) -> bool {
 
 fn turns_along(a: V3, b: V3, c: V3, n: V3) -> bool { b.sub(a).cross(c.sub(a)).dot(n) >= 0.0 }
 
+/// The triangles of a face with the normal `n`.
+fn Mesh.cut_for_file(m: Mesh, f: u64, n: V3, mut tris: Vec<Tri>) {
+    let c = m.corners(f)
+    if c.len() != 4 { return m.triangulate(f, mut tris) }
+    if cuts_first([m.at(c[0]), m.at(c[1]), m.at(c[2]), m.at(c[3])], n) {
+        tris.push(Tri { a: c[0], b: c[1], c: c[2] })
+        tris.push(Tri { a: c[0], b: c[2], c: c[3] })
+    } else {
+        tris.push(Tri { a: c[1], b: c[2], c: c[3] })
+        tris.push(Tri { a: c[1], b: c[3], c: c[0] })
+    }
+}
+
 /// The mesh as a binary STL file.
 fn Mesh.stl(m: Mesh) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
@@ -24,20 +37,9 @@ fn Mesh.stl(m: Mesh) -> std.bytes.Bytes {
     let at: u64 = 84
     let tris = Vec.new<Tri>()
     for f in 0..m.faces.len() {
-        let c = m.corners(f)
         let n = m.normal(f)
         tris.clear()
-        if c.len() == 4 {
-            if cuts_first([m.at(c[0]), m.at(c[1]), m.at(c[2]), m.at(c[3])], n) {
-                tris.push(Tri { a: c[0], b: c[1], c: c[2] })
-                tris.push(Tri { a: c[0], b: c[2], c: c[3] })
-            } else {
-                tris.push(Tri { a: c[1], b: c[2], c: c[3] })
-                tris.push(Tri { a: c[1], b: c[3], c: c[0] })
-            }
-        } else {
-            m.triangulate(f, mut tris)
-        }
+        m.cut_for_file(f, n, mut tris)
         for t in tris {
             put_vector(mut out, at, n)
             put_vector(mut out, at + 12, m.at(t.a))

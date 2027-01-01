@@ -530,7 +530,7 @@ def sessions(r):
     """Calls that change one scene, some of them wrong."""
     names, out = ["a", "p0", "p1", "n0", "n1_0", "nothing"], []
     def files():
-        some = [r.choice(["a", "b", "new/c"]) + r.choice([".stl", ".obj", ".glb", ".png", ".png", ".xyz", ""]) for _ in range(r.randint(1, 3))]
+        some = [r.choice(["a", "b", "new/c"]) + r.choice([".stl", ".obj", ".glb", ".gltf", ".ply", ".off", ".3mf", ".png", ".png", ".png", ".xyz", ""]) for _ in range(r.randint(1, 3))]
         return r.choice([some, some[0], some + some[:1]])
     def options():
         found = {}
@@ -555,7 +555,7 @@ def sessions(r):
         if way < 0.85:
             found = {"action": r.choice(["checkpoint", "checkpoint", "rollback", "rollback", "undo", "undo", "reset", "redo"])}
             return "tx", found | r.choice([{}, {"tag": r.choice(["t", "u", " t ", ""])}])
-        return "export", r.choice([{"path": r.choice(["d.stl", "d.png", "e.glb", "f.obj"])}, {"paths": files()}, {}]) | options()
+        return "export", r.choice([{"path": r.choice(["d.stl", "d.png", "e.glb", "f.obj", "g.3mf", "h.ply"])}, {"paths": files()}, {}]) | options()
     for i in range(r.randint(3, 12)):
         name, arguments = call()
         if r.random() < 0.03: arguments["stirct"] = 1
@@ -564,7 +564,7 @@ def sessions(r):
 
 def models(r):
     """A model file in one of the formats and a script that loads it."""
-    kind = r.choice(["glb", "glb", "glb", "gltf", "obj", "stl"])
+    kind = r.choice(["glb", "glb", "glb", "gltf", "obj", "stl", "ply", "ply", "off", "3mf", "3mf"])
     MODELS.mkdir(exist_ok=True)
     path = MODELS / f"{r.getrandbits(48):012x}.{kind}"
     path.write_bytes(model_files.WRITERS[kind](r))
@@ -572,11 +572,11 @@ def models(r):
     yup = r.choice(["", "", ", yup=true", ", yup=false"])
     lines = [f'units("{r.choice(["mm", "cm", "in"])}")'] if r.random() < 0.3 else []
     way = r.random()
-    if kind == "glb" and way < 0.4:
+    if kind == "glb" and way < 0.4 or kind != "glb" and way < 0.01:
         lines += [f'load_scene("{name}"{yup}{r.choice(["", "", ", frames=true"])})']
         if r.random() < 0.3:
             lines += ["pivot(\"rig\", base)" if r.random() < 0.5 else "extra = box(1)"]
-    elif kind == "glb" and way < 0.55:
+    elif kind == "glb" and way < 0.55 or kind != "glb" and way < 0.02:
         lines += [f'a = load_solid("{name}"{yup})']
     else:
         place = r.choice(["", "", ", union=true", ", at=(1, 2, 3)", ", rot=(0, 0, 30), z0=0", ", at=[(0, 0, 0), (9, 0, 0)]"])

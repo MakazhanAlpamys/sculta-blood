@@ -1,0 +1,2 @@
+a = box(1, 2, 3) | vcolor(low=(1, 0, 0), high=(0, 0, 1)) | bevel("vertical", 0.1)
+b = sphere(0.7, segs=12) | mat("glass", color=(0.2, 0.5, 1, 0.4)) | move(3, 0, 0)

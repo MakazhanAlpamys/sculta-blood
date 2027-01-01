@@ -1,0 +1,400 @@
+namespace sculta
+
+const MAX_NESTING: u64 = 32
+const MODEL_FILE: str = "3D/3dmodel.model"
+const THREEMF_TYPES: str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"model\" ContentType=\"application/vnd.ms-package.3dmanufacturing-3dmodel+xml\"/></Types>"
+const THREEMF_LINKS: str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Target=\"/3D/3dmodel.model\" Id=\"rel0\" Type=\"http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel\"/></Relationships>"
+
+fn Unit.long_name(u: Unit) -> str {
+    match u {
+        .Meter => "meter"
+        .Centimeter => "centimeter"
+        .Millimeter => "millimeter"
+        .Micrometer => "micron"
+        .Inch => "inch"
+        .Foot => "foot"
+    }
+}
+
+/// A text inside an attribute of XML.
+fn xml_text(s: str) -> str {
+    let out = ""
+    let at: u64 = 0
+    while at < s.len() {
+        let next = std.text.decode_char(s, at)
+        let code: u32 = next.c
+        match code {
+            '&' => out.push("&amp;")
+            '<' => out.push("&lt;")
+            '>' => out.push("&gt;")
+            '"' => out.push("&quot;")
+            '\'' => out.push("&apos;")
+            _ => if code < 32 || (code >= 127 && code < 160) { out.push(" ") } else { out.push(s[at..at + next.len]) }
+        }
+        at += next.len
+    }
+    out
+}
+
+/// The vertices and triangles of a mesh as elements of a 3MF file.
+fn Mesh.put_threemf(m: Mesh, mut out: std.bytes.Bytes) {
+    for p in m.verts { out.push_str("<vertex x=\"${fixed(p.x, 6)}\" y=\"${fixed(p.y, 6)}\" z=\"${fixed(p.z, 6)}\"/>") }
+    out.push_str("</vertices><triangles>")
+    let tris = Vec.new<Tri>()
+    for f in 0..m.faces.len() {
+        tris.clear()
+        m.cut_for_file(f, m.normal(f), mut tris)
+        for t in tris { out.push_str("<triangle v1=\"${t.a}\" v2=\"${t.b}\" v3=\"${t.c}\"/>") }
+    }
+    out.push_str("</triangles></mesh></object>")
+}
+
+/// A 3MF file of some objects. A single one without a name stands for itself.
+fn write_threemf(names: [str], meshes: [Mesh], unit: Unit, is_scene: bool) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?><model unit=\"${unit.long_name()}\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\"><resources>")
+    for i in 0..meshes.len() {
+        out.push_str("<object id=\"${i + 1}\" ${if is_scene { "name=\"${xml_text(names[i])}\" " } else { "" }}type=\"model\"><mesh><vertices>")
+        meshes[i].put_threemf(mut out)
+    }
+    out.push_str("</resources><build>")
+    for i in 0..meshes.len() { out.push_str("<item objectid=\"${i + 1}\"/>") }
+    out.push_str("</build></model>")
+    write_zip([
+        ZipEntry { name: "[Content_Types].xml", data: std.bytes.of_str(THREEMF_TYPES) }
+        ZipEntry { name: "_rels/.rels", data: std.bytes.of_str(THREEMF_LINKS) }
+        ZipEntry { name: MODEL_FILE.clone(), data: std.bytes.Bytes.into_vec(move out) }
+    ])
+}
+
+/// The twelve numbers of a 3MF transform: three rows that points multiply from the left, and a move.
+struct Rows {
+    m: Mat3
+    move_by: V3
+}
+
+const ROWS_AT_REST: Rows = Rows { m: Mat3 { r0: V3 { x: 1.0, y: 0.0, z: 0.0 }, r1: V3 { x: 0.0, y: 1.0, z: 0.0 }, r2: V3 { x: 0.0, y: 0.0, z: 1.0 } }, move_by: ZERO }
+
+fn Rows.parse(text: str) -> Rows fails { Fault } {
+    let m: [f64; 12] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    let words = words_in(text, false)
+    for i in 0..words.len() {
+        if i >= 12 { fail fault("3MF transform has more than 12 numbers") }
+        m[i] = std.num.parse_f64(words[i]) catch { std.Malformed { .. } => fail fault("invalid 3MF transform number '${words[i]}': invalid float literal") }
+        if !m[i].is_finite() { fail fault("3MF transform contains non-finite number") }
+    }
+    if words.len() != 12 { fail fault("3MF transform expected 12 numbers, got ${words.len()}") }
+    Rows { m: Mat3 { r0: v3(m[0], m[1], m[2]), r1: v3(m[3], m[4], m[5]), r2: v3(m[6], m[7], m[8]) }, move_by: v3(m[9], m[10], m[11]) }
+}
+
+/// `p` times the rows.
+fn Mat3.apply_row(m: Mat3, p: V3) -> V3 {
+    v3(p.x * m.r0.x + p.y * m.r1.x + p.z * m.r2.x, p.x * m.r0.y + p.y * m.r1.y + p.z * m.r2.y, p.x * m.r0.z + p.y * m.r1.z + p.z * m.r2.z)
+}
+
+fn Rows.then(a: Rows, b: Rows) -> Rows {
+    Rows { m: Mat3 { r0: b.m.apply_row(a.m.r0), r1: b.m.apply_row(a.m.r1), r2: b.m.apply_row(a.m.r2) }, move_by: b.m.apply_row(a.move_by).add(b.move_by) }
+}
+
+@derive(Copy)
+struct ThreeMfTri {
+    v: [u64; 3]
+    group: Option<u64>
+    index: Option<u64>
+}
+
+/// Another object as a part of one.
+struct ThreeMfUse {
+    object: u64
+    path: Option<str>
+    rows: Rows
+}
+
+struct ThreeMfObject {
+    id: u64
+    name: Option<str>
+    group: Option<u64>
+    index: Option<u64>
+    verts: Vec<V3>
+    tris: Vec<ThreeMfTri>
+    uses: Vec<ThreeMfUse>
+}
+
+/// One `.model` file of an archive.
+struct ThreeMfModel {
+    path: str
+    unit: Unit
+    groups: Map<u64, Vec<(str, [f32; 4])>>
+    objects: Vec<ThreeMfObject>
+    /// What to build: an object, and its part number.
+    items: Vec<(ThreeMfUse, Option<str>)>
+}
+
+fn ThreeMfModel.object(m: ThreeMfModel, id: u64) -> Option<u64> {
+    // A later object with the same number replaces an earlier one.
+    for i in 0..m.objects.len() {
+        if m.objects[m.objects.len() - 1 - i].id == id { return .Some(m.objects.len() - 1 - i) }
+    }
+    .None
+}
+
+fn threemf_unit(name: str) -> Unit {
+    match std.text.ascii_lower_str(bare(name)) {
+        "micron" | "um" => .Micrometer
+        "centimeter" | "cm" => .Centimeter
+        "meter" | "m" => .Meter
+        "inch" | "in" => .Inch
+        "foot" | "ft" => .Foot
+        _ => .Millimeter
+    }
+}
+
+/// `#RRGGBB` or `#RRGGBBAA`.
+fn hex_color(text: str) -> Option<[f32; 4]> {
+    let s = bare(text)
+    if !s.starts_with("#") || (s.len() != 7 && s.len() != 9) { return .None }
+    let c: [f32; 4] = [1.0, 1.0, 1.0, 1.0]
+    for k in 0..(s.len() - 1) / 2 {
+        let (a, b) = (hex_value(s.byte(1 + 2 * k)) ?? 99, hex_value(s.byte(2 + 2 * k)) ?? return .None)
+        // A sign may stand in front, as Rust allows for any number.
+        if a == 99 && s.byte(1 + 2 * k) != '+' { return .None }
+        c[k] = (if a == 99 { b } else { a * 16 + b }).to_f32() / 255.0
+    }
+    .Some(c)
+}
+
+fn hex_value(b: u8) -> Option<u32> {
+    match b {
+        x if x >= '0' && x <= '9' => .Some((x - '0').to_u32())
+        x if x >= 'a' && x <= 'f' => .Some((x - 'a').to_u32() + 10)
+        x if x >= 'A' && x <= 'F' => .Some((x - 'A').to_u32() + 10)
+        _ => .None
+    }
+}
+
+const MAX_U32: u64 = 4_294_967_295
+
+/// An optional number in an attribute; a wrong one counts as missing.
+fn XmlTag.count(t: XmlTag, key: str, limit: u64) -> Option<u64> {
+    let text = t.attribute(key) ?? return .None
+    try read_count(text, limit, "")
+}
+
+/// A number that has to be there. `what` names it in the message for a wrong one.
+fn XmlTag.need_count(t: XmlTag, key: str, limit: u64, what: str) -> u64 fails { Fault } {
+    let .Some(text) = t.attribute(key) else { fail fault("3MF <${t.name}> missing $key") }
+    read_count(text, limit, "3MF $what")?
+}
+
+fn XmlTag.need_real(t: XmlTag, key: str) -> f64 fails { Fault } {
+    let .Some(text) = t.attribute(key) else { fail fault("3MF <vertex> missing $key") }
+    std.num.parse_f64(text) catch { std.Malformed { .. } => fail fault("3MF vertex $key: ${if text.is_empty() { "cannot parse float from empty string" } else { "invalid float literal" }}") }
+}
+
+fn XmlTag.rows(t: XmlTag) -> Rows fails { Fault } { if t.attribute("transform") is .Some(text) { Rows.parse(text)? } else { ROWS_AT_REST } }
+
+fn read_threemf_model(path: str, xml: str) -> ThreeMfModel fails { Fault } {
+    let m = ThreeMfModel { path: path.clone(), unit: .Millimeter, groups: Map.new(), objects: [], items: [] }
+    let group = Option<u64>.None
+    let open = Option<ThreeMfObject>.None
+    let verts: u64 = 0
+    let tris: u64 = 0
+    for event in read_xml(xml)? {
+        let .Tag(t) = event else { continue }
+        if t.is_end {
+            if t.name is "basematerials" | "colorgroup" { group = .None }
+            if t.name == "object" && open.take() is .Some(o) { m.objects.push(o) }
+            continue
+        }
+        match t.name {
+            "model" => if t.attribute("unit") is .Some(u) { m.unit = threemf_unit(u) }
+            "basematerials" | "colorgroup" => if t.count("id", MAX_U32) is .Some(id) {
+                if !m.groups.contains(id) { m.groups.insert(id, []) }
+                if !t.is_closed { group = .Some(id) }
+            }
+            "base" | "color" => if group is .Some(g) {
+                let list = m.groups.lookup(g) ?? []
+                let color = hex_color(t.attribute(if t.name == "base" { "displaycolor" } else { "color" }) ?? "") ?? [0.75, 0.78, 0.82, 1.0]
+                let name = if t.name == "base" { t.attribute("name") ?? "material" } else { "color_${list.len()}" }
+                list.push((name, color))
+                m.groups.insert(g, list)
+            }
+            "object" => {
+                let .Some(text) = t.attribute("id") else { fail fault("3MF <object> missing id") }
+                let id = read_count(text, MAX_U32, "3MF <object> invalid id")?
+                let o = ThreeMfObject { id, name: t.attribute("name"), group: t.count("pid", MAX_U32), index: t.count("pindex", std.u64.MAX), verts: [], tris: [], uses: [] }
+                if t.is_closed { m.objects.push(o) } else { open = .Some(o) }
+            }
+            "item" => {
+                let object = t.need_count("objectid", MAX_U32, "build item objectid")?
+                m.items.push((ThreeMfUse { object, path: .None, rows: t.rows()? }, t.attribute("partnumber")))
+            }
+            "vertex" | "triangle" | "component" => if open.take() is .Some(given) {
+                let o = move given
+                if t.name == "vertex" {
+                    if verts >= MAX_FACES * 3 { fail fault("3MF exceeds max vertex budget (${MAX_FACES * 3})") }
+                    let p = v3(t.need_real("x")?, t.need_real("y")?, t.need_real("z")?)
+                    if !p.is_finite() { fail fault("3MF contains non-finite vertex coordinate") }
+                    o.verts.push(p)
+                    verts += 1
+                } else if t.name == "triangle" {
+                    if tris >= MAX_FACES { fail fault("3MF exceeds max face budget ($MAX_FACES)") }
+                    let v: [u64; 3] = [t.need_count("v1", std.u64.MAX, "triangle v1")?, t.need_count("v2", std.u64.MAX, "triangle v2")?, t.need_count("v3", std.u64.MAX, "triangle v3")?]
+                    o.tris.push(ThreeMfTri { v, group: t.count("pid", MAX_U32), index: t.count("p1", std.u64.MAX) })
+                    tris += 1
+                } else {
+                    let object = t.need_count("objectid", MAX_U32, "component objectid")?
+                    let rows = t.rows()?
+                    let file = Option<str>.None
+                    if t.attribute("path") is .Some(p) { file = .Some(without_slashes(p)) }
+                    o.uses.push(ThreeMfUse { object, path: file, rows })
+                }
+                open = .Some(move o)
+            }
+            _ => {}
+        }
+    }
+    m
+}
+
+fn without_slashes(path: str) -> str {
+    let n: u64 = 0
+    while n < path.len() && path.byte(n) == '/' { n += 1 }
+    path[n..].clone()
+}
+
+/// A mesh that is put together from the objects of an archive.
+struct ThreeMfBuild {
+    mesh: Mesh
+    welder: Welder
+    tags: u32
+    /// The material for a group and an index of a model.
+    slots: Map<(u64, u64, u64), u16>
+}
+
+/// Put an object and the objects that it uses into the mesh.
+fn ThreeMfBuild.add(mut b: ThreeMfBuild, models: [ThreeMfModel], path: str, object: u64, rows: Rows, depth: u64) fails { Fault } {
+    if depth > MAX_NESTING { fail fault("3MF component hierarchy exceeds maximum nesting depth") }
+    let at = Option<u64>.None
+    for i in 0..models.len() {
+        if models[i].path == path { at = .Some(i) }
+    }
+    let .Some(number) = at else { fail fault("3MF referenced model '$path' not found in archive") }
+    let model = models[number]
+    let .Some(i) = model.object(object) else { fail fault("3MF object id $object not found in '$path'") }
+    let o = model.objects[i]
+    let is_flipped = rows.m.determinant() < 0.0
+    let verts = Vec.with_capacity<u32>(o.verts.len())
+    for p in o.verts { verts.push(b.welder.exact(mut b.mesh, rows.m.apply_row(p).add(rows.move_by))) }
+    for t in o.tris {
+        if b.mesh.faces.len() >= MAX_FACES { fail fault("3MF exceeds max face budget ($MAX_FACES)") }
+        if t.v[0] >= verts.len() || t.v[1] >= verts.len() || t.v[2] >= verts.len() { fail fault("3MF triangle vertex index out of bounds") }
+        let c: [u32; 3] = [verts[t.v[0]], verts[t.v[if is_flipped { 2 } else { 1 }]], verts[t.v[if is_flipped { 1 } else { 2 }]]]
+        let count = b.mesh.faces.len()
+        b.mesh.add_imported(c, b.tags)
+        if b.mesh.faces.len() == count { continue }
+        let group = if t.group is .Some(_) { t.group } else { o.group }
+        let index = if t.index is .Some(_) { t.index } else { o.index }
+        if group is .Some(g) { b.mesh.faces[count].mat = b.slot_of(model, number, g, index ?? 0) }
+    }
+    for u in o.uses {
+        let placed = u.rows.then(rows)
+        if u.path is .Some(p) { b.add(models, std.text.ascii_lower_str(p), u.object, placed, depth + 1)? } else { b.add(models, path, u.object, placed, depth + 1)? }
+    }
+}
+
+/// The material for one colour of a group, or 0 if there is no such one.
+fn ThreeMfBuild.slot_of(mut b: ThreeMfBuild, model: ThreeMfModel, number: u64, group: u64, index: u64) -> u16 {
+    if b.slots.lookup((number, group, index)) is .Some(s) { return s }
+    let .Some(list) = model.groups.get_view(group) else { return 0 }
+    if index >= list.len() { return 0 }
+    if b.mesh.materials.is_empty() { b.mesh.materials.push(Material {}) }
+    let slot = b.mesh.materials.len().to_u16()
+    b.mesh.materials.push(Material { name: list[index].0.clone(), color: list[index].1 })
+    b.slots.insert((number, group, index), slot)
+    slot
+}
+
+fn build_threemf(models: [ThreeMfModel], path: str, use: ThreeMfUse) -> Mesh fails { Fault } {
+    let b = ThreeMfBuild { mesh: Mesh.new(), welder: Welder.new(), tags: 0, slots: Map.new() }
+    b.tags = b.mesh.tag_set(["imported"])
+    b.add(models, path, use.object, use.rows, 0)?
+    let m = move b.mesh
+    m.drop_unused_material()
+    m.turn_outward_if_closed()
+    m
+}
+
+/// Which file of an archive is the model.
+fn main_model(files: [ZipEntry]) -> Option<str> {
+    for f in files {
+        if std.text.ascii_lower_str(f.name) != "_rels/.rels" { continue }
+        let text = std.text.from_utf8_slice(f.data) catch { std.Malformed { .. } => break }
+        let events = read_xml(text) catch { Fault { .. } => break }
+        for event in events {
+            let .Tag(t) = event else { continue }
+            if t.is_end || std.text.ascii_lower_str(t.name) != "relationship" { continue }
+            if !std.text.ascii_lower_str(t.attribute("Type") ?? "").ends_with("/3dmodel") { continue }
+            let target = std.text.ascii_lower_str(without_slashes(t.attribute("Target") ?? ""))
+            if files.any({ x => std.text.ascii_lower_str(x.name) == target }) { return .Some(target) }
+        }
+        break
+    }
+    for f in files {
+        if std.text.ascii_lower_str(f.name) == "3d/3dmodel.model" { return .Some("3d/3dmodel.model") }
+    }
+    for f in files {
+        if std.text.ascii_lower_str(f.name).ends_with(".model") { return .Some(std.text.ascii_lower_str(f.name)) }
+    }
+    .None
+}
+
+/// The objects of a 3MF file in the unit that it has.
+fn read_threemf(bytes: [u8]) -> (Unit, Vec<LoadedPart>) fails { Fault } {
+    if bytes.len() > MAX_IMPORT { fail fault("3MF exceeds max size ($MAX_IMPORT bytes)") }
+    let files = read_zip(bytes, MAX_IMPORT * 2)?
+    let .Some(first) = main_model(files) else { fail fault("3MF archive does not contain a .model file") }
+    let models = Vec.new<ThreeMfModel>()
+    let main = Option<u64>.None
+    for f in files {
+        let path = std.text.ascii_lower_str(without_slashes(f.name))
+        if !path.ends_with(".model") && path != first { continue }
+        let xml = std.text.from_utf8_slice(f.data) catch { std.Malformed { .. } => fail fault("3MF model '${f.name}' invalid UTF-8: ${utf8_error(f.data)}") }
+        if path == first { main = .Some(models.len()) }
+        models.push(read_threemf_model(path, xml)?)
+    }
+    let .Some(k) = main else { fail fault("3MF primary model could not be loaded") }
+    let out = Vec.new<LoadedPart>()
+    let used = Set.new<str>()
+    for i in 0..models[k].items.len() {
+        let (use, number) = models[k].items[i]
+        let mesh = build_threemf(models, first, use)?
+        if mesh.faces.is_empty() { continue }
+        let own: Option<str> = if number is .Some(_) { number } else if models[k].object(use.object) is .Some(o) { models[k].objects[o].name } else { .None }
+        out.push(LoadedPart { name: unique_name(own, "object_${i + 1}", mut used), group: "", mesh })
+    }
+    for i in 0..models[k].objects.len() {
+        if !models[k].items.is_empty() { break }
+        let .Some(last) = models[k].object(models[k].objects[i].id) else { continue }
+        let o = models[k].objects[last]
+        if o.tris.is_empty() && o.uses.is_empty() { continue }
+        let mesh = build_threemf(models, first, ThreeMfUse { object: o.id, path: .None, rows: ROWS_AT_REST })?
+        if mesh.faces.is_empty() { continue }
+        out.push(LoadedPart { name: unique_name(o.name, "object_${o.id}", mut used), group: "", mesh })
+    }
+    if out.is_empty() { fail fault("3MF archive contained no valid triangle meshes") }
+    (models[k].unit, out)
+}
+
+/// A name that no other part has. `other` replaces a missing one.
+fn unique_name(own: Option<str>, other: str, mut used: Set<str>) -> str {
+    let base = bare(own ?? "")
+    if base.is_empty() { base = other.clone() }
+    let name = base.clone()
+    let n: u64 = 2
+    while !used.insert(name.clone()) {
+        name = "${base}_$n"
+        n += 1
+    }
+    name
+}

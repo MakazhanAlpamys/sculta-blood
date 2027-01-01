@@ -117,7 +117,8 @@ How the code is laid out:
 
 Known differences:
 - When a file cannot be read or written the reason has the words of Blood ("No such file or directory"), not of Windows.
-- `.gltf`, `.3mf`, `.step` and the other formats are refused with "not implemented in sculta-blood yet" (phase 6).
+- `.step`, `.usda`, `.fbx` and the other formats that are not in the list of phase 6 are refused with "not implemented in
+  sculta-blood yet".
 
 Speed (`python scripts/bench.py --files FILE...`, best of 7, extra time for the export with writing the file):
 
@@ -241,17 +242,28 @@ Done, with corpus folder and kind of `fuzz.py`:
   the marks of a mesh), `coat` (`uv(fn=)`, `box_uv`, `vcolor`, `bake_color`, `tangents`, `decal_anchor`, and how a script's
   function is called), `tint` (colours through booleans and `decimate`), `tangent` (what the GLB needs). 5000 random scripts
   with `--files --text` and 300 with `--pictures`, none differs.
-- Models (`28-models`, `models`): `load` (`load`, `load_scene`, `load_solid`), `read_gltf` (the file and its data), `read_nodes`
+- Models (`29-models`, `models`): `load` (`load`, `load_scene`, `load_solid`), `read_gltf` (the file and its data), `read_nodes`
   (the tree of nodes, groups, copies), `read_mesh` (triangles), `read_looks` (surfaces, materials, images), `read_obj`,
-  `read_stl`, `read_text`. `picture` keeps images for `mat(texture=)` and for loaded materials; they are never decoded. The other
-  17 kinds of files are refused with "reading .ply files: not implemented in sculta-blood yet". `fuzz.py models` writes files
+  `read_stl`, `read_text`. `picture` keeps images for `mat(texture=)` and for loaded materials; they are never decoded. `fuzz.py models` writes files
   with `scripts/models.py`: all layouts that we know of, and damaged ones. 5900 files and 870 more that the reference exported
   give the same messages, meshes and exported files, except two: one has vertices at 1e29 next to others at 1, the other a sign of zero.
+  **`28-models` tests nothing but a missing file.** Its 97 scripts that load something name the files from the root of the
+  repository, but scripts run in their own folder, so both programs failed with the same message and "1030/1030" of commit
+  `bcf5000` was empty for them. `29-models` has the same scripts with paths that work (97/97, 48 make a model). The old ones
+  stay because nothing in `corpus/expected` may be changed; the owner can decide to delete them. `parity.py` now prints how many
+  scripts make a model and how many files were compared.
+- Formats (`30-formats`, `models`): `.gltf`, `.3mf`, `.ply` and `.off`, reading and writing: `threemf`, `ply`, `off`, with `zip`,
+  `inflate` and `xml` below them (own ones, because the messages about damaged files have to be those of upstream).
+  `parity.py` and `fuzz.py --files` write every script in all seven formats, byte for byte. 30,000 random files, 900 that
+  the reference exported and 1250 random scenes: no difference below 1e154. Still refused: `.usda`, `.usdz`, `.dae`, `.amf`,
+  `.x3d`, `.wrl`, `.fbx`, `.vox`, `.dxf` and `.svg`.
 
 Known differences of phase 6:
 - The sign of a zero in the bounding box of `--json`, where some vertices have 0 and others -0 (8 of 6000 mirrored parts that
   were made for this case). Which of them wins depends on how upstream's compiler unrolled the loop; `Bounds.of` follows the
   usual one of its copies. For the positions in a GLB the rule is known exactly (`Pack.bounds`: eight lanes, then the rest).
+- Coordinates above 1e154 in a PLY file with `double` columns: the square of a length is infinite there, and the normals and
+  shared corners in the GLB can differ. An infinite bound is refused as in upstream, but without the column of its JSON.
 - `uv` and `unwrap` without `fn=` are refused with "not implemented in sculta-blood yet".
 - Repair hints ("fix line 3: ...") have a limit of 400 ms of real time, in upstream too. On a busy computer either program can
   give fewer of them: the reference did so in 1 of 200 runs of `17-messages/budget_three_lines_exact`, 12 at a time. When only

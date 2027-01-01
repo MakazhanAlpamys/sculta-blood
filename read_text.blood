@@ -111,6 +111,13 @@ fn Welder.vertex(mut w: Welder, mut m: Mesh, p: V3, key: (u64, u64, u64)) -> u32
     v
 }
 
+/// Drop the material in front, which is for faces without one, if there are none.
+fn Mesh.drop_unused_material(mut m: Mesh) {
+    if m.materials.is_empty() || m.faces.any({ f => f.mat == 0 }) { return }
+    let _ = m.materials.remove(0) catch { NotFound => Material {} }
+    for f in mut m.faces { f.mat -= 1 }
+}
+
 /// Turn a closed mesh outside out if its volume is negative.
 fn Mesh.turn_outward_if_closed(mut m: Mesh) {
     let b = m.bounds()

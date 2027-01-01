@@ -134,7 +134,7 @@ fn Scene.glb(mut s: Scene) -> std.bytes.Bytes needs { Libm } fails { Fault } {
             known = .Some(i)
         }
         if known is .None {
-            models.push(Model { owner: x.owner, mesh: x.mesh, slot: g.put_mesh(m, x.name, k, .Wide), frame: .None })
+            models.push(Model { owner: x.owner, mesh: x.mesh, slot: g.put_mesh(m, x.name, k, .Wide)?, frame: .None })
             known = .Some(models.len() - 1)
         }
         let .Some(mesh) = models[known ?? 0].slot else { continue }
@@ -155,7 +155,7 @@ fn Scene.single_glb(mut s: Scene, id: u32, name: str, is_named: bool) -> std.byt
     let m = s.meshes.at(ready)
     // Upstream writes a part without a pivot by a shorter route.
     let is_plain = pivot == ZERO
-    let mesh = g.put_mesh(m, name, k, if is_plain { .Short } else { .Wide })
+    let mesh = g.put_mesh(m, name, k, if is_plain { .Short } else { .Wide })?
     if mesh is .None { fail fault("operation failed: cannot export empty mesh to GLB") }
     // Adding zero turns -0 into 0, as upstream does here.
     let place = Placement.moved(pivot.add(ZERO)).to_gltf(k)
@@ -205,6 +205,39 @@ fn Scene.obj(s: Scene) -> std.bytes.Bytes needs { Libm } fails { Fault } {
         m.put_obj(mut out, mut done)
     }
     if done.verts == 0 { fail fault("operation failed: scene had no non-empty meshes to export") }
+    out
+}
+
+/// Every part and copy as an object of a 3MF file.
+fn Scene.threemf(s: Scene) -> std.bytes.Bytes fails { Fault } {
+    let exports = s.exports()
+    if exports.is_empty() { fail fault("scene has no parts to export") }
+    let names = Vec.new<str>()
+    let meshes = Vec.new<Mesh>()
+    for x in exports {
+        let m = s.meshes.at(x.mesh)
+        if m.verts.is_empty() || m.faces.is_empty() { continue }
+        names.push(x.name.clone())
+        meshes.push(m.placed(x.place))
+    }
+    if meshes.is_empty() { fail fault("operation failed: cannot export empty scene to 3MF") }
+    write_threemf(names, meshes, s.state.unit, true)
+}
+
+/// A binary glTF file as JSON, with its data inside.
+fn as_gltf(glb: std.bytes.Bytes) -> std.bytes.Bytes {
+    let b = glb.view_of()
+    let end = 20 + std.bytes.load_u32_le(b, 12).to_u64()
+    let json = reprint_json(b[20..end])
+    while json.len() > 0 && json.view_of()[json.len() - 1] == ' ' { json.truncate(json.len() - 1) }
+    let text = json.to_str() ?? ""
+    let mark = "\"buffers\":[{\"byteLength\":"
+    let at = text.find(mark) ?? 0
+    let close = text.find_from("}", at) ?? 0
+    let out = std.bytes.Bytes.new()
+    out.push_str(text[0..close])
+    if b.len() > end + 8 { out.push_str(",\"uri\":\"data:application/octet-stream;base64,${std.enc.base64_str(b[end + 8..b.len()], .Standard)}\"") }
+    out.push_str(text[close..])
     out
 }
 
@@ -260,7 +293,7 @@ fn check_format(path: str, whole_scene: bool) fails { Fault } {
     fail fault(msg)
 }
 
-fn not_written_yet(ext: str) -> Fault { fault("operation failed: export to .$ext is not implemented in sculta-blood yet (only .glb, .stl and .obj)") }
+fn not_written_yet(ext: str) -> Fault { fault("operation failed: export to .$ext is not implemented in sculta-blood yet (only .glb, .gltf, .stl, .obj, .3mf, .ply and .off)") }
 
 /// Strict mode gives nothing away that a shifted Boolean went into.
 fn Scene.require_exact(s: Scene) fails { Fault } {
@@ -307,6 +340,10 @@ fn Scene.file_for(mut s: Scene, path: str, part: Option<str>, whole_scene: bool)
             "glb" => s.glb()?
             "obj" => s.obj()?
             "stl" => s.merged()?.stl()
+            "gltf" => as_gltf(s.glb()?)
+            "ply" => s.merged()?.ply(false) catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
+            "off" => s.merged()?.off() catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
+            "3mf" => s.threemf()?
             _ => {
                 check_format(path, true) catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
                 fail not_written_yet(ext)
@@ -319,6 +356,14 @@ fn Scene.file_for(mut s: Scene, path: str, part: Option<str>, whole_scene: bool)
         "glb" => s.single_glb(id, name, is_named)?
         "obj" => s.smoothed(s.meshes.at(id).to_owned()).obj()
         "stl" => s.meshes.at(id).stl()
+        "gltf" => as_gltf(s.single_glb(id, name, is_named)?)
+        "ply" => s.meshes.at(id).ply(false) catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
+        "off" => s.meshes.at(id).off() catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
+        "3mf" => {
+            let m = s.meshes.at(id)
+            if m.faces.is_empty() || m.verts.is_empty() { fail fault("operation failed: cannot export empty mesh to 3MF") }
+            write_threemf([name], [m.to_owned()], s.state.unit, false)
+        }
         _ => {
             check_format(path, false) catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
             fail not_written_yet(ext)

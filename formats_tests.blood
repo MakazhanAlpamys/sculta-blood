@@ -1,0 +1,67 @@
+namespace sculta
+
+/// What a packed text says, or the error.
+fn unpacked(hex: str) -> str {
+    let bytes = Vec.new<u8>()
+    let at: u64 = 0
+    while at < hex.len() {
+        bytes.push(((hex_value(hex.byte(at)) ?? 0) * 16 + (hex_value(hex.byte(at + 1)) ?? 0)).to_u8())
+        at += 2
+    }
+    let data = inflate(bytes, 1000) catch { Fault { msg, .. } => return msg }
+    std.text.from_utf8(data) ?? "no text"
+}
+
+/// The same for the error of a reader.
+fn reader_error(name: str, text: str) -> str {
+    let bytes = std.bytes.of_str(text)
+    let _ = try { if name == "ply" { read_ply(bytes)? } else { read_off(bytes)? } } catch { Fault { msg, .. } => return msg }
+    ""
+}
+
+test "packed data with fixed and with its own codes is unpacked" {
+    let line = "abcabcabcabcabcabc hello hello hello"
+    assert unpacked("4b4c4a4e44450a19a93939f9c8642295d40000") == "$line$line$line"
+    let own = "158cb10d00410cc25661b51448a40952c8fefafbd2b2a1f6fa92c01702cbb4f786a4088372228f9d2674d53782dcbdd15f1ba8d15c9e13260c7b775125d392a1d9496bdfbc7e6666652183a1b4cf2e5dda3a35effe870f"
+    assert unpacked(own) == "artitsss otse  resiortneeehe o ehosshonoosie htaitnh hoiirsh reso  anhntshtah nseseirrr aahoeohho hnrnsihre hahho esnrhoh sn nehhrrnsreoahrathiettesei"
+    assert unpacked("010300fcff616263") == "abc"
+    assert unpacked("") != ""
+}
+
+test "an archive gives back what was put into it" {
+    let files = [ZipEntry { name: "a.txt", data: std.bytes.of_str("hello") }, ZipEntry { name: "b/c", data: [] }]
+    let bytes = write_zip(files)
+    let back = read_zip(bytes.view_of(), 100) ?? []
+    assert back.len() == 2 && back[0].name == "a.txt" && back[0].data == files[0].data && back[1].data.is_empty()
+    assert (try read_zip(bytes.view_of(), 4)) is .Err(_)
+}
+
+test "XML names, references and comments" {
+    let count: u64 = 0
+    for e in read_xml("<?xml version='1.0'?><!-- <a/> --><m:b x = '1 &lt; &#50;' y=\"&amp;\"/><c>text</c>") ?? [] {
+        if e is .Tag(t) {
+            if t.name == "b" {
+                count += 1
+                assert (t.attribute("x") ?? "") == "1 < 2" && (t.attribute("y") ?? "") == "&"
+            }
+        }
+    }
+    assert count == 1
+    assert (try read_xml("<a b=1>")) is .Err(_)
+}
+
+test "mistakes in PLY and OFF files are named" {
+    assert reader_error("ply", "ply\nformat ascii 1.0\n") == "PLY missing 'end_header'"
+    assert reader_error("ply", "ply\nformat utf8 1.0\nend_header\n") == "unsupported PLY format 'utf8'"
+    assert reader_error("off", "OFF\n") == "OFF missing vertex/face count line"
+    assert reader_error("off", "OFF\n3 1 0\n0 0 0\n1 0 0\n0 1 0\n3 0 1 3\n") == "OFF face vertex index out of bounds"
+}
+
+test "the colours of an OFF file are parts or whole numbers" {
+    let want: [f64; 4] = [0.2, 0.4, 1.0, 0.6]
+    for text in ["0.2 0.4 1 0.6", "51 102 255 153"] {
+        let .Some(c) = off_color(words_in(text, false)) else { fail fault("no colour in $text") }
+        for k in 0..4 { assert (c[k].to_f64() - want[k]).abs() < 1e-6 }
+    }
+    assert off_color(["1", "2"]) is .None
+}

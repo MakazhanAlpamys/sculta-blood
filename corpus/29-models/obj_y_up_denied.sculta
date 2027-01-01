@@ -1,0 +1,1 @@
+a = load("../28-models/box_y_up.obj", yup=false)

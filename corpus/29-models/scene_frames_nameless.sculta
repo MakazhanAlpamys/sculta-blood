@@ -1,0 +1,1 @@
+load_scene("../28-models/nameless_parent.glb", frames=true)

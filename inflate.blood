@@ -1,0 +1,168 @@
+namespace sculta
+
+/// Bits of a compressed stream, the lowest of each byte first.
+struct Bits {
+    data: Vec<u8>
+    at: u64
+    held: u64
+    count: u32
+}
+
+fn Bits.take(mut b: Bits, n: u32) -> u64 fails { Fault } {
+    while b.count < n {
+        if b.at >= b.data.len() { fail fault("unexpected end of DEFLATE stream") }
+        b.held = b.held | (b.data[b.at].to_u64() << b.count)
+        b.at += 1
+        b.count += 8
+    }
+    let out = b.held & ((1u64 << n) - 1)
+    b.held = b.held >> n
+    b.count -= n
+    out
+}
+
+/// Codes of a Huffman tree by their length.
+struct Codes {
+    counts: [u32; 16]
+    symbols: Vec<u32>
+    longest: u64
+}
+
+fn Codes.of(lengths: [u8]) -> Codes fails { Fault } {
+    let counts: [u32; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let longest: u64 = 0
+    for n in lengths {
+        if n == 0 { continue }
+        counts[n.to_u64()] += 1
+        longest = std.num.max(longest, n.to_u64())
+    }
+    let left: i64 = 1
+    let symbols = Vec.new<u32>()
+    for n in 1..longest + 1 {
+        left = left * 2 - counts[n].to_i64()
+        if left < 0 { fail fault("over-subscribed DEFLATE Huffman tree") }
+        for i in 0..lengths.len() {
+            if lengths[i].to_u64() == n { symbols.push(i.to_u32()) }
+        }
+    }
+    Codes { counts, symbols, longest }
+}
+
+fn Codes.next(c: Codes, mut b: Bits) -> u64 fails { Fault } {
+    if c.longest == 0 { fail fault("empty DEFLATE Huffman tree") }
+    let code: u64 = 0
+    let first: u64 = 0
+    let index: u64 = 0
+    for n in 1..c.longest + 1 {
+        code = code | b.take(1)?
+        let count = c.counts[n].to_u64()
+        if code < first + count { return c.symbols[index + code - first].to_u64() }
+        index += count
+        first = (first + count) * 2
+        code = code * 2
+    }
+    fail fault("invalid DEFLATE Huffman code")
+}
+
+const LENGTH_ORDER: [u8; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
+
+/// The codes that a block brings along, for lengths and for distances.
+fn Bits.own_codes(mut b: Bits) -> (Codes, Codes) fails { Fault } {
+    let (lits, dists, n) = (b.take(5)? + 257, b.take(5)? + 1, b.take(4)? + 4)
+    if lits > 286 || dists > 30 { fail fault("DEFLATE dynamic Huffman header out of range") }
+    let short = Vec.filled<u8>(19, 0)
+    for i in 0..n { short[LENGTH_ORDER[i].to_u64()] = b.take(3)?.to_u8() }
+    let codes = Codes.of(short)?
+    let all = Vec.with_capacity<u8>(lits + dists)
+    while all.len() < lits + dists {
+        let s = codes.next(mut b)?
+        if s < 16 {
+            all.push(s.to_u8())
+            continue
+        }
+        if s == 16 && all.is_empty() { fail fault("DEFLATE repeat code 16 with no previous length") }
+        let (value, times, what): (u8, u64, str) = match s {
+            16 => (all[all.len() - 1], b.take(2)? + 3, "code")
+            17 => (0, b.take(3)? + 3, "zero")
+            _ => (0, b.take(7)? + 11, "long zero")
+        }
+        if all.len() + times > lits + dists { fail fault("DEFLATE $what length repeat overflow") }
+        for _ in 0..times { all.push(value) }
+    }
+    (Codes.of(all.view_of()[..lits])?, Codes.of(all.view_of()[lits..])?)
+}
+
+fn fixed_codes() -> (Codes, Codes) fails { Fault } {
+    let lits = Vec.with_capacity<u8>(288)
+    for i in 0..288 { lits.push(if i < 144 { 8 } else if i < 256 { 9 } else if i < 280 { 7 } else { 8 }) }
+    (Codes.of(lits)?, Codes.of(Vec.filled<u8>(32, 5))?)
+}
+
+/// Unpack raw DEFLATE data into at most `max_bytes`.
+fn inflate(data: [u8], max_bytes: u64) -> Vec<u8> fails { Fault } {
+    let b = Bits { data: data.to_vec(), at: 0, held: 0, count: 0 }
+    let out = Vec.new<u8>()
+    let is_last = false
+    while !is_last {
+        is_last = b.take(1)? != 0
+        let (lits, dists) = match b.take(2)? {
+            0 => {
+                b.copy_block(mut out, max_bytes)?
+                continue
+            }
+            1 => fixed_codes()?
+            2 => b.own_codes()?
+            _ => fail fault("invalid DEFLATE block type 3")
+        }
+        loop {
+            let s = lits.next(mut b)?
+            if s == 256 { break }
+            if s < 256 {
+                if out.len() >= max_bytes { fail too_much(max_bytes) }
+                out.push(s.to_u8())
+                continue
+            }
+            let n = b.copy_length(s)?
+            let back = b.copy_distance(dists.next(mut b)?)?
+            if back > out.len() { fail fault("DEFLATE back-reference before start of output") }
+            if out.len() + n > max_bytes { fail too_much(max_bytes) }
+            for _ in 0..n { out.push(out[out.len() - back]) }
+        }
+    }
+    out
+}
+
+fn too_much(max_bytes: u64) -> Fault { fault("DEFLATE output exceeds max size ($max_bytes bytes)") }
+
+/// How many bytes the symbol `s` repeats: eight single lengths, then groups of four that double.
+fn Bits.copy_length(mut b: Bits, s: u64) -> u64 fails { Fault } {
+    if s > 285 { fail fault("invalid DEFLATE length symbol $s") }
+    if s == 285 { return 258 }
+    if s < 265 { return s - 254 }
+    let more = ((s - 261) / 4).to_u32()
+    3 + ((4 + (s - 261) % 4) << more) + b.take(more)?
+}
+
+/// How far back a copy starts.
+fn Bits.copy_distance(mut b: Bits, s: u64) -> u64 fails { Fault } {
+    if s > 29 { fail fault("invalid DEFLATE distance symbol $s") }
+    if s < 4 { return s + 1 }
+    let more = ((s - 2) / 2).to_u32()
+    1 + ((2 + s % 2) << more) + b.take(more)?
+}
+
+/// A block that is not compressed.
+fn Bits.copy_block(mut b: Bits, mut out: Vec<u8>, max_bytes: u64) fails { Fault } {
+    // It starts at a whole byte; what was read ahead goes back.
+    b.at -= (b.count / 8).to_u64()
+    b.held = 0
+    b.count = 0
+    if b.at + 4 > b.data.len() { fail fault("truncated DEFLATE stored block") }
+    let n = std.bytes.load_u16_le(b.data, b.at)
+    if std.bytes.load_u16_le(b.data, b.at + 2) != n ^ 0xFFFF { fail fault("DEFLATE stored block length complement mismatch") }
+    b.at += 4
+    if out.len() + n.to_u64() > max_bytes { fail too_much(max_bytes) }
+    if b.at + n.to_u64() > b.data.len() { fail fault("truncated DEFLATE stored block") }
+    for i in 0..n.to_u64() { out.push(b.data[b.at + i]) }
+    b.at += n.to_u64()
+}

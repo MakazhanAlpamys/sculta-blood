@@ -1,0 +1,97 @@
+namespace sculta
+
+/// The mesh as an OFF file, with colours if it has any.
+fn Mesh.off(m: Mesh) -> std.bytes.Bytes fails { Fault } {
+    if m.verts.is_empty() || m.faces.is_empty() { fail fault("cannot export empty mesh to OFF") }
+    let colors = m.vertex_colors()
+    let out = std.bytes.Bytes.new()
+    out.push_str("${if colors is .Some(_) { "COFF" } else { "OFF" }}\n${m.verts.len()} ${m.faces.len()} 0\n")
+    m.put_vertex_lines(colors, mut out)
+    for f in 0..m.faces.len() { put_ring_line(m.corners(f), mut out) }
+    out
+}
+
+/// A colour in an OFF file: fractions, or whole numbers up to 255.
+fn off_color(words: [str]) -> Option<[f32; 4]> {
+    if words.len() < 3 { return .None }
+    let c: [f64; 4] = [0.0, 0.0, 0.0, -1.0]
+    for k in 0..3 { c[k] = std.num.parse_f64(words[k]) ?? return .None }
+    if words.len() > 3 { c[3] = std.num.parse_f64(words[3]) ?? -1.0 }
+    if !c[0].is_finite() || !c[1].is_finite() || !c[2].is_finite() { return .None }
+    let scale: f64 = if c[0] > 1.0 || c[1] > 1.0 || c[2] > 1.0 || c[3] > 1.0 { 1.0 / 255.0 } else { 1.0 }
+    let alpha: f32 = if c[3] < 0.0 || !c[3].is_finite() { 1.0 } else { (c[3] * scale).to_f32() }
+    .Some([unit32((c[0] * scale).to_f32()), unit32((c[1] * scale).to_f32()), unit32((c[2] * scale).to_f32()), unit32(alpha)])
+}
+
+/// The lines of a file that say something, as words.
+struct WordLines {
+    lines: Vec<str>
+    at: u64
+}
+
+fn WordLines.next(mut w: WordLines, missing: str) -> Vec<str> fails { Fault } {
+    while w.at < w.lines.len() {
+        let line = w.lines[w.at].clone()
+        w.at += 1
+        let end = line.find("#") ?? line.len()
+        let words = words_in(line[0..end], false)
+        if !words.is_empty() { return words }
+    }
+    fail fault(missing)
+}
+
+/// A number in an OFF file.
+fn off_number(word: str, what: str) -> f64 fails { Fault } { std.num.parse_f64(word) catch { std.Malformed { .. } => fail fault("OFF $what: invalid float literal") } }
+
+/// Read a mesh from an OFF file, with the letters for colours, normals and a fourth coordinate in front.
+fn read_off(bytes: [u8]) -> Mesh fails { Fault } {
+    if bytes.len() > MAX_IMPORT { fail fault("OFF exceeds max size ($MAX_IMPORT bytes)") }
+    let text = std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => fail fault("OFF invalid UTF-8: ${utf8_error(bytes)}") }
+    let w = WordLines { lines: text.split("\n"), at: 0 }
+    let first = w.next("OFF file is empty")?
+    let counts = first.clone()
+    let kind = ""
+    if first[0].ends_with("OFF") {
+        kind = first[0][0..first[0].len() - 3].clone()
+        counts = first.slice(1, first.len())
+        if counts.len() < 2 { counts = w.next("OFF missing vertex/face count line")? }
+    }
+    if counts.len() < 2 { fail fault("OFF count line must contain vertex and face counts") }
+    let points = read_count(counts[0], std.u64.MAX, "OFF vertex count")?
+    let faces = read_count(counts[1], std.u64.MAX, "OFF face count")?
+    if points > MAX_FACES * 3 { fail fault("OFF exceeds max vertex budget (${MAX_FACES * 3})") }
+    if faces > MAX_FACES { fail fault("OFF exceeds max face budget ($MAX_FACES)") }
+    let is_colored = kind.contains("C")
+    let least: u64 = if kind.contains("4") { 4 } else { 3 }
+    let c = ColoredPoints.new()
+    for _ in 0..points {
+        let t = w.next("truncated OFF vertex list")?
+        if t.len() < least { fail fault("OFF vertex line has fewer than 3 coordinates") }
+        let p = v3(off_number(t[0], "vertex x")?, off_number(t[1], "vertex y")?, off_number(t[2], "vertex z")?)
+        if least == 4 {
+            let h = off_number(t[3], "vertex w")?
+            if h.is_finite() && h.abs() > 1e-12 { p = v3(p.x / h, p.y / h, p.z / h) }
+        }
+        if !p.is_finite() { fail fault("OFF contains non-finite vertex coordinate") }
+        c.points.push(p)
+        let from = least + (if kind.contains("N") { 3 } else { 0 })
+        if is_colored { c.colors.push(if from <= t.len() { off_color(t.view_of()[from..]) } else { .None }) }
+    }
+    for _ in 0..faces {
+        let t = w.next("truncated OFF face list")?
+        let n = read_count(t[0], std.u64.MAX, "OFF face vertex count")?
+        if t.len() - 1 < n { fail fault("OFF face line missing vertex indices") }
+        let color: Option<[f32; 4]> = if t.len() >= n + 4 { off_color(t.view_of()[n + 1..]) } else { .None }
+        let ring = Vec.with_capacity<u64>(n)
+        for i in 1..n + 1 {
+            let v = read_count(t[i], std.u64.MAX, "OFF face index")?
+            if v >= points { fail fault("OFF face vertex index out of bounds") }
+            ring.push(v)
+        }
+        c.add(ring, color)
+    }
+    if c.mesh.faces.is_empty() { fail fault("OFF contained no valid faces") }
+    let m = move c.mesh
+    m.turn_outward_if_closed()
+    m
+}

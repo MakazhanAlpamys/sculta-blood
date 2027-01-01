@@ -1,0 +1,2 @@
+# flags: --allow-import-dir corpus/24-files
+a = load("../28-models/box.obj")

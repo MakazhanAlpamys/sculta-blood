@@ -1,0 +1,126 @@
+namespace sculta
+
+const LOCAL_MARK: u32 = 0x0403_4B50
+const CENTRAL_MARK: u32 = 0x0201_4B50
+const END_MARK: u32 = 0x0605_4B50
+
+/// A file in an archive.
+struct ZipEntry {
+    name: str
+    data: Vec<u8>
+}
+
+/// An archive that stores its files as they are.
+fn write_zip(files: [ZipEntry]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    let central = std.bytes.Bytes.new()
+    for f in files {
+        let at = out.len().to_u32()
+        let crc = std.hash.crc32(f.data)
+        out.push_u32_le(LOCAL_MARK)
+        out.push_u16_le(20)
+        out.resize(out.len() + 8, 0)
+        put_sizes(mut out, f, crc)
+        out.push_u16_le(0)
+        out.push_str(f.name)
+        out.push_bytes(f.data)
+        central.push_u32_le(CENTRAL_MARK)
+        central.push_u16_le(20)
+        central.push_u16_le(20)
+        central.resize(central.len() + 8, 0)
+        put_sizes(mut central, f, crc)
+        central.resize(central.len() + 12, 0)
+        central.push_u32_le(at)
+        central.push_str(f.name)
+    }
+    let start = out.len().to_u32()
+    out.push_bytes(central)
+    out.push_u32_le(END_MARK)
+    out.push_u32_le(0)
+    out.push_u16_le(files.len().to_u16())
+    out.push_u16_le(files.len().to_u16())
+    out.push_u32_le(central.len().to_u32())
+    out.push_u32_le(start)
+    out.push_u16_le(0)
+    out
+}
+
+fn put_sizes(mut out: std.bytes.Bytes, f: ZipEntry, crc: u32) {
+    out.push_u32_le(crc)
+    out.push_u32_le(f.data.len().to_u32())
+    out.push_u32_le(f.data.len().to_u32())
+    out.push_u16_le(f.name.len().to_u16())
+}
+
+fn zip_u16(b: [u8], at: u64) -> u64 fails { Fault } {
+    if at + 2 > b.len() { fail fault("truncated ZIP header") }
+    std.bytes.load_u16_le(b, at).to_u64()
+}
+
+fn zip_u32(b: [u8], at: u64) -> u64 fails { Fault } {
+    if at + 4 > b.len() { fail fault("truncated ZIP header") }
+    std.bytes.load_u32_le(b, at).to_u64()
+}
+
+/// The files of an archive, which together may not be larger than `max_bytes`.
+fn read_zip(b: [u8], max_bytes: u64) -> Vec<ZipEntry> fails { Fault } {
+    if b.len() < 22 { fail fault("ZIP archive too short") }
+    // The list of files is at the end, before a comment.
+    let least = b.len().saturating_sub(22 + 65_535)
+    let end = b.len() - 22
+    while !(zip_u32(b, end)? == END_MARK.to_u64() && end + 22 + zip_u16(b, end + 20)? == b.len()) {
+        if end == least { fail fault("ZIP missing End of Central Directory record") }
+        end -= 1
+    }
+    let count = zip_u16(b, end + 10)?
+    let at = zip_u32(b, end + 16)?
+    let stop = at + zip_u32(b, end + 12)?
+    if stop > b.len() { fail fault("ZIP central directory out of bounds") }
+    let out = Vec.new<ZipEntry>()
+    let sum: u64 = 0
+    for _ in 0..count {
+        if at + 46 > stop || zip_u32(b, at)? != CENTRAL_MARK.to_u64() { fail fault("ZIP corrupt central directory entry") }
+        let name_end = at + 46 + zip_u16(b, at + 28)?
+        if name_end > stop { fail fault("ZIP entry filename out of bounds") }
+        let name = std.text.from_utf8_slice(b[at + 46..name_end]) catch { std.Malformed { .. } => fail fault("ZIP filename invalid UTF-8: ${utf8_error(b[at + 46..name_end])}") }
+        let entry = at
+        at = name_end + zip_u16(b, at + 30)? + zip_u16(b, at + 32)?
+        if name.ends_with("/") { continue }
+        let data = unpack_entry(b, entry, name, max_bytes, max_bytes.saturating_sub(sum))?
+        sum += data.len()
+        out.push(ZipEntry { name, data })
+    }
+    out
+}
+
+/// The contents of the file whose entry in the list is at `entry`.
+fn unpack_entry(b: [u8], entry: u64, name: str, max_bytes: u64, room: u64) -> Vec<u8> fails { Fault } {
+    let method = zip_u16(b, entry + 10)?
+    let crc = std.bytes.load_u32_le(b, entry + 16)
+    let size = zip_u32(b, entry + 24)?
+    let local = zip_u32(b, entry + 42)?
+    if size > room { fail fault("ZIP entry '$name' exceeds decompressed size budget ($max_bytes bytes)") }
+    if local + 30 > b.len() || zip_u32(b, local)? != LOCAL_MARK.to_u64() { fail fault("ZIP corrupt local header for '$name'") }
+    let from = local + 30 + zip_u16(b, local + 26)? + zip_u16(b, local + 28)?
+    let to = from + zip_u32(b, entry + 20)?
+    if to > b.len() { fail fault("ZIP data slice out of bounds for '$name'") }
+    let data = match method {
+        0 => b[from..to].to_vec()
+        8 => inflate(b[from..to], room)?
+        _ => fail fault("ZIP entry '$name' uses unsupported compression method $method (supported: Store=0, Deflate=8)")
+    }
+    if data.len() != size { fail fault("ZIP entry '$name' size mismatch: expected $size, got ${data.len()}") }
+    let real = std.hash.crc32(data)
+    if real != crc { fail fault("ZIP entry '$name' CRC-32 mismatch (expected 0x${hex32(crc)}, got 0x${hex32(real)})") }
+    data
+}
+
+/// Eight digits for a number.
+fn hex32(x: u32) -> str {
+    let out = ""
+    for i in 0..8 {
+        let d = ((x >> (28 - 4 * i).to_u32()) & 15).to_u64()
+        out.push("0123456789ABCDEF"[d..d + 1])
+    }
+    out
+}

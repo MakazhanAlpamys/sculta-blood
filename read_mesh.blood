@@ -144,12 +144,8 @@ fn is_helper_name(name: str) -> bool {
     (std.num.parse_u64(digits) ?? 0) > 0 && (std.num.parse_u64(digits) ?? 0) <= 4_294_967_295
 }
 
-/// Drop the material in front if no face has it, and turn the mesh outside out.
 fn GltfImport.close_mesh(mut g: GltfImport) {
-    if !g.mesh.materials.is_empty() && !g.mesh.faces.any({ f => f.mat == 0 }) {
-        let _ = g.mesh.materials.remove(0) catch { NotFound => Material {} }
-        for f in mut g.mesh.faces { f.mat -= 1 }
-    }
+    g.mesh.drop_unused_material()
     g.mesh.turn_outward_if_closed()
 }
 

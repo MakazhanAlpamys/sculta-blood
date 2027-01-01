@@ -1,4 +1,4 @@
-"""Random model files (GLB, glTF, OBJ, STL) for fuzz.py: many layouts that the formats allow, and broken ones."""
+"""Random model files (GLB, glTF, OBJ, STL, PLY, OFF, 3MF) for fuzz.py: many layouts that the formats allow, and broken ones."""
 import base64
 import json
 import math
@@ -353,4 +353,208 @@ def stl(r):
     return r.choice(["\n", "\r\n"]).join(lines).encode()
 
 
-WRITERS = {"glb": glb, "gltf": gltf, "obj": obj, "stl": stl}
+def damaged(r, lines, wrong):
+    """The lines, sometimes with one of them replaced, removed or doubled."""
+    if r.random() < 0.3:
+        i = r.randrange(len(lines))
+        lines[i:i + 1] = r.choice([[r.choice(wrong)], [], [lines[i]] * 2, [lines[i] + " 1"], [lines[i].rsplit(" ", 1)[0]]])
+    return lines
+
+
+PLY_TYPES = {"char": "b", "int8": "b", "uchar": "B", "uint8": "B", "short": "h", "int16": "h", "ushort": "H", "uint16": "H",
+             "int": "i", "int32": "i", "uint": "I", "uint32": "I", "float": "f", "float32": "f", "double": "d", "float64": "d"}
+
+
+def ply(r):
+    """Tables with the columns in any order, colours of points or faces, and columns that nobody knows."""
+    pts, tris = shape(r)
+    form = r.choice(["ascii", "binary_little_endian", "binary_big_endian"])
+    real, whole, short = r.choice(["float", "double", "float32", "float64"]), r.choice(["int", "uint", "int32", "uint32", "ushort", "short"]), r.choice(["uchar", "uint8", "int", "char"])
+    def paint():
+        kind = r.choice(["uchar", "uchar", "float", "ushort"])
+        names = r.choice([["red", "green", "blue"], ["red", "green", "blue", "alpha"], ["r", "g", "b"], ["green"], ["alpha"]])
+        return [(kind, n, lambda _, kind=kind: round(r.random(), 3) if kind == "float" else r.randrange(256)) for n in names]
+    points = [(real, "xyz"[k], lambda i, k=k: pts[i][k]) for k in range(3)]
+    if r.random() < 0.3:
+        points += [(real, n, lambda _: 0.5) for n in ("nx", "ny", "nz")]
+    if r.random() < 0.4:
+        points += paint()
+    if r.random() < 0.1:
+        points.append((("uchar", "int"), "groups", lambda _: [1, 2]))
+    if r.random() < 0.15:
+        r.shuffle(points)
+    faces = [((short, whole), r.choice(["vertex_indices", "vertex_indices", "vertex_index", "corners"]), lambda i: list(tris[i]))]
+    if r.random() < 0.3:
+        faces += paint()
+    if r.random() < 0.15:
+        faces.append((("uchar", "float"), "texcoord", lambda _: [0, 0.5, 1, 1, 0, 0]))
+    if r.random() < 0.15:
+        r.shuffle(faces)
+    tables = [("vertex", len(pts), points), ("face", len(tris), faces)]
+    if r.random() < 0.15:
+        tables.insert(r.randrange(3), ("edge", 2, [("int", "vertex1", lambda i: i), (("uchar", "short"), "more", lambda i: [7] * i)]))
+    head = [r.choice(["ply", "ply", "ply", "ply ", " ply"] if r.random() < 0.1 else ["ply"]), f"format {form} 1.0"]
+    if r.random() < 0.4:
+        head.append(r.choice(["comment made by hand", "obj_info x", "comment", ""]))
+    for name, count, fields in tables:
+        head.append(f"element {name} {count}")
+        head += [f"property {k} {n}" if isinstance(k, str) else f"property list {k[0]} {k[1]} {n}" for k, n, _ in fields]
+    head = damaged(r, head, ["format utf8 1.0", "format", "element", "element face", "element face x", "element vertex 99999999999", "element face 4294967296", "property", "property real x", "property list uchar", "property list uchar int", "property float", "end_header", "junk", "element vertex -3", "element vertex 2"]) if r.random() < 0.4 else head
+    body, lines = bytearray(), []
+    sign = ">" if form.endswith("big_endian") else "<"
+    clip = lambda kind, x: x if PLY_TYPES[kind] in "fd" else min(max(int(x), -128 if PLY_TYPES[kind] == "b" else 0), {"b": 127, "B": 255, "h": 32767, "H": 65535}.get(PLY_TYPES[kind], 2 ** 31 - 1))
+    digits = r.choice([6, 9, 17])
+    for _, count, fields in tables:
+        for i in range(count):
+            row = []
+            for kind, _, value in fields:
+                found = value(i)
+                kinds = [kind] if isinstance(kind, str) else [kind[0]] + [kind[1]] * len(found)
+                for k, x in zip(kinds, [found] if isinstance(kind, str) else [len(found)] + found):
+                    x = clip(k, x)
+                    row.append(f"{x:.{digits}g}" if isinstance(x, float) else str(x))
+                    body += struct.pack(sign + PLY_TYPES[k], x)
+            lines.append(" ".join(row))
+    end = r.choice(["\n", "\n", "\n", "\r\n"])
+    text = end.join(head + ["end_header"]) + end
+    if form == "ascii":
+        lines = damaged(r, lines, ["", "1 2", "nan 0 0", "1e999 0 0", "3 0 1 99999", "3 0 1 -1", "3 0 1 1.5", "x y z", "0", "-1 2", "2 0 1", "4 0 1 2"])
+        return (text + end.join(lines)).encode() + r.choice([b"", b"\n", b"\n", b"\xff" if r.random() < 0.2 else b" "])
+    if r.random() < 0.1:
+        body = body[:r.randrange(len(body))]
+    elif r.random() < 0.1:
+        at = r.randrange(len(body))
+        body[at:at + 4] = r.choice([b"\xff\xff\xff\xff", b"\0\0\xc0\x7f", b"\x7f\xc0\0\0", b"\0\0\0\0"])
+    return text.encode() + bytes(body)
+
+
+def off(r):
+    pts, tris = shape(r)
+    kind = r.choice(["", "", "", "C", "C", "N", "CN", "4", "C4", "ST", "4N"])
+    digits = r.choice([6, 9, 17])
+    style = r.choice(["whole", "parts", "mixed"])
+    def paint():
+        n = r.choice([3, 4])
+        if style == "whole" or style == "mixed" and r.random() < 0.5:
+            return [str(r.randrange(256)) for _ in range(n)]
+        return [f"{r.random():.3f}" for _ in range(n)]
+    lines = []
+    for p in pts:
+        h = r.choice([1, 1, 2, 0]) if "4" in kind else 1
+        row = [f"{c * (h or 1):.{digits}g}" for c in p] + ([str(h)] if "4" in kind else [])
+        lines.append(" ".join(row + (["0", "0", "1"] if "N" in kind else []) + (paint() if "C" in kind and r.random() < 0.97 else [])))
+    colored = r.random() < 0.3
+    lines += [" ".join(["3", *map(str, t), *(paint() if colored else [])]) for t in tris]
+    counts = f"{len(pts)} {len(tris)}" + r.choice([" 0", " 0", "", " x"])
+    head = r.choice([[kind + "OFF", counts], [kind + "OFF", counts], [f"{kind}OFF {counts}"], [counts], ["# made by hand", kind + "OFF", "", counts + " # counts"], [kind + "OFF 5", counts]])
+    lines = damaged(r, head + lines, ["", "1 2", "nan 0 0", "3 0 1 99999", "3 0 1 -1", "3 0 1 1.5", "x y z", "0", "2 0 1", "4 0 1 2 3", "OFF", "OFF BINARY", "9999999999 1 0", "3 0 1 2 0.5 0.5", "1 9999999999", "3 0 1 2 x y z"])
+    return r.choice(["\n", "\n", "\r\n"]).join(lines).encode() + r.choice([b"", b"\n", b"\xff" if r.random() < 0.2 else b"\n"])
+
+
+def zipped(r, files):
+    """A ZIP archive, written by hand because broken ones are needed too."""
+    out, table = bytearray(), bytearray()
+    for name, data in files:
+        method = r.choice([0, 8, 8, 8])
+        press = zlib.compressobj(r.choice([1, 6, 9]), zlib.DEFLATED, -15, 8, r.choice([zlib.Z_DEFAULT_STRATEGY, zlib.Z_DEFAULT_STRATEGY, zlib.Z_FIXED, zlib.Z_HUFFMAN_ONLY]))
+        packed = press.compress(data) + press.flush() if method else data
+        crc, size = zlib.crc32(data), len(data)
+        if r.random() < 0.02:
+            crc ^= 1
+        if r.random() < 0.02:
+            size += r.choice([-1, 1, 2 ** 30])
+        if r.random() < 0.02:
+            method = r.choice([9, 12, 14])
+        if r.random() < 0.03 and packed:
+            at = r.randrange(len(packed))
+            packed = packed[:at] + bytes([r.randrange(256)]) + packed[at + 1:]
+        label, extra = name.encode(), b"\1\0\4\0abcd" if r.random() < 0.1 else b""
+        late = r.random() < 0.1  # The sizes come after the data.
+        sizes = struct.pack("<III", crc, len(packed), size)
+        offset = len(out)
+        out += struct.pack("<IHHHHH", 0x04034B50, 20, 8 if late else 0, method, 0, 33) + (bytes(12) if late else sizes) + struct.pack("<HH", len(label), len(extra)) + label + extra + packed
+        if late:
+            out += struct.pack("<I", 0x08074B50) + sizes
+        table += struct.pack("<IHHHHHH", 0x02014B50, 20, 20, 8 if late else 0, method, 0, 33) + sizes + struct.pack("<HHHHHII", len(label), len(extra), 0, 0, 0, 0, offset) + label + extra
+    note = b"a note" if r.random() < 0.1 else b""
+    return bytes(out + table + struct.pack("<IHHHHIIH", 0x06054B50, 0, 0, len(files), len(files), len(table), len(out), len(note)) + note)
+
+
+def threemf(r):
+    """Objects, parts made of other objects, materials of both kinds, and some models in other files."""
+    prefix = r.choice(["", "", "", "m:", "core:"])
+    groups = []  # For every group: the number and how many colours it has.
+    out, number = [], 1
+    for _ in range(r.choice([0, 0, 1, 2])):
+        n = r.randint(1, 4)
+        color = lambda: "#" + "".join(r.choice("0123456789abcdefABCDEF") for _ in range(r.choice([6, 8, 6, 8, 6, 8, 3])))
+        if r.random() < 0.6:
+            out.append(f'<basematerials id="{number}">' + "".join(f'<base name="{r.choice(["Red", "blue &amp; green", "", "Red", "&#x42;ox"])}" displaycolor="{color()}"/>' for _ in range(n)) + "</basematerials>")
+        else:
+            out.append(f'<m:colorgroup id="{number}">' + "".join(f'<m:color color="{color()}"/>' for _ in range(n)) + "</m:colorgroup>")
+        groups.append((number, n))
+        number += 1
+    def look(corners):
+        if not groups or r.random() < 0.4:
+            return ""
+        g, n = r.choice(groups)
+        pick = lambda: r.randrange(n + (r.random() < 0.05))
+        if not corners:
+            return f' pid="{g}" pindex="{pick()}"'
+        return f' pid="{g}" p1="{pick()}"' + (f' p2="{pick()}" p3="{pick()}"' if r.random() < 0.3 else "")
+    def turn():
+        if r.random() < 0.5:
+            return ""
+        a = r.choice([0, 0, math.pi / 6, math.pi / 2])
+        c, s, k = math.cos(a), math.sin(a), r.choice([1, 1, 2, -1])
+        m = [c * k, s, 0, -s * k, c, 0, 0, 0, 1, r.randint(-5, 5), r.randint(-5, 5), 0.5]
+        text = " ".join(f"{x:.6g}" for x in m)
+        return f' transform="{r.choice([text] * 90 + [text + " 1", text[:9], "a b", "", text.replace("0.5", "inf")])}"'
+    def label():
+        return r.choice(["", "", f' name="{r.choice(["thing", "a b", "Box", "thing", "&lt;x&gt;", "деталь", ""])}"'])
+    objects = []
+    for _ in range(r.choice([1, 1, 1, 2, 3])):
+        pts, tris = shape(r)
+        digits = r.choice([6, 9, 17])
+        rows = "".join("<vertex " + " ".join(f'{n}="{c:.{digits}g}"' for n, c in zip("xyz", p)) + "/>" for p in pts)
+        faces = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"{look(True)}/>' for a, b, c in tris)
+        out.append(f'<object id="{number}" type="{r.choice(["model", "model", "model", "support", "other"])}"{label()}{look(False)}><mesh><vertices>{rows}</vertices><triangles>{faces}</triangles></mesh></object>')
+        objects.append(number)
+        number += 1
+    other = r.random() < 0.15  # Some objects are in a file of their own, as slicers write them.
+    for _ in range(r.choice([0, 0, 1, 2]) or other):
+        where = lambda: f' p:path="{r.choice(["/", "", "/"])}{r.choice(["3D/Objects/part_1.model"] * 9 + ["3d/objects/PART_1.model", "3D/none.model"])}"' if other and r.random() < 0.7 else ""
+        parts = "".join(f'<component{where()} objectid="{r.choice(objects + [number] * (r.random() < 0.05))}"{turn()}/>' for _ in range(r.randint(1, 3)))
+        out.append(f'<object id="{number}"{label()}><components>{parts}</components></object>')
+        objects.append(number)
+        number += 1
+    items = "".join(f'<item objectid="{r.choice(objects + [99] * (r.random() < 0.03))}"{turn()}{r.choice(["", "", "", " printable=\"0\""])}/>' for _ in range(r.choice([0, 1, 1, 1, 2, 3])))
+    unit = r.choice(["", ' unit="millimeter"', ' unit="millimeter"', ' unit="inch"', ' unit="centimeter"', ' unit="meter"', ' unit="micron"', ' unit="foot"', ' unit="yard"'])
+    space = r.choice(["", "\n", "\n  ", "<!-- a > b -->"])
+    text = '<?xml version="1.0" encoding="UTF-8"?>' * (r.random() < 0.9) + space + f'<model{unit} xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02">' + space + f'<metadata name="Title">a &amp; b</metadata><resources>{space.join(out)}</resources><build>{items}</build></model>'
+    if prefix == "core:":
+        for tag in ("model", "resources", "object", "mesh", "vertices", "vertex", "triangles", "triangle", "build", "item"):
+            text = text.replace(f"<{tag} ", f"<core:{tag} ").replace(f"<{tag}>", f"<core:{tag}>").replace(f"</{tag}>", f"</core:{tag}>")
+    if r.random() < 0.15:
+        at = r.randrange(len(text))
+        text = text[:at] + r.choice(["", "<", ">", '"', "&", "&#0;", "/", " ", "'", "&#xD800;", "-"]) + text[at + 1:]
+    name = r.choice(["3D/3dmodel.model", "3D/3dmodel.model", "3D/3dmodel.model", "3d/other.model", "thing.MODEL", "3D/thing.xml"])
+    files = [("[Content_Types].xml", b'<?xml version="1.0"?><Types/>')] * (r.random() < 0.8)
+    if r.random() < 0.8:
+        target = r.choice(["/", ""]) + r.choice([name, name, name, "3D/nowhere.model"])
+        files.append(("_rels/.rels", f'<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="{target}" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'.encode()))
+    files.append((name, text.encode()))
+    if other:
+        pts, tris = shape(r)
+        rows = "".join(f'<vertex x="{x:.6g}" y="{y:.6g}" z="{z:.6g}"/>' for x, y, z in pts)
+        faces = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in tris)
+        files.append(("3D/Objects/part_1.model", f'<model unit="{r.choice(["millimeter", "inch"])}"><resources><object id="{r.choice(objects)}" name="far"><mesh><vertices>{rows}</vertices><triangles>{faces}</triangles></mesh></object></resources><build/></model>'.encode()))
+    if r.random() < 0.1:
+        r.shuffle(files)
+    data = zipped(r, files)
+    if r.random() < 0.04:
+        data = data[:r.randrange(len(data))]
+    return data
+
+
+WRITERS = {"glb": glb, "gltf": gltf, "obj": obj, "stl": stl, "ply": ply, "off": off, "3mf": threemf}

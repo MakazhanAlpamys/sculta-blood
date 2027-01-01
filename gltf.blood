@@ -295,7 +295,7 @@ fn Pack.extras(p: Pack, numbers: [u64]) -> str {
 }
 
 /// Add a mesh. `None` if it has no triangles.
-fn Gltf.put_mesh(mut g: Gltf, m: Mesh, name: str, k: f64, style: BoundsStyle) -> Option<u64> needs { Libm } {
+fn Gltf.put_mesh(mut g: Gltf, m: Mesh, name: str, k: f64, style: BoundsStyle) -> Option<u64> needs { Libm } fails { Fault } {
     let packs = m.packs(k)
     if packs.is_empty() { return .None }
     let (numbers, surfaces) = number_surfaces(m, packs, k)
@@ -304,6 +304,8 @@ fn Gltf.put_mesh(mut g: Gltf, m: Mesh, name: str, k: f64, style: BoundsStyle) ->
     let is_listed = style == .Short && !m.materials.is_empty()
     if is_listed { g.put_slots(m, packs) }
     for p in packs {
+        // On this route upstream reads its own JSON again, where an infinite bound is a mistake.
+        if style == .Short && !p.has_finite_bounds() { fail fault("operation failed: glTF JSON: expected value") }
         let slot: Option<u64> = if is_listed { .Some(p.mat) } else { g.slot_of(m.materials.get_cloned(p.mat), p.is_see_through(), !p.uvs.is_empty()) }
         parts.push(g.put_pack(p, slot, p.extras(numbers), style))
     }

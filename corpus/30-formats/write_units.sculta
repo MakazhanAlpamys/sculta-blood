@@ -1,0 +1,2 @@
+units("in")
+a = cyl(0.5, 2, segs=9) | cut(box(0.3, 0.3, 5))

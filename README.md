@@ -10,13 +10,13 @@ door = box(0.9, 0.4, 2, at=(0.8, 0, 0), z0=0)
 
 ```
 sculta eval wall.sculta                          # check the parts and print their statistics
-sculta eval wall.sculta --scene --out wall.glb   # also export them; .stl and .obj work too
+sculta eval wall.sculta --scene --out wall.glb   # also export them; .gltf .stl .obj .3mf .ply .off work too
 sculta render wall.sculta --scene --out wall.png # draw a preview; see --view and --mode
 sculta lint wall.sculta                          # look for probable mistakes and for parts that collide
 sculta spec                                      # describe the language; also: sculta spec patterns
 ```
 
-Scripts can load `.glb`, `.gltf`, `.obj` and `.stl` files with `load`, `load_scene` and `load_solid`.
+Scripts can load `.glb`, `.gltf`, `.obj`, `.stl`, `.3mf`, `.ply` and `.off` files with `load`, `load_scene` and `load_solid`.
 
 `sculta mcp` serves the engine to a coding agent with the Model Context Protocol over standard input and output. The
 agent gets the tools `eval`, `inspect`, `tx` and `export` for one scene that it changes step by step:
