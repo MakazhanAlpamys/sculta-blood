@@ -1,0 +1,2 @@
+a = box(2, 2, 2) | bevel(all, 0.4, segs=4, shape=0.3)
+b = box(2, 2, 2) | bevel(sharp, 0.4, segs=5, shape=0.3) | move(4, 0, 0)

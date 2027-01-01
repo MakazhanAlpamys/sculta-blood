@@ -72,7 +72,6 @@ How the code is laid out:
 - Queries: `queries` dispatches; `instances`, `section`, `gap` + `search` (clearance), `features` + `facts`, `chords`.
 
 Known differences:
-- Not there, and refused with a message: `bevel(shape=)` on edges other than rims and uprights.
 - Above 100 000 triangles in one box tree the Rust library may pick medians in another way after 16 unlucky rounds.
   Not seen so far.
 
@@ -284,6 +283,16 @@ Done, with corpus folder and kind of `fuzz.py`:
   no difference. One known: after a number behind the `Z` of a path (`... Z 5 5`) upstream never returns; we end the path there.
 - The compact dialect, `--dialect compact` (`38-compact`, `compact`): `compact` (one command per line, on the same operations).
   2300 random scripts with `--files --text`: no difference. Combining a part of many faces with itself takes minutes in both.
+- `bevel(shape=)` on any edges (`39-profiles`, `profiles`): `profiled`. Edges get the profile of a superellipse, and corners a net
+  of quads that is relaxed like a soap film. What it cannot do goes to the usual bevel, as upstream does. 2200 random scripts:
+  two differences, both fixed. One was in a message (the hint about missing room also appears if only `segs=` was too high),
+  the other in the last bit of `pow`, see below.
+- `power.blood`: the `pow` of `ucrtbase.dll` gives another last bit than the one that upstream has linked statically, for 267 of
+  a million random pairs. All other functions of `Libm` agree (a million arguments each). Both are `pow.c` of Arm's
+  optimized-routines with tables of 256 entries; the static one fuses multiplications with additions. `power` does the same: of two
+  million pairs 14 differ, all with results above 1e222, which are left to the system's function.
+- `fuzz.py --bits` makes every part 1e11 times as large at the end, so that the files show all bits of the coordinates (GLB has
+  32-bit numbers and OBJ six decimals, which hid the above). 4000 scripts of 19 kinds: no difference.
 
 Known differences of phase 6:
 - The sign of a zero in the bounding box of `--json`, where some vertices have 0 and others -0 (8 of 6000 mirrored parts that
@@ -291,7 +300,6 @@ Known differences of phase 6:
   usual one of its copies. For the positions in a GLB the rule is known exactly (`Pack.bounds`: eight lanes, then the rest).
 - Coordinates above 1e154 in a PLY file with `double` columns: the square of a length is infinite there, and the normals and
   shared corners in the GLB can differ. An infinite bound is refused as in upstream, but without the column of its JSON.
-- `bevel(shape=)` other than 0.5 is refused on edges that are not rims or uprights of a prism (`bevel_pro.rs` upstream).
 - Repair hints ("fix line 3: ...") have a limit of 400 ms of real time, in upstream too. On a busy computer either program can
   give fewer of them: the reference did so in 1 of 200 runs of `17-messages/budget_three_lines_exact`, 12 at a time. When only
   `17-messages/budget_*` differ, run that folder alone.

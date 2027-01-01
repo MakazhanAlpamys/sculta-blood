@@ -1,0 +1,1 @@
+a = box(3, 2, 1) | bevel("between(front, right)", 0.4, segs=6, shape=0.65)

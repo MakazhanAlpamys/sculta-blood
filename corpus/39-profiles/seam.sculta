@@ -1,0 +1,2 @@
+a = box(3, 3, 1) | add(box(1, 1, 2) | move(0, 0, 0.5)) | bevel(seam, 0.1, segs=4, shape=0.7)
+b = box(3, 3, 1) | cut(cyl(0.6, 3, segs=16)) | bevel("between(top, sides)", 0.08, segs=3, shape=0.8) | move(5, 0, 0)

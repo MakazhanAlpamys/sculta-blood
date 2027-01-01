@@ -6,7 +6,7 @@ const GRID_INK: [u8; 3] = [224, 230, 240]
 /// 1, 2 or 5 times a power of ten, near `x`.
 fn round_step(x: f64) -> f64 needs { Libm } {
     if !x.is_finite() || x <= 0.0 { return 1.0 }
-    let unit = Libm.pow(10.0, Libm.log10(x).floor())
+    let unit = power(10.0, Libm.log10(x).floor())
     let k = x / unit
     (if k <= 1.5 { 1.0 } else if k <= 3.5 { 2.0 } else if k <= 7.5 { 5.0 } else { 10.0 }) * unit
 }

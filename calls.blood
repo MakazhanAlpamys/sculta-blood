@@ -96,7 +96,7 @@ fn maths(name: str, a: Args) -> Option<f64> needs { Libm } fails { Fault } {
         }
         "pow" => {
             let x = a.num(0, ["base"])?
-            Libm.pow(x, a.num(1, ["exp"])?)
+            power(x, a.num(1, ["exp"])?)
         }
         "rand" => {
             let i = seed_arg(a.num(0, ["i"])?, "i", ctx)?

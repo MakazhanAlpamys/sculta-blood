@@ -1,0 +1,1 @@
+a = sphere(0.5, segs=12) | add(cone(0.125, 0.125, 0.488894, segs=24) | move(0.2, -0.75, -0.25)) | add(box(1.361, 1.25, 1.2)) | bevel("between(top, sides)", 0.0183, segs=40, shape=0.25)

@@ -8,6 +8,8 @@ With --files, and always for the kind `exports`, the exported files are compared
 --pictures, three previews with random options are compared. With --lint, and always for the kind
 `assembly`, the findings of `lint` and the JSON of `eval` have to be equal character by character.
 With --resize the parts of a script are made much larger or smaller and then changed again.
+With --bits they are made 1e11 times as large at the end, so that the files, which have 32-bit
+numbers or six decimals, show every bit of the coordinates.
 The kind `mistakes` damages scripts to compare messages, and `sessions` sends random calls to both
 MCP servers. `conversions` runs random `convert` and
 `inspect` commands on random models. The kind `models` writes files with `models.py` and loads them.
@@ -26,7 +28,8 @@ if "--exact" in sys.argv:
 MODELS = pathlib.Path(tempfile.gettempdir()) / f"sculta-models-{os.getpid()}"
 
 TEXT = "--text" in sys.argv or "mistakes" in sys.argv
-FILES = "--files" in sys.argv or "exports" in sys.argv
+BITS = "--bits" in sys.argv
+FILES = BITS or "--files" in sys.argv or "exports" in sys.argv
 PICTURES = "--pictures" in sys.argv
 LINT = "--lint" in sys.argv or "assembly" in sys.argv
 RESIZE = "--resize" in sys.argv
@@ -129,6 +132,21 @@ def bevel(r):
         text += f'\n  | bevel("{r.choice(EDGES)}", {abs(num(r, 0.05 * size, size)) or size}'
         if r.random() < 0.7: text += f", segs={r.choice([1, 2, 3, 4, 6, 8, 12])}"
         text += ")"
+    return text + "\n"
+
+def profiles(r):
+    """Bevels with other shapes than a circle, on parts with several materials and with places on a picture."""
+    text, size = hollow(r).split("\n  | shell")[0].split("\n  | solidify")[0], 1
+    if r.random() < 0.4:
+        text = "a = " + r.choice(["box(2, 3, 1)", "box(2, 2, 2)", "cyl(1, 2, segs=6)", "cyl(1, 1, segs=12)", "cone(1, 0.4, 1, segs=5)", "cone(1, 0, 1, segs=4)", "icosphere(1)", "box(1, 1, 1) | rot(20, 30, 40)", "wedge(2, 1, 1)",
+                                  "extrude2d([(0, 0), (3, 0), (3, 1), (1, 1), (1, 3), (0, 3)], 0, 1)", "box(2, 2, 1) | cut(box(1, 1, 3) | move(1, 1, 0))", "box(3, 3, 1) | add(box(1, 1, 2) | move(0, 0, 0.5))", "gear(teeth=8, module=0.5, h=1)"])
+    if "40" in text: size *= 40
+    if "0.05" in text: size *= 0.05
+    if r.random() < 0.3:
+        text += r.choice([" | mat(\"m\", color=(1, 0, 0), faces=\"top\")", " | uv()", " | box_uv()", " | mat(\"m\", color=(1, 0, 0), faces=\"sides\") | uv()", " | vcolor((1, 0, 0), faces=\"top\")", " | uv(fn=(p, n) -> (p[0], p[1]))"])
+    for _ in range(r.choice([1, 1, 1, 2])):
+        edges = r.choice(EDGES + ["sharp", "sharp", "all", "between(top, sides)", "between(sides, sides)", "sharp:50", "on(top)"])
+        text += f"\n  | bevel(\"{edges}\", {round(size * r.choice([0.02, 0.05, 0.1, 0.2, 0.3, 0.5, 1]) * r.uniform(0.5, 1), 4)}, segs={r.choice([1, 2, 3, 4, 5, 6, 8, 12, 40])}, shape={r.choice([0.25, 0.3, 0.1, 0.7, 0.9, 0.499, round(r.uniform(0.01, 0.99), 3)])})"
     return text + "\n"
 
 def path(r, size, n):
@@ -805,6 +823,14 @@ COMMANDS = (conversions, cameras, blueprints)
 SIZES = [1000, 1000, 25.4, 0.001, 300.7]
 
 
+def enlarge(script):
+    """Make all parts that the script leaves 1e11 times as large."""
+    made = script.read_text(encoding="utf-8")
+    if "--dialect" not in made:
+        listed = [name for name in run(ORACLE, script)["parts"] or {} if name.isidentifier()]
+        script.write_text("\n".join([made.rstrip()] + [f"{name} = {name} | scale(1e11)" for name in listed]) + "\n", encoding="utf-8")
+
+
 def resized(script, r, k=None):
     """The script with its parts in another size, as models in millimetres have, and with more operations on them."""
     k = k or r.choice(SIZES)
@@ -823,6 +849,8 @@ def check(script):
         return None, compare_session(script)
     if script.suffix == ".args":
         return None, compare_commands(script)
+    if BITS:
+        enlarge(script)
     want = run(ORACLE, script, TEXT)
     out = diff(want, run(OURS, script, TEXT)) + (compare_files(script, TEXT) if FILES else [])
     if PICTURES:
@@ -832,7 +860,7 @@ def check(script):
         out += compare_lint(script, "--no-strict " + random.Random(script.stem).choice(parity.LINTS)) + compare_lint(script, "")
     return want["exit"], out
 
-KINDS = {"models": models, "cameras": cameras, "compact": compact, "blueprints": blueprints, "unwraps": unwraps, "booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "warps": warps, "remakes": remakes, "drawings": drawings, "queries": queries, "fits": fits, "exports": exports, "coats": coats, "bisect": bisect,
+KINDS = {"models": models, "cameras": cameras, "compact": compact, "profiles": profiles, "blueprints": blueprints, "unwraps": unwraps, "booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "warps": warps, "remakes": remakes, "drawings": drawings, "queries": queries, "fits": fits, "exports": exports, "coats": coats, "bisect": bisect,
          "assembly": assembly, "mistakes": mistakes, "sessions": sessions, "conversions": conversions}
 
 def main():

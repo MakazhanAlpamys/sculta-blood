@@ -1,0 +1,50 @@
+{
+ "exit": 0,
+ "ok": true,
+ "parts": {
+  "a": {
+   "bbox_max": [
+    1.5002108555415719,
+    1.0,
+    0.5
+   ],
+   "bbox_min": [
+    -1.5,
+    -1.0002108555415719,
+    -0.5
+   ],
+   "boundary_edges": 0,
+   "components": 1,
+   "consistent_winding": true,
+   "degenerate_faces": 0,
+   "edges": 45,
+   "euler": 2,
+   "faces": 22,
+   "genus": 0,
+   "nan_verts": 0,
+   "non_manifold_edges": 0,
+   "non_manifold_verts": 0,
+   "signed_volume": 5.869740613644297,
+   "size": [
+    3.000210855541572,
+    2.000210855541572,
+    1.0
+   ],
+   "surface_area": 20.93513322555772,
+   "tags": {
+    "back": 1,
+    "bevel": 15,
+    "bevel_corner": 1,
+    "bottom": 1,
+    "front": 1,
+    "left": 1,
+    "right": 1,
+    "top": 1
+   },
+   "tris": 46,
+   "verts": 25,
+   "volume": 5.869740613644297,
+   "watertight": true
+  }
+ }
+}

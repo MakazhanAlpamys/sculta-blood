@@ -1,0 +1,1 @@
+a = box(3, 2, 1) | rot(10, 20, 30) | bevel(all, 0.2, segs=32, shape=0.7)

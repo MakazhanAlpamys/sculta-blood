@@ -1,0 +1,595 @@
+namespace sculta
+
+/// Builds a mesh whose chosen edges are rounded along a superellipse. Where three or more of them
+/// meet, a net of quads fills the corner.
+struct Rounder {
+    out: Mesh
+    /// Where every new vertex comes from, how far it moves for a width of 1, and its face's normal.
+    from: Vec<V3>
+    rate: Vec<V3>
+    normal: Vec<V3>
+    /// The one or two new vertices of an old vertex in a face.
+    slots: Map<(u32, u32), (u32, u32)>
+    /// Pairs of vertices that are joined by a straight line.
+    straight: Set<(u32, u32)>
+    rails: Map<(u32, u32), Vec<u32>>
+    /// Triangles that are left where a single edge ends, with their material.
+    caps: Vec<([u32; 3], u16)>
+    joints: Vec<Joint>
+    profile: Vec<P2>
+    shape: f64
+    op: u32
+}
+
+/// A vertex where three or more chosen edges meet.
+struct Joint {
+    vertex: u32
+    /// The face and the new vertex of every sector around it.
+    faces: Vec<u32>
+    corners: Vec<u32>
+}
+
+/// What fails here is done by the usual bevel instead, so nobody reads why.
+fn no_profile() -> BadShape { BadShape { why: "" } }
+
+fn Rounder.segs(r: Rounder) -> u64 { r.profile.len() - 1 }
+
+fn Rounder.add(mut r: Rounder, p: V3, rate: V3, normal: V3) -> u32 {
+    r.from.push(p)
+    r.rate.push(rate)
+    r.normal.push(normal)
+    (r.from.len() - 1).to_u32()
+}
+
+/// Keep a vertex in place for all its faces.
+fn Rounder.stay(mut r: Rounder, m: Mesh, v: u32, fan: [Spoke2]) {
+    let id = r.add(m.at(v), ZERO, ZERO)
+    for s in fan { r.slots.insert((s.face, v), (id, id)) }
+}
+
+/// A closed solid that has a volume worth the name.
+fn Mesh.is_valid_solid(m: Mesh) -> bool {
+    let c = m.closure()
+    c.0 && c.2 == 0 && !m.stats().has_no_volume()
+}
+
+/// Round the edges by at most `width`, and say by how much. Fails for corners that this cannot do.
+fn Mesh.round_edges(m: Mesh, edges: [(u32, u32)], width: f64, segs: u64, shape: f64, op: u32) -> (Mesh, f64) needs { Libm } fails { BadShape } {
+    if !m.is_valid_solid() { fail no_profile() }
+    let normals = Vec.with_capacity<V3>(m.faces.len())
+    for f in 0..m.faces.len() { normals.push(m.normal(f)) }
+    let spokes = m.all_spokes()
+    let r = Rounder { out: Mesh.new(), from: [], rate: [], normal: [], slots: Map.new(), straight: Set.new(), rails: Map.new(), caps: [], joints: [], profile: edge_profile(segs, shape), shape, op }
+    r.out.dress_like(m)
+    r.out.tag_sets = m.tag_sets.clone()
+    // The chosen edges at every vertex, the first of them first.
+    let chosen = Set.new<(u32, u32)>()
+    let first = Vec.filled<Option<(u32, u32)>>(m.verts.len(), .None)
+    for e in edges {
+        if !chosen.insert(e) { fail no_profile() }
+        for v in [e.0, e.1] {
+            if first[v.to_u64()] is .None { first[v.to_u64()] = .Some(e) }
+        }
+    }
+    for v in 0..m.verts.len() {
+        let mine = spokes[v].view_of()
+        let .Some(e) = first[v] else {
+            r.stay(m, v.to_u32(), mine)
+            continue
+        }
+        if mine.len() < 3 { fail no_profile() }
+        let fan = in_order(mine)
+        if fan.is_empty() { fail no_profile() }
+        let cuts = Vec.new<u64>()
+        for i in 0..fan.len() {
+            if chosen.contains(edge_pair(v.to_u32(), fan[i].next)) { cuts.push(i) }
+        }
+        if cuts.is_empty() {
+            r.stay(m, v.to_u32(), fan)
+        } else if cuts.len() == 1 {
+            r.end_edge(m, normals, v.to_u32(), fan, cuts[0])?
+        } else {
+            r.move_sectors(m, normals, v.to_u32(), fan, cuts, e)
+        }
+    }
+    let room = r.room(m)
+    let used = width.min(room * (1.0 - 1e-4))
+    if !used.is_finite() || used <= 1e-12 { fail no_profile() }
+    for i in 0..r.from.len() { let _ = r.out.add_vert(r.from[i].add(r.rate[i].mul(used))) }
+    r.check_flips(m, normals)?
+    r.add_faces(m)?
+    for e in edges { r.add_strip(m, e, spokes[e.0.to_u64()])? }
+    let set = r.out.tag_set(["bevel_corner"])
+    for (c, mat) in r.caps.clone() { r.out.put_face(c, set, op, mat) }
+    for j in std.mem.take(mut r.joints) { r.fill_corner(m, normals, j, set)? }
+    let out = move r.out
+    out.weld((m.bounds().size().length() * 1e-9).max(1e-12).min(1e-8))
+    out.ensure_outward()
+    out.find_planes((out.bounds().size().length() * 1e-5).max(1e-7))
+    if !out.is_valid_solid() { fail no_profile() }
+    if out.find_crossing(FULL_BUDGET).0 == .Overlap && m.find_crossing(FULL_BUDGET).0 != .Overlap { fail no_profile() }
+    (move out, used)
+}
+
+/// The corners at every vertex, by the order of their faces.
+fn Mesh.all_spokes(m: Mesh) -> Vec<Vec<Spoke2>> {
+    let out = Vec.with_capacity<Vec<Spoke2>>(m.verts.len())
+    for _ in 0..m.verts.len() { out.push([]) }
+    for f in 0..m.faces.len() {
+        let ring = m.corners(f)
+        let n = ring.len()
+        for i in 0..n { out[ring[i].to_u64()].push(Spoke2 { face: f.to_u32(), prev: ring[(i + n - 1) % n], next: ring[(i + 1) % n], slot: (m.start(f) + i).to_u32() }) }
+    }
+    out
+}
+
+fn Mesh.put_face(mut m: Mesh, corners: [u32], set: u32, op: u32, mat: u16) {
+    m.add_face(corners, set, op, NO_SURFACE)
+    m.faces[m.faces.len() - 1].mat = mat
+}
+
+/// A single chosen edge ends at `v`, after spoke `s` of the fan. The vertex slides along the edges
+/// on both sides of it.
+fn Rounder.end_edge(mut r: Rounder, m: Mesh, normals: [V3], v: u32, fan: [Spoke2], s: u64) fails { BadShape } {
+    let d = fan.len()
+    let left = fan[s]
+    let right = fan[(s + 1) % d]
+    let p = m.at(v)
+    let along = m.at(left.next).sub(p)
+    let ends = [m.at(left.prev).sub(p), m.at(right.next).sub(p)]
+    if along.length() <= 1e-12 || ends[0].length() <= 1e-12 || ends[1].length() <= 1e-12 { fail no_profile() }
+    let dir = along.div(along.length())
+    let ids: [u32; 2] = [0, 0]
+    for k in 0..2 {
+        let u = ends[k].div(ends[k].length())
+        let sine = u.cross(dir).length()
+        if sine <= 1e-4 { fail no_profile() }
+        ids[k] = r.add(p, u.mul(1.0 / sine), normals[(if k == 0 { left.face } else { right.face }).to_u64()])
+    }
+    let (a, b) = (ids[0], ids[1])
+    r.slots.insert((left.face, v), (a, a))
+    r.slots.insert((right.face, v), (b, b))
+    if d == 3 {
+        let _ = r.straight.insert(edge_pair(a, b))
+        r.slots.insert((fan[(s + 2) % 3].face, v), (b, a))
+        return
+    }
+    let mid = r.add(p, ZERO, ZERO)
+    let _ = r.straight.insert(edge_pair(b, mid))
+    let _ = r.straight.insert(edge_pair(mid, a))
+    r.slots.insert((fan[(s + 2) % d].face, v), (b, mid))
+    r.slots.insert((fan[(s + d - 1) % d].face, v), (mid, a))
+    for k in 3..d - 1 { r.slots.insert((fan[(s + k) % d].face, v), (mid, mid)) }
+    r.caps.push(([a, mid, b], m.faces[left.face.to_u64()].mat))
+}
+
+/// Two or more chosen edges meet at `v`. The faces between two of them move away from both.
+fn Rounder.move_sectors(mut r: Rounder, m: Mesh, normals: [V3], v: u32, fan: [Spoke2], cuts: [u64], first: (u32, u32)) {
+    let d = fan.len()
+    let n = cuts.len()
+    let p = m.at(v)
+    let start: u64 = 0
+    for s in 0..n {
+        if edge_pair(v, fan[cuts[s]].next) == first { start = s }
+    }
+    let joint = Joint { vertex: v, faces: [], corners: [] }
+    for k in 0..n {
+        let s = (start + k) % n
+        let from = (cuts[s] + 1) % d
+        let to = cuts[(s + 1) % n]
+        let count = (to + d - from) % d + 1
+        let sum = ZERO
+        for i in 0..count { sum = sum.add(normals[fan[(from + i) % d].face.to_u64()]) }
+        let n0 = normals[fan[from].face.to_u64()]
+        let n1 = normals[fan[to].face.to_u64()]
+        let normal = if sum.len_sq() > 1e-12 { sum.normalized() } else { n0 }
+        let is_flat = true
+        for i in 0..count { is_flat = is_flat && normals[fan[(from + i) % d].face.to_u64()].dot(n0) > 0.995 }
+        let a = m.at(fan[from].prev).sub(p)
+        let b = m.at(fan[to].next).sub(p)
+        let ua = a.div(a.length().max(1e-12))
+        let ub = b.div(b.length().max(1e-12))
+        let id = r.add(p, if is_flat { rate_in_plane(ua, ub, normal) } else { rate_on_crease(ua, ub, n0, n1) }, normal)
+        for i in 0..count { r.slots.insert((fan[(from + i) % d].face, v), (id, id)) }
+        joint.faces.push(fan[from].face)
+        joint.corners.push(id)
+    }
+    if n >= 3 { r.joints.push(move joint) }
+}
+
+/// The way within a plane that leads away from both directions by 1.
+fn rate_in_plane(a: V3, b: V3, normal: V3) -> V3 {
+    let ma = a.cross(normal).normalized()
+    let mb = normal.cross(b).normalized()
+    let c = ma.dot(mb)
+    let det = 1.0 - c * c
+    if det.abs() > 1e-6 { ma.mul((1.0 - c * 1.0) / det).add(mb.mul((1.0 - c * 1.0) / det)) } else { ma }
+}
+
+/// The way along the line where two planes meet.
+fn rate_on_crease(a: V3, b: V3, n0: V3, n1: V3) -> V3 {
+    let sum = a.cross(n0).normalized().add(n1.cross(b).normalized())
+    let crease = n0.cross(n1)
+    if crease.len_sq() <= 1e-10 { return sum.normalized() }
+    crease = crease.normalized()
+    if crease.dot(sum) < 0.0 { crease = crease.neg() }
+    crease.mul(0.5 * (1.0 / crease.cross(a).length().max(0.25) + 1.0 / crease.cross(b).length().max(0.25)))
+}
+
+/// The width at which the first two corners of a face would meet.
+fn Rounder.room(r: Rounder, m: Mesh) -> f64 {
+    let out = INF
+    for f in 0..m.faces.len() {
+        let ring = m.corners(f)
+        for i in 0..ring.len() {
+            let u = ring[i]
+            let v = ring[(i + 1) % ring.len()]
+            let .Some(a) = r.slots.lookup((f.to_u32(), u)) else { continue }
+            let .Some(b) = r.slots.lookup((f.to_u32(), v)) else { continue }
+            let side = m.at(v).sub(m.at(u))
+            let len = side.length()
+            if len <= 1e-12 { continue }
+            let dir = side.div(len)
+            let speed = r.rate[a.1.to_u64()].dot(dir) - r.rate[b.0.to_u64()].dot(dir)
+            if speed > 1e-12 && (len / speed).is_finite() && len / speed > 1e-12 { out = out.min(len / speed) }
+        }
+    }
+    out
+}
+
+/// No old face may turn over.
+fn Rounder.check_flips(r: Rounder, m: Mesh, normals: [V3]) fails { BadShape } {
+    let tris = Vec.new<Tri>()
+    for f in 0..m.faces.len() {
+        let n = normals[f]
+        if n.len_sq() < 0.5 { continue }
+        tris.clear()
+        m.triangulate(f, mut tris)
+        for t in tris {
+            let .Some(a) = r.slots.lookup((f.to_u32(), t.a)) else { continue }
+            let .Some(b) = r.slots.lookup((f.to_u32(), t.b)) else { continue }
+            let .Some(c) = r.slots.lookup((f.to_u32(), t.c)) else { continue }
+            if m.at(t.b).sub(m.at(t.a)).cross(m.at(t.c).sub(m.at(t.a))).dot(n) <= 1e-12 { continue }
+            for p in [a.0, a.1] {
+                for q in [b.0, b.1] {
+                    for s in [c.0, c.1] {
+                        if r.out.at(q).sub(r.out.at(p)).cross(r.out.at(s).sub(r.out.at(p))).dot(n) <= 1e-12 { fail no_profile() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The vertices across a strip from `a` to `b`. Both strips or faces at its sides share them.
+fn Rounder.rail_between(mut r: Rounder, a: u32, b: u32) -> Vec<u32> {
+    let n = r.segs()
+    if a == b || n == 1 { return [a, b] }
+    let key = edge_pair(a, b)
+    let chain = r.rails.lookup(key) ?? r.new_rail(key)
+    if a != key.0 { chain.reverse() }
+    chain
+}
+
+fn Rounder.new_rail(mut r: Rounder, key: (u32, u32)) -> Vec<u32> {
+    let n = r.segs()
+    let p = r.out.at(key.0)
+    let q = r.out.at(key.1)
+    let is_straight = r.straight.contains(key)
+    let i = key.0.to_u64()
+    let j = key.1.to_u64()
+    let corner = if is_straight { p.add(q).mul(0.5) } else { rail_corner(p, r.normal[i], q, r.normal[j], r.from[i].add(r.from[j]).mul(0.5)) }
+    let middle = p.add(q).sub(corner)
+    let ep = p.sub(middle)
+    let eq = q.sub(middle)
+    let out: Vec<u32> = [key.0]
+    for s in 1..n {
+        let at = if is_straight { p.lerp(q, s.to_f64() / n.to_f64()) } else { middle.add(ep.mul(r.profile[s].x)).add(eq.mul(r.profile[s].y)) }
+        out.push(r.out.add_vert(at))
+    }
+    out.push(key.1)
+    r.rails.insert(key, out.clone())
+    out
+}
+
+/// Where the planes through both ends of a rail meet, next to the rail.
+fn rail_corner(p: V3, np: V3, q: V3, nq: V3, other: V3) -> V3 {
+    let mid = p.add(q).mul(0.5)
+    if np.len_sq() < 0.5 || nq.len_sq() < 0.5 { return other }
+    let dir = np.cross(nq)
+    let d2 = dir.len_sq()
+    if d2 <= 1e-10 { return mid }
+    let c = np.dot(nq)
+    let det = 1.0 - c * c
+    if det.abs() <= 1e-10 { return mid }
+    let a = np.dot(p)
+    let b = nq.dot(q)
+    let on_line = np.mul((a - c * b) / det).add(nq.mul((b - c * a) / det))
+    let u = dir.div(d2.sqrt())
+    let out = on_line.add(u.mul(mid.sub(on_line).dot(u)))
+    if out.sub(mid).length() > q.sub(p).length() * 4.0 { other } else { out }
+}
+
+/// The old faces with their new corners.
+fn Rounder.add_faces(mut r: Rounder, m: Mesh) fails { BadShape } {
+    for f in 0..m.faces.len() {
+        let from = r.out.loops.len()
+        for v in m.corners(f) {
+            let .Some(s) = r.slots.lookup((f.to_u32(), v)) else { continue }
+            for id in r.rail_between(s.0, s.1) { r.out.push_corner(from, id) }
+        }
+        if !r.out.close_corners(from) { fail no_profile() }
+        let old = m.faces[f]
+        r.out.faces.push(Face { end: r.out.loops.len().to_u32(), skin: NO_SKIN, surf: NO_SURFACE, same_sense: true, ..old })
+    }
+}
+
+/// The strip in place of an edge, given the spokes of its first vertex.
+fn Rounder.add_strip(mut r: Rounder, m: Mesh, e: (u32, u32), spokes: [Spoke2]) fails { BadShape } {
+    let sides = Vec.new<Spoke2>()
+    for s in spokes {
+        if s.next == e.1 || s.prev == e.1 { sides.push(s) }
+    }
+    if sides.len() != 2 { fail no_profile() }
+    let (f0, f1) = (sides[0].face, sides[1].face)
+    let (a, b) = if sides[0].next == e.1 { e } else { (e.1, e.0) }
+    let zero: (u32, u32) = (0, 0)
+    let a0 = (r.slots.lookup((f0, a)) ?? zero).1
+    let b0 = (r.slots.lookup((f0, b)) ?? zero).0
+    let b1 = (r.slots.lookup((f1, b)) ?? zero).1
+    let a1 = (r.slots.lookup((f1, a)) ?? zero).0
+    let at_a = r.rail_between(a0, a1)
+    let at_b = r.rail_between(b0, b1)
+    let set = r.out.tag_set(["bevel"])
+    let n = r.segs()
+    for s in 0..n {
+        // The middle one of an odd number goes to the first of both faces.
+        let f = if s < n / 2 { f0 } else if s >= (n + 1) / 2 { f1 } else { std.num.min(f0, f1) }
+        r.out.put_face([at_a[s], at_a[s + 1], at_b[s + 1], at_b[s]], set, r.op, m.faces[f.to_u64()].mat)
+    }
+}
+
+/// The face that gives the middle of a corner its material.
+fn Mesh.donor_at(m: Mesh, j: Joint) -> u32 {
+    let least = j.faces[0]
+    for f in j.faces { least = std.num.min(least, f) }
+    let has_uvs = false
+    let is_whole = true
+    let has_colors = false
+    for f in 0..m.faces.len() {
+        let .Some(s) = m.skin_of(f) else { continue }
+        has_uvs = has_uvs || !s.uvs.is_empty()
+        has_colors = has_colors || !s.colors.is_empty()
+    }
+    for f in 0..m.faces.len() { is_whole = is_whole && (!has_uvs || m.has_uvs(f)) && (!has_colors || m.has_colors(f)) }
+    if !has_uvs || !is_whole { return least }
+    let first = m.uv_at(j.faces[0], j.vertex)
+    let is_one = true
+    for f in j.faces {
+        let p = m.uv_at(f, j.vertex)
+        is_one = is_one && (p[0].to_f64() - first[0].to_f64()).abs() <= 1e-4 + 1e-7 && (p[1].to_f64() - first[1].to_f64()).abs() <= 1e-4 + 1e-7
+    }
+    if is_one { return least }
+    // At a seam the face that is largest on the picture.
+    let best = j.faces[0]
+    let size = m.uv_area(best)
+    for f in j.faces.view_of()[1..] {
+        let area = m.uv_area(f)
+        if area > size + 1e-9 || ((area - size).abs() <= 1e-9 && f < best) {
+            best = f
+            size = area
+        }
+    }
+    best
+}
+
+fn Mesh.uv_at(m: Mesh, f: u32, v: u32) -> [f32; 2] {
+    let .Some(s) = m.skin_of(f.to_u64()) else { return [0.0, 0.0] }
+    s.uvs[place_of(m.corners(f.to_u64()), v)]
+}
+
+fn Mesh.uv_area(m: Mesh, f: u32) -> f64 {
+    let .Some(s) = m.skin_of(f.to_u64()) else { return 0.0 }
+    let sum: f64 = 0.0
+    for t in m.corner_tris(f.to_u64()) {
+        let a = s.uvs[t.a.to_u64()]
+        let b = s.uvs[t.b.to_u64()]
+        let c = s.uvs[t.c.to_u64()]
+        sum += 0.5 * ((b[0].to_f64() - a[0].to_f64()) * (c[1].to_f64() - a[1].to_f64()) - (b[1].to_f64() - a[1].to_f64()) * (c[0].to_f64() - a[0].to_f64())).abs()
+    }
+    sum
+}
+
+/// Whether the ring runs clockwise, seen against `normal`.
+fn Mesh.turns_away(m: Mesh, ring: [u32], normal: V3) -> bool {
+    if ring.len() < 3 || normal.len_sq() < 1e-12 { return false }
+    let n = ZERO
+    for i in 0..ring.len() {
+        let a = m.at(ring[i])
+        let b = m.at(ring[(i + 1) % ring.len()])
+        n = n.add(v3((a.y - b.y) * (a.z + b.z), (a.z - b.z) * (a.x + b.x), (a.x - b.x) * (a.y + b.y)))
+    }
+    n.dot(normal) < 0.0
+}
+
+/// Fill the hole where three or more strips meet.
+fn Rounder.fill_corner(mut r: Rounder, m: Mesh, normals: [V3], j: Joint, set: u32) needs { Libm } fails { BadShape } {
+    let n = r.segs()
+    let normal = ZERO
+    for f in j.faces { normal = normal.add(normals[f.to_u64()]) }
+    if normal.len_sq() > 1e-12 { normal = normal.normalized() }
+    let donor = m.donor_at(j)
+    if n == 1 {
+        let ring = j.corners.clone()
+        ring.reverse()
+        if r.out.turns_away(ring, normal) { ring.reverse() }
+        r.out.put_face(ring, set, r.op, m.faces[donor.to_u64()].mat)
+        return
+    }
+    let count = j.corners.len()
+    let edge = Vec.new<u32>()
+    for k in 0..count {
+        let rail = r.rail_between(j.corners[k], j.corners[(k + 1) % count])
+        if rail.len() != n + 1 { fail no_profile() }
+        for v in rail.view_of()[..n] { edge.push(v) }
+    }
+    let net = CornerNet.of(j.faces, donor, n)
+    let rim = edge.map { v => r.out.at(v) }
+    let frame = if count == 3 { CornerFrame.of(rim, r.profile, r.shape) } else { Option<CornerFrame>.None }
+    let inner = if frame is .Some(f) { f.inner(net, rim) } else { net.relaxed(rim) }
+    for p in inner { edge.push(r.out.add_vert(p)) }
+    let is_turned = r.out.turns_away(j.corners, normal)
+    for (nodes, f) in net.polygons {
+        let ring = nodes.map { i => edge[i] }
+        if is_turned { ring.reverse() }
+        r.out.put_face(ring, set, r.op, m.faces[f.to_u64()].mat)
+    }
+}
+
+/// The net that fills a corner. Its nodes are first those on the rim, rail by rail, and then those
+/// inside. Every sector around the corner of two rails is a block of quads. With an even number
+/// of segments the blocks meet in one point, else there is a polygon in the middle.
+struct CornerNet {
+    segs: u64
+    /// The nodes of every polygon and the old face that gives it its material.
+    polygons: Vec<(Vec<u64>, u32)>
+    /// The nodes next to every node inside.
+    near: Vec<Vec<u64>>
+}
+
+/// How the nodes of a net are counted.
+@derive(Copy)
+struct NetPlan {
+    sectors: u64
+    segs: u64
+    half: u64
+    columns: u64
+    inner: u64
+}
+
+/// The node `i` steps along the rail of sector `k` and `j` steps back along the one before.
+fn NetPlan.node(p: NetPlan, k: u64, i: u64, j: u64) -> u64 {
+    let rim = p.sectors * p.segs
+    let is_even = p.segs % 2 == 0
+    if j == 0 { return k * p.segs + i }
+    if i == 0 { return (k * p.segs + rim - j) % rim }
+    if is_even && i == p.half && j == p.half { return rim + p.inner - 1 }
+    if is_even && j == p.half { return rim + ((k + p.sectors - 1) % p.sectors * p.half + p.half - 1) * p.columns + i - 1 }
+    rim + (k * p.half + i - 1) * p.columns + j - 1
+}
+
+fn CornerNet.of(faces: [u32], donor: u32, segs: u64) -> CornerNet {
+    let sectors = faces.len()
+    let half = segs / 2
+    let is_even = segs % 2 == 0
+    let columns = if is_even { half - 1 } else { half }
+    let p = NetPlan { sectors, segs, half, columns, inner: sectors * half * columns + (if is_even { 1 } else { 0 }) }
+    let polygons = Vec.new<(Vec<u64>, u32)>()
+    for k in 0..sectors {
+        for i in 0..half {
+            for j in 0..half { polygons.push(([p.node(k, i, j), p.node(k, i + 1, j), p.node(k, i + 1, j + 1), p.node(k, i, j + 1)], faces[k])) }
+        }
+        if is_even { continue }
+        let other = (k + sectors - 1) % sectors
+        for i in 0..half { polygons.push(([p.node(k, i, half), p.node(k, i + 1, half), p.node(other, half, i + 1), p.node(other, half, i)], std.num.min(faces[k], faces[other]))) }
+    }
+    if !is_even {
+        let middle = Vec.new<u64>()
+        for k in 0..sectors { middle.push(p.node(k, half, half)) }
+        polygons.push((move middle, donor))
+    }
+    let near = Vec.new<Vec<u64>>()
+    for _ in 0..p.inner { near.push([]) }
+    let rim = sectors * segs
+    for (ring, _) in polygons {
+        for i in 0..ring.len() {
+            let a = ring[i]
+            let b = ring[(i + 1) % ring.len()]
+            if a >= rim && !near[a - rim].contains(b) { near[a - rim].push(b) }
+            if b >= rim && !near[b - rim].contains(a) { near[b - rim].push(a) }
+        }
+    }
+    CornerNet { segs, polygons, near }
+}
+
+/// Values for the nodes inside that are each the mean of those around them.
+fn CornerNet.relaxed(c: CornerNet, rim: [V3]) -> Vec<V3> needs { Libm } {
+    let sum = ZERO
+    for p in rim { sum = sum.add(p) }
+    let mean = sum.div(rim.len().to_f64())
+    let spread: f64 = 0.0
+    for p in rim { spread = spread.max(p.sub(mean).length()) }
+    let all = rim.to_vec()
+    for _ in 0..c.near.len() { all.push(mean) }
+    let factor = 2.0 / (1.0 + Libm.sin(PI / c.segs.to_f64()))
+    for _ in 0..200 + 20 * c.segs {
+        let change: f64 = 0.0
+        for i in 0..c.near.len() {
+            let total = ZERO
+            for k in c.near[i] { total = total.add(all[k]) }
+            let step = total.div(c.near[i].len().to_f64()).sub(all[rim.len() + i]).mul(factor)
+            all[rim.len() + i] = all[rim.len() + i].add(step)
+            change = change.max(step.length())
+        }
+        if change <= 1e-14 * spread { break }
+    }
+    all.view_of()[rim.len()..].to_vec()
+}
+
+/// A corner where three strips meet is the surface `x^r + y^r + z^r = 1` along these axes.
+struct CornerFrame {
+    center: V3
+    axes: [V3; 3]
+    profile: Vec<P2>
+    shape: f64
+}
+
+/// The frame that fits the points on the rim, if there is a good one.
+fn CornerFrame.of(rim: [V3], profile: [P2], shape: f64) -> Option<CornerFrame> {
+    let n = profile.len() - 1
+    let mid = n / 2
+    let bulge = 1.0 - profile[mid].x - profile[mid].y
+    if bulge.abs() < 1e-6 { return .None }
+    let centers = [ZERO, ZERO, ZERO]
+    for k in 0..3 { centers[k] = rim[k * n + mid].sub(rim[k * n].mul(profile[mid].x)).sub(rim[(k + 1) % 3 * n].mul(profile[mid].y)).div(bulge) }
+    let center = centers[0].add(centers[1]).add(centers[2]).div(3.0)
+    let axes = [rim[0].sub(center), rim[n].sub(center), rim[2 * n].sub(center)]
+    let least = axes[0].length().min(axes[1].length()).min(axes[2].length())
+    for c in centers {
+        if !(c.sub(center).length() <= 0.5 * least) { return .None }
+    }
+    if !(axes[0].cross(axes[1]).dot(axes[2]).abs() > 1e-3 * (axes[0].length() * axes[1].length() * axes[2].length())) { return .None }
+    .Some(CornerFrame { center, axes, profile: profile.to_vec(), shape })
+}
+
+fn CornerFrame.to_world(f: CornerFrame, p: V3) -> V3 { f.center.add(f.axes[0].mul(p.x)).add(f.axes[1].mul(p.y)).add(f.axes[2].mul(p.z)) }
+
+/// Where the nodes inside lie on the surface. Their directions are relaxed between those on the
+/// rim, and so is the distance of the rim from the surface.
+fn CornerFrame.inner(f: CornerFrame, net: CornerNet, rim: [V3]) -> Vec<V3> needs { Libm } {
+    let n = net.segs
+    let ways = Vec.new<V3>()
+    let errors = Vec.new<V3>()
+    for i in 0..rim.len() {
+        let q = f.profile[i % n]
+        let p = match i / n {
+            0 => v3(q.x, q.y, 0.0)
+            1 => v3(0.0, q.x, q.y)
+            _ => v3(q.y, 0.0, q.x)
+        }
+        errors.push(rim[i].sub(f.to_world(p)))
+        ways.push(p.normalized())
+    }
+    let a = net.relaxed(ways)
+    let b = net.relaxed(errors)
+    Vec.from_fn(a.len(), { i => f.to_world(f.on_surface(a[i])).add(b[i]) })
+}
+
+/// Where the ray in this direction, which has no negative part, meets the surface.
+fn CornerFrame.on_surface(f: CornerFrame, way: V3) -> V3 needs { Libm } {
+    let most = way.x.max(way.y).max(way.z)
+    if most <= 0.0 { return ZERO }
+    let d = way.div(most)
+    let r = -2.0 * LN_2 / Libm.log(f.shape)
+    d.div(power(power(d.x, r) + power(d.y, r) + power(d.z, r), 1.0 / r))
+}

@@ -1,0 +1,49 @@
+namespace sculta
+
+fn all_edges(m: Mesh) -> Vec<(u32, u32)> { m.edge_runs([]).map { e => (e.low, e.high) } }
+
+/// A cube of side 2 with all edges rounded.
+fn rounded_cube(segs: u64, shape: f64) -> Mesh needs { Libm } {
+    let m = make_box(2.0, 2.0, 2.0, 1)
+    let made = m.round_edges(all_edges(m), 0.4, segs, shape, 2) catch { BadShape { .. } => (Mesh.new(), 0.0f64) }
+    made.0.clone()
+}
+
+test "fuller edges leave more of the cube" {
+    provide { Libm } {
+        let last: f64 = 0.0
+        for shape in [0.1f64, 0.25, 0.4, 0.5, 0.7, 0.95] {
+            let m = rounded_cube(6, shape)
+            let volume = m.stats().signed_volume
+            assert(m.is_valid_solid() && volume > last && volume < 8.0)
+            last = volume
+        }
+    }
+}
+
+test "corners are nets of quads with a middle for odd numbers" {
+    provide { Libm } {
+        // Six sides, twelve strips and eight corners of 3 * 2 * 2 quads, or 3 * 2 * 3 and a triangle.
+        assert(rounded_cube(4, 0.7).faces.len() == 6 + 12 * 4 + 8 * 12)
+        assert(rounded_cube(5, 0.7).faces.len() == 6 + 12 * 5 + 8 * (18 + 1))
+        assert(rounded_cube(1, 0.7).faces.len() == 6 + 12 + 8)
+    }
+}
+
+test "a width without room is made smaller" {
+    provide { Libm } {
+        let m = make_box(2.0, 2.0, 2.0, 1)
+        let made = m.round_edges(all_edges(m), 9.0, 3, 0.7, 2) catch { BadShape { .. } => (Mesh.new(), 0.0f64) }
+        assert((made.1 - 0.9999).abs() < 1e-9 && made.0.is_valid_solid())
+    }
+}
+
+test "an open mesh is left to the usual bevel" {
+    provide { Libm } {
+        let m = make_box(2.0, 2.0, 2.0, 1)
+        let edges = all_edges(m)
+        let _ = m.faces.pop() catch { NotFound => return }
+        let r = try m.round_edges(edges, 0.1, 2, 0.7, 2)
+        assert(r.is_err())
+    }
+}

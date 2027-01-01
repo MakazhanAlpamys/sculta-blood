@@ -1,0 +1,25 @@
+namespace sculta
+
+test "power gives the last bit of upstream's runtime" {
+    provide { Libm } {
+        // The first two and the last differ in the runtime that Windows has.
+        assert(power(0.8523394599967515, 0.4332639504241581) == 0.93311879863094316)
+        assert(power(0.8463039816009429, 0.3650816549919049) == 0.94089511202023013)
+        assert(power(-45.37858206314655, -5.0) == -5.196912357867449e-9)
+        assert(power(0.27090891944736084, 0.036316200368817775) == 0.9536791710292697)
+    }
+}
+
+test "power leaves special cases to the runtime" {
+    provide { Libm } {
+        assert(power(0.0, 2.0) == 0.0)
+        assert(power(2.0, 0.0) == 1.0)
+        assert(power(1.0, 1e300) == 1.0)
+        assert(power(2.0, -1.0) == 0.5)
+        assert(power(-2.0, 3.0) == -8.0)
+        assert(power(-2.0, 2.0) == 4.0)
+        let root = power(-2.0, 0.5)
+        assert(root != root)
+        assert(power(10.0, 400.0) == INF)
+    }
+}

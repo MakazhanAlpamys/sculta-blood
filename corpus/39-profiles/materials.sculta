@@ -1,0 +1,1 @@
+a = box(2, 2, 2) | mat("red", color=(1, 0, 0), faces="top") | mat("blue", color=(0, 0, 1), faces="sides") | bevel(all, 0.3, segs=5, shape=0.7)

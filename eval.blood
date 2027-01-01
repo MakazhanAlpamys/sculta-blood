@@ -591,7 +591,7 @@ fn Eval.power(mut e: Eval) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
     let w = e.unary()?
     let ctx = "line $line: '**'"
     let a = v.as_num(ctx)?
-    .Num(finite(Libm.pow(a, w.as_num(ctx)?), ctx)?)
+    .Num(finite(power(a, w.as_num(ctx)?), ctx)?)
 }
 
 /// An optional index inside `[...]`.

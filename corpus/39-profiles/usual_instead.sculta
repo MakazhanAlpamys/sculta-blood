@@ -1,0 +1,2 @@
+a = box(2, 2, 2) | add(box(2, 2, 2) | move(1, 1, 1)) | bevel(all, 0.3, segs=4, shape=0.7)
+b = gear(teeth=8, module=0.5, h=1) | bevel(sharp, 0.05, segs=3, shape=0.3) | move(8, 0, 0)

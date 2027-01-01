@@ -4,7 +4,7 @@ namespace sculta
 struct Beveled {
     mesh: Mesh
     notes: Vec<str>
-    /// The width had to be less than asked for.
+    /// The width had to be less than asked for. Upstream takes a smaller number of segments for this too.
     is_narrow: bool = false
 }
 
@@ -57,7 +57,10 @@ fn Mesh.bevel_unchecked(m: Mesh, sel: EdgeSel, width: f64, asked: u64, shape: f6
     let is_simple = sel is .Vertical | .TopRim | .BottomRim | .OuterRim
     let most: u64 = if is_simple || !is_circular { 32 } else { 8 }
     let segs = std.num.clamp(asked, 1, most)
-    if segs != asked { out.notes.push("bevel: segs=$asked clamped to $segs (supported range 1..=$most)") }
+    if segs != asked {
+        out.is_narrow = true
+        out.notes.push("bevel: segs=$asked clamped to $segs (supported range 1..=$most)")
+    }
     let edges = m.picked_edges(sel)
     if edges.is_empty() { fail fault("bevel: edge selector matched 0 edges") }
     if sel is .Vertical && m.round_uprights(width, segs, shape, op) is .Some(r) {
@@ -85,7 +88,14 @@ fn Mesh.bevel_unchecked(m: Mesh, sel: EdgeSel, width: f64, asked: u64, shape: f6
         }
         return out
     }
-    if !is_circular { fail fault("bevel: shape= on these edges is not ported yet") }
+    if !is_circular {
+        let made: Option<(Mesh, f64)> = try { .Some(m.round_edges(edges, width, segs, shape, op)?) } catch { BadShape { .. } => .None }
+        if made is .Some(r) {
+            if r.1 < width - 1e-9 { out.note_width(width, r.1) }
+            out.mesh = r.0.clone()
+            return out
+        }
+    }
     let made = m.bevel_edges(edges, width, segs, op) catch { BadShape { why } => fail fault(why) }
     if made.is_plain { out.notes.push("bevel: multi-segment fillet pinched on tight junction; fell back to 1-segment chamfer") }
     out.note_width(width, made.used)

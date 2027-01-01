@@ -51,3 +51,4 @@ python scripts/bench.py FILE...   # time both programs
 ## Credits
 Sculta was made by its upstream authors and is under the MIT licence, see `LICENSE.sculta`. The algorithms, the
 language and the messages here follow it.
+`power.blood` follows `pow` of Arm's optimized-routines (MIT, see `LICENSE.optimized-routines`).

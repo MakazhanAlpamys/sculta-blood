@@ -46,10 +46,10 @@ fn superellipse(t: f64, shape: f64) -> P2 needs { Libm } {
     // Follow the coordinate that changes evenly here.
     if r >= 1.0 {
         let y = t * diagonal
-        return P2 { x: Libm.pow(1.0 - Libm.pow(y, r), 1.0 / r), y }
+        return P2 { x: power(1.0 - power(y, r), 1.0 / r), y }
     }
     let x = 1.0 - t * (1.0 - diagonal)
-    P2 { x, y: Libm.pow(-Libm.expm1(r * Libm.log(x)), 1.0 / r) }
+    P2 { x, y: power(-Libm.expm1(r * Libm.log(x)), 1.0 / r) }
 }
 
 /// An upright prism with rounded vertical edges, and the width used if that had to be less than
