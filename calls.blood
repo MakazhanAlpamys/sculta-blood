@@ -187,6 +187,10 @@ fn Eval.builtin(mut e: Eval, name: str, a: Args, line: u64) -> Val needs { Libm,
     if e.scene_call(name, a)? is .Some(v) { return v.clone() }
     if name == "load_csv" { return e.load_table(a)? }
     if name == "load_json" { return e.load_tree(a)? }
+    if name == "load_scene" {
+        e.load_scene(a)?
+        return .Bool(true)
+    }
     if name == "include" {
         e.include(a)?
         return .Bool(true)

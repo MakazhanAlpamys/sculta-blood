@@ -137,6 +137,10 @@ fn Mesh.describe_flaws(m: Mesh) -> Option<str> {
     let sum = ZERO
     let box = Bounds.empty()
     let count: u64 = 0
+    // The hint is about the file if every face at these edges comes from one.
+    let is_loaded = m.tag_sets.any({ tags => tags.contains("imported") })
+    let face_of = if is_loaded { m.corner_faces() } else { Vec.new<u32>() }
+    let most: u64 = 0
     let start: u64 = 0
     for v in 0..table.ends.len() {
         let end = table.ends[v].to_u64()
@@ -149,6 +153,10 @@ fn Mesh.describe_flaws(m: Mesh) -> Option<str> {
             while j < end && table.items[j] >> 32 == high {
                 turns += if table.items[j] & 1 != 0 { 1 } else { -1 }
                 j += 1
+            }
+            if is_loaded && (j - i != 2 || turns != 0) {
+                most = std.num.max(most, j - i)
+                for k in i..j { is_loaded = is_loaded && m.has_tag(face_of[(table.items[k] & 0xFFFF_FFFF) >> 1].to_u64(), "imported") }
             }
             let p = m.verts[v]
             let q = m.verts[high]
@@ -169,13 +177,21 @@ fn Mesh.describe_flaws(m: Mesh) -> Option<str> {
     let tol = 1e-4 * scale
     let more = fixed((0.02 * scale).max(1e-3).min(1.0), 3)
     let at = "at (${fixed(c.x, 3)}, ${fixed(c.y, 3)}, ${fixed(c.z, 3)}) [$count bad edges"
+    let advice = match most {
+        1 => "The imported surface is open. Use | repair() to cap holes or | solidify(t) to give it thickness"
+        2 => "Check face winding in the imported mesh or run | repair() to unify orientation"
+        _ => "Run | repair() to prune non-manifold edges shared by more than two faces"
+    }
     for k in [2u8, 0, 1] {
         let u = (k + 1) % 3
         let v = (k + 2) % 3
         if span.on(k) <= tol && (span.on(u) > tol || span.on(v) > tol) {
             let plane = "${AXES[k.to_u64()]}=${fixed(c.on(k), 3)}"
+            if is_loaded { return .Some("$at, coplanar at $plane]. $advice") }
             return .Some("$at, coplanar at $plane; extend cutter/overlap past $plane by +$more]")
         }
     }
-    .Some("$at, span=[${fixed(span.x, 3)},${fixed(span.y, 3)},${fixed(span.z, 3)}]]; extend cutter/overlap by +$more or nudge seam slightly")
+    let place = "span=[${fixed(span.x, 3)},${fixed(span.y, 3)},${fixed(span.z, 3)}]"
+    if is_loaded { return .Some("$at, $place]. $advice") }
+    .Some("$at, $place]; extend cutter/overlap by +$more or nudge seam slightly")
 }

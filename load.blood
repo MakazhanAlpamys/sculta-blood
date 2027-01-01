@@ -1,0 +1,262 @@
+namespace sculta
+
+/// The kinds of files that the reference can load and this program cannot yet.
+const LATER_FILES: str = "3mf ply off usda usdz dae amf x3d wrl vrml fbx vox dxf svg"
+const MODEL_FILES: str = ".glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .fbx, .vox, .dxf, .svg"
+
+/// The most solids that `load_solid` joins.
+const MAX_SOLIDS: u64 = 128
+
+/// What to take from a glTF file.
+@derive(Copy)
+struct GltfWishes {
+    /// Which axis is up, if the script says so.
+    y_up: Option<bool>
+    /// Every mesh of a node on its own, with its name.
+    is_parted: bool = false
+    /// The places of the groups.
+    frames: bool = false
+}
+
+/// What a glTF file gave.
+struct LoadedScene {
+    parts: Vec<LoadedPart>
+    frames: Map<str, Placement>
+    /// What was in the file and is not kept.
+    lost: Vec<str>
+}
+
+fn Scene.warn_of_loss(mut s: Scene, lost: [str], ctx: str) { if lost.len() > 0 { s.warn("$ctx: GLB features not kept on import: ${std.text.join(lost.to_vec(), ", ")}") } }
+
+/// The bytes of a model and where it is.
+fn Disk.read_model(d: Disk, path: str) -> (Vec<u8>, str) needs { std.sys.Fs } fails { Fault } {
+    let at = d.find(path)?
+    let shown = if d.folder is .None && d.roots.is_empty() { path.clone() } else { long_path(at) }
+    let bytes = std.sys.Fs.read(at) catch { std.sys.IoError { kind, .. } => fail fault("read $shown: ${failure_text(kind, at)}") }
+    (bytes, at)
+}
+
+/// Whether a glTF file has Y up. All should, but early versions of the reference wrote Z up.
+fn GltfDoc.is_y_up(d: GltfDoc) -> bool {
+    let asset = d.json.field("asset")
+    if asset.field("extras").get("sculta_yup") is .Some(.Bool(b)) { return b }
+    let maker = asset.text_at("generator") ?? ""
+    !(maker.starts_with("sculta-core 0.2") || maker.starts_with("sculta-core 0.4"))
+}
+
+/// The meshes of a glTF file in the unit of the scene, and the frames of their groups.
+fn Scene.read_gltf(mut s: Scene, doc: GltfDoc, wishes: GltfWishes) -> LoadedScene needs { Libm, std.sys.Fs } fails { Fault } {
+    if doc.json.list_at("extensionsRequired") is .Some(names) {
+        for x in names {
+            let name = x.as_text() ?? ""
+            let command = match name {
+                "KHR_draco_mesh_compression" | "EXT_meshopt_compression" => "gltf-transform copy in.glb out.glb"
+                "KHR_meshopt_compression" => "gltfpack -i in.glb -o out.glb -noq"
+                _ => continue
+            }
+            fail fault("GLB requires glTF extension '$name', which this importer cannot decode. Write an uncompressed copy first: $command")
+        }
+    }
+    for list in ["accessors", "bufferViews", "meshes"] {
+        if doc.json.list_at(list) is .None { fail fault("GLB missing $list") }
+    }
+    let y_up = wishes.y_up ?? doc.is_y_up()
+    let walk = doc.walk(wishes, y_up, s.disk.max_bytes)?
+    let g = GltfImport {
+        mesh: Mesh.new(), welder: Welder.new(), grid: .None, mats: Map.new(), images: Map.new(), image_bytes: doc.image_bytes, lost: []
+        faces: 0, points: 0, max_faces: s.max_faces, y_up, tags: 0
+    }
+    g.start_mesh()
+    let parts = g.parts_of(doc, mut s.pictures, wishes.is_parted, mut walk)?
+    let k = 1.0 / s.state.unit.meters()
+    if k != 1.0 {
+        for p in mut parts { p.mesh.scale(v3(k, k, k)) }
+    }
+    LoadedScene { parts, frames: walk.frames ?? Map.new(), lost: g.lost.clone() }
+}
+
+/// A model file as one mesh. Only glTF has a unit; the numbers of other files are taken as they are.
+fn Scene.load_mesh(mut s: Scene, path: str, y_up: Option<bool>, ctx: str) -> Mesh needs { Libm, std.sys.Fs } fails { Fault } {
+    let flavor = std.path.host_flavor()
+    let ext = std.text.ascii_lower_str(std.path.extension_in(flavor, path) ?? "")
+    let (bytes, at) = s.disk.read_model(path)?
+    match ext {
+        "glb" | "gltf" => {
+            let doc = if ext == "glb" { GltfDoc.read_glb(bytes, s.disk.max_bytes)? } else { GltfDoc.read_json(bytes, std.path.parent_in(flavor, at) ?? "", s.disk.max_bytes)? }
+            let made = s.read_gltf(doc, GltfWishes { y_up })?
+            s.warn_of_loss(made.lost, ctx)
+            made.parts[0].mesh.clone()
+        }
+        "obj" => read_obj(bytes, y_up, s.disk.max_bytes, s.max_faces)?
+        "stl" => read_stl(bytes, s.disk.max_bytes, s.max_faces)?
+        _ => {
+            if word_in(LATER_FILES, ext) { fail fault("reading .$ext files: not implemented in sculta-blood yet") }
+            let hint = if ext is "step" | "stp" { ". Convert STEP with the optional CLI `sculta-cad import-step part.$ext --out part.glb`, then use load(\"part.glb\")" } else { "" }
+            fail fault("unsupported import extension '.$ext' (supported: $MODEL_FILES)$hint")
+        }
+    }
+}
+
+/// `load("model.glb")`.
+fn Eval.load_model(mut e: Eval, a: Args, op: u32) -> Mesh needs { Libm, std.sys.Fs } fails { Fault } {
+    let ctx = a.ctx
+    let .Some(v) = a.arg(0, ["path", "file"]) else { fail fault("$ctx: missing path/asset string") }
+    let path = v.as_text(ctx)?
+    let y_up = a.maybe_flag(1, "yup")?
+    let joins = a.flag_or(2, ["union"], false)?
+    let m = e.scene.load_mesh(path, y_up, ctx) catch { Fault { msg, .. } => fail fault("$ctx: $msg") }
+    if joins { m = m.joined_shells(op) catch { Fault { msg, .. } => fail fault("$ctx: union failed: $msg") } }
+    e.nested = merged(e.nested, m.shift)
+    m.shift = .None
+    m
+}
+
+fn Args.maybe_flag(a: Args, i: u64, key: str) -> Option<bool> fails { Fault } { if a.arg(i, [key.clone()]) is .Some(v) { .Some(v.as_bool(a.ctx)?) } else { .None } }
+
+/// The faces of some shells of a mesh as a mesh of their own.
+fn Mesh.only(m: Mesh, faces: [u32]) -> Mesh {
+    let out = Mesh.new()
+    out.materials = m.materials.clone()
+    out.smooth_angle = m.smooth_angle
+    out.weighted_normals = m.weighted_normals
+    out.surfaces = m.surfaces.clone()
+    out.tag_sets = m.tag_sets.clone()
+    out.skins = m.skins.clone()
+    let to = Vec.filled<u32>(m.verts.len(), NONE)
+    for f in faces {
+        for v in m.corners(f.to_u64()) {
+            let i = v.to_u64()
+            if to[i] == NONE { to[i] = out.add_vert(m.verts[i]) }
+            out.loops.push(to[i])
+        }
+        out.faces.push(Face { end: out.loops.len().to_u32(), ..m.faces[f.to_u64()] })
+    }
+    out
+}
+
+/// The union of all shells of a mesh.
+fn Mesh.joined_shells(m: Mesh, op: u32) -> Mesh needs { Libm } fails { Fault } {
+    let islands = m.islands()
+    if islands.len() <= 1 { return m.clone() }
+    let out = Mesh.new()
+    for i in 0..islands.len() {
+        let shell = m.only(islands[i].faces)
+        shell.ensure_outward()
+        out = if i == 0 { move shell } else { out.join(shell, .Union, "", op + i.to_u32() - 1, false)? }
+    }
+    out
+}
+
+/// `load_solid("model.glb")`: the union of all parts of the file.
+fn Eval.load_solid(mut e: Eval, a: Args) -> Mesh needs { Libm, std.sys.Fs } fails { Fault } {
+    let ctx = a.ctx
+    let .Some(v) = a.arg(0, ["path"]) else { fail fault("$ctx: missing GLB path or asset") }
+    let path = v.as_text(ctx)?
+    let y_up = a.maybe_flag(1, "yup")?
+    let m = e.scene.load_solids(path, y_up, ctx) catch { Fault { msg, .. } => fail fault("$ctx: $msg") }
+    e.nested = merged(e.nested, m.shift)
+    m.shift = .None
+    m
+}
+
+fn Scene.load_solids(mut s: Scene, path: str, y_up: Option<bool>, ctx: str) -> Mesh needs { Libm, std.sys.Fs } fails { Fault } {
+    let doc = GltfDoc.read_glb(s.disk.read_model(path)?.0, s.disk.max_bytes)?
+    let made = s.read_gltf(doc, GltfWishes { y_up, is_parted: true })?
+    s.warn_of_loss(made.lost, ctx)
+    let solids = Vec.new<Mesh>()
+    for p in made.parts { add_solids(mut solids, p)? }
+    for m in solids {
+        let x = m.stats()
+        if !x.watertight || !x.consistent_winding || x.has_no_volume() { fail fault("solid conversion requires closed, consistently wound operands") }
+    }
+    if solids.is_empty() { fail fault("no visual solids to union") }
+    let out = solids[0].clone()
+    for m in solids[1..solids.len()] { out = out.join(m, .Union, "", 0, false)? }
+    out
+}
+
+/// Add a part to the solids to join. Shells that overlap are joined one by one.
+fn add_solids(mut solids: Vec<Mesh>, p: LoadedPart) needs { Libm } fails { Fault } {
+    let too_many = "solid conversion exceeds $MAX_SOLIDS operands"
+    let islands = p.mesh.islands()
+    match p.mesh.find_faults(islands.len()).shells {
+        .Clear => solids.push(p.mesh.clone())
+        .Unknown => fail fault("cannot verify shells in '${p.name}'")
+        .Overlap => {
+            if solids.len() + islands.len() > MAX_SOLIDS { fail fault(too_many) }
+            for i in islands {
+                let shell = p.mesh.only(i.faces)
+                // What is not geometry or a material stays behind.
+                shell.surfaces = []
+                shell.skins = []
+                shell.smooth_angle = .Some(35.0)
+                shell.weighted_normals = true
+                for f in mut shell.faces {
+                    f.surf = NO_SURFACE
+                    f.skin = NO_SKIN
+                    f.same_sense = true
+                    f.lineage = shell.next_lineage
+                    shell.next_lineage += 1
+                }
+                if shell.signed_volume() <= 0.0 { fail fault("cannot union inward or volume-less shell in '${p.name}'") }
+                solids.push(move shell)
+            }
+        }
+    }
+    if solids.len() > MAX_SOLIDS { fail fault(too_many) }
+}
+
+/// `load_scene("model.glb")`: every mesh of the file as a part.
+fn Eval.load_scene(mut e: Eval, a: Args) needs { Libm, std.sys.Fs } fails { Fault } {
+    let ctx = a.ctx
+    let .Some(v) = a.arg(0, ["path"]) else { fail fault("$ctx: missing GLB path or asset") }
+    let path = v.as_text(ctx)?
+    let y_up = a.maybe_flag(1, "yup")?
+    let frames = a.flag_key("frames", false)?
+    let names = e.scene.add_model(path, GltfWishes { y_up, is_parted: true, frames }, ctx) catch { Fault { msg, strict } => fail Fault { msg: "$ctx: $msg", strict } }
+    for n in names {
+        let word = e.names.id(n)
+        let _ = e.vars.shift_remove(word)
+    }
+}
+
+/// Add the parts of a file to the scene and answer their names.
+fn Scene.add_model(mut s: Scene, path: str, wishes: GltfWishes, ctx: str) -> Vec<str> needs { Libm, std.sys.Fs } fails { Fault } {
+    let made = s.read_parts(path, wishes) catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
+    let frames = made.frames.clone()
+    let k = s.state.unit.meters()
+    let paths: Vec<str> = frames.keys_view().to_vec()
+    paths.sort()
+    for group in paths {
+        let p = (frames.lookup(group) ?? AT_ORIGIN).clone()
+        p.at = v3(p.at.x / k, p.at.y / k, p.at.z / k)
+        if s.state.frames.lookup(group) is .Some(old) && old != p { fail fault("operation failed: conflicting group frame '$group'") }
+        frames.insert(group.clone(), p)
+    }
+    let names = Vec.new<str>()
+    for p in made.parts {
+        let id = s.meshes.put(p.mesh.clone())
+        s.set_part(p.name, id)?
+        if !p.group.is_empty() || s.state.groups.contains(p.name) { s.set_group(p.name, p.group)? }
+        if !wishes.frames { s.forget_frames(p.group) }
+        names.push(p.name.clone())
+    }
+    for group in paths { s.state.frames.insert(group.clone(), (frames.lookup(group) ?? AT_ORIGIN).clone()) }
+    s.warn_of_loss(made.lost, ctx)
+    names
+}
+
+fn Scene.read_parts(mut s: Scene, path: str, wishes: GltfWishes) -> LoadedScene needs { Libm, std.sys.Fs } fails { Fault } {
+    let doc = GltfDoc.read_glb(s.disk.read_model(path)?.0, s.disk.max_bytes)?
+    s.read_gltf(doc, wishes)?
+}
+
+/// Parts that come without frames replace those of their groups.
+fn Scene.forget_frames(mut s: Scene, group: str) {
+    let path = group.clone()
+    loop {
+        if s.state.frames.shift_remove(path) is .Some(_) { let _ = s.state.group_pivots.shift_remove(path) }
+        let at = path.rfind("/") catch { NotFound => break }
+        path = path[0..at].clone()
+    }
+}

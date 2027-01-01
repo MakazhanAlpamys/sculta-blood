@@ -1,0 +1,1 @@
+a = load_solid("corpus/28-models/open.glb")

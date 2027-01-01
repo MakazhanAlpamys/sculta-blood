@@ -16,6 +16,8 @@ sculta lint wall.sculta                          # look for probable mistakes an
 sculta spec                                      # describe the language; also: sculta spec patterns
 ```
 
+Scripts can load `.glb`, `.gltf`, `.obj` and `.stl` files with `load`, `load_scene` and `load_solid`.
+
 `sculta mcp` serves the engine to a coding agent with the Model Context Protocol over standard input and output. The
 agent gets the tools `eval`, `inspect`, `tx` and `export` for one scene that it changes step by step:
 

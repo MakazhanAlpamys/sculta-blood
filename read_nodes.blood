@@ -1,0 +1,251 @@
+namespace sculta
+
+const MAX_NODE_VISITS: u64 = 16_384
+const MAX_NODE_MESHES: u64 = 4_096
+const MAX_NODE_DEPTH: u64 = 64
+
+/// A mesh of the file and where a node puts it.
+struct NodeMesh {
+    mesh: u64
+    world: [[f64; 4]; 4]
+    name: Option<str>
+    /// The nearest node above it that has a name, as an index in `NodeWalk.above`.
+    group: Option<u64>
+}
+
+/// The nodes of the active scene while they are visited.
+struct NodeWalk {
+    found: Vec<NodeMesh>
+    above: Vec<(str, Option<u64>)>
+    /// Frames of the groups, and the path of each one in `above`, if they are wanted.
+    frames: Option<Map<str, Placement>>
+    paths: Vec<str>
+    /// How many more bytes group paths may take.
+    budget: u64
+}
+
+/// A node that waits for its visit.
+struct NodeVisit {
+    node: u64
+    above: [[f64; 4]; 4]
+    depth: u64
+    group: Option<u64>
+}
+
+/// Find the meshes of the active scene. Names of groups are only kept for a file in parts.
+fn GltfDoc.walk(d: GltfDoc, wishes: GltfWishes, y_up: bool, max_bytes: u64) -> NodeWalk fails { Fault } {
+    let w = NodeWalk { found: [], above: [], frames: if wishes.frames { .Some(Map.new()) } else { .None }, paths: [], budget: max_bytes }
+    let scenes = d.count("scenes")
+    let active = d.json.whole_at("scene") ?? 0
+    if d.json.list_at("nodes") is .Some(nodes) {
+        let stack = Vec.new<NodeVisit>()
+        if scenes > 0 {
+            let .Some(scene) = d.item("scenes", if active < scenes { active } else { 0 }) else { return w }
+            if scene.list_at("nodes") is .Some(roots) {
+                for i in 0..roots.len() {
+                    if roots[roots.len() - 1 - i].as_whole() is .Some(n) && n < nodes.len() { stack.push(NodeVisit { node: n, above: UNMOVED, depth: 0, group: .None }) }
+                }
+            }
+        } else {
+            let has_parent = children_of(nodes)
+            for i in 0..nodes.len() {
+                if !has_parent[i] { stack.push(NodeVisit { node: i, above: UNMOVED, depth: 0, group: .None }) }
+            }
+        }
+        let visits: u64 = 0
+        while !stack.is_empty() {
+            let v = stack[stack.len() - 1].clone()
+            stack.truncate(stack.len() - 1)
+            if wishes.frames && v.depth > MAX_NODE_DEPTH { fail fault("group frame nesting exceeds 64") }
+            if v.depth > MAX_NODE_DEPTH || v.node >= nodes.len() { continue }
+            visits += 1
+            if visits > MAX_NODE_VISITS { fail fault("GLB node hierarchy exceeds max traversal budget ($MAX_NODE_VISITS; possible cycle or DAG blowup)") }
+            w.visit(d, nodes[v.node], v, wishes.is_parted, y_up, mut stack)?
+        }
+    }
+    if !w.found.is_empty() { return w }
+    if scenes > 0 { fail fault("selected GLB scene contains no triangle meshes") }
+    for i in 0..d.count("meshes") { w.found.push(NodeMesh { mesh: i, world: UNMOVED, name: d.item_text("meshes", i, "name"), group: .None }) }
+    w
+}
+
+/// Which nodes have a parent.
+fn children_of(nodes: [Json]) -> Vec<bool> {
+    let out = Vec.filled<bool>(nodes.len(), false)
+    for n in nodes {
+        let .Some(children) = n.list_at("children") else { continue }
+        for c in children {
+            if c.as_whole() is .Some(i) && i < out.len() { out[i] = true }
+        }
+    }
+    out
+}
+
+priv fn NodeWalk.visit(mut w: NodeWalk, d: GltfDoc, node: Json, v: NodeVisit, is_parted: bool, y_up: bool, mut stack: Vec<NodeVisit>) fails { Fault } {
+    let batch = node.path(["extensions", "EXT_mesh_gpu_instancing"])
+    let is_batch = if node.get("extensions") is .Some(x) { x.get("EXT_mesh_gpu_instancing") is .Some(_) } else { false }
+    if is_batch && w.frames is .Some(_) { fail fault("frames=true does not support GPU instancing") }
+    let world = matrix_product(v.above, node.node_matrix())
+    if node.whole_at("mesh") is .Some(mesh) {
+        if w.found.len() >= MAX_NODE_MESHES { fail fault("GLB exceeds max mesh instance budget ($MAX_NODE_MESHES)") }
+        let name = node.text_at("name")
+        if name is .None { name = d.item_text("meshes", mesh, "name") }
+        if is_batch {
+            for m in d.batch_matrices(batch, MAX_NODE_MESHES - w.found.len())? { w.found.push(NodeMesh { mesh, world: matrix_product(world, m), name: name.clone(), group: v.group }) }
+        } else {
+            w.found.push(NodeMesh { mesh, world, name, group: v.group })
+        }
+    }
+    let .Some(children) = node.list_at("children") else { return }
+    if children.is_empty() { return }
+    let own = bare(node.text_at("name") ?? "")
+    if w.frames is .Some(_) { w.add_frame(node, own, v.group, world, y_up)? }
+    let group = v.group
+    if is_parted && !own.is_empty() {
+        w.above.push((own, v.group))
+        group = .Some(w.above.len() - 1)
+    }
+    for c in children {
+        if c.as_whole() is .Some(n) { stack.push(NodeVisit { node: n, above: world, depth: v.depth + 1, group }) }
+    }
+}
+
+/// Keep the frame of a node that has children.
+fn NodeWalk.add_frame(mut w: NodeWalk, node: Json, own: str, group: Option<u64>, world: [[f64; 4]; 4], y_up: bool) fails { Fault } {
+    if own.is_empty() || own.contains("/") { fail fault("frames=true needs named parents without '/'") }
+    if node.get("mesh") is .Some(_) { fail fault("frames=true needs mesh-free parents") }
+    let before = if group is .Some(g) { w.paths[g].clone() } else { "" }
+    w.spend(before.len() + 1 + own.len(), "GLB group frames exceed the import size budget")?
+    let path = if before.is_empty() { own.clone() } else { "$before/$own" }
+    let .Some(frame) = rigid_frame(world, y_up) else { fail fault("frames=true requires a rigid transform on '$path'") }
+    let frames = w.frames.take() ?? Map.new<str, Placement>()
+    if frames.contains(path) { fail fault("ambiguous group frame '$path'") }
+    frames.insert(path.clone(), frame)
+    w.frames = .Some(move frames)
+    w.paths.push(path)
+}
+
+fn NodeWalk.spend(mut w: NodeWalk, bytes: u64, why: str) fails { Fault } {
+    if bytes > w.budget { fail fault(why) }
+    w.budget -= bytes
+}
+
+/// The names of the groups above a mesh, joined with `/`.
+fn NodeWalk.group_path(mut w: NodeWalk, group: Option<u64>) -> str fails { Fault } {
+    let steps = Vec.new<str>()
+    let at = group
+    while at is .Some(i) {
+        let (step, next) = w.above[i].clone()
+        w.spend(step.len() + 1, "GLB group paths exceed the import size budget")?
+        steps.push(step)
+        at = next
+    }
+    steps.reverse()
+    std.text.join(steps, "/")
+}
+
+/// A matrix that only turns and moves as a placement in Z-up space.
+fn rigid_frame(m: [[f64; 4]; 4], y_up: bool) -> Option<Placement> {
+    if m[3] != [0.0, 0.0, 0.0, 1.0] { return .None }
+    let given = turning_part(m)
+    let t = v3(m[0][3], m[1][3], m[2][3])
+    let .Some(p) = Placement.from_matrix(given, t) else { return .None }
+    let clean = turn_matrix(p.turn)
+    for (a, b) in [(given.r0, clean.r0), (given.r1, clean.r1), (given.r2, clean.r2)] {
+        if (a.x - b.x).abs() > 1e-6 || (a.y - b.y).abs() > 1e-6 || (a.z - b.z).abs() > 1e-6 { return .None }
+    }
+    if !y_up { return .Some(Placement { scale: AT_ORIGIN.scale, ..p }) }
+    let q = p.turn
+    .Some(Placement { at: z_up(t), turn: [q[0], -q[2], q[1], q[3]], scale: AT_ORIGIN.scale })
+}
+
+/// The matrices of the copies that `EXT_mesh_gpu_instancing` puts at one node.
+fn GltfDoc.batch_matrices(d: GltfDoc, batch: Json, room: u64) -> Vec<[[f64; 4]; 4]> fails { Fault } {
+    let fields = batch.field("attributes")
+    let .Object(_) = fields else { fail fault("missing GPU instance attributes") }
+    let moves = Vec.new<[f64; 4]>()
+    let turns = Vec.new<[f64; 4]>()
+    let scales = Vec.new<[f64; 4]>()
+    for what in fields.keys() {
+        let index = fields.whole_at(what) ?? fail fault("invalid instance accessor")
+        let .Some(acc) = d.item("accessors", index) else { fail fault("missing instance accessor") }
+        let count = acc.whole_at("count") ?? fail fault("invalid instance count")
+        if count == 0 || count > room { fail fault("GLB instance count outside import budget") }
+        if moves.is_empty() {
+            moves = Vec.filled(count, [0.0, 0.0, 0.0, 0.0])
+            turns = Vec.filled(count, [0.0, 0.0, 0.0, 1.0])
+            scales = Vec.filled(count, [1.0, 1.0, 1.0, 1.0])
+        } else if moves.len() != count {
+            fail fault("inconsistent GPU instance counts")
+        }
+        // Other attributes only say how many copies there are.
+        match what {
+            "TRANSLATION" => d.batch_values(acc, what, 3, mut moves)?
+            "ROTATION" => d.batch_values(acc, what, 4, mut turns)?
+            "SCALE" => d.batch_values(acc, what, 3, mut scales)?
+            _ => {}
+        }
+    }
+    if moves.is_empty() { fail fault("empty GPU instance attributes") }
+    let out = Vec.with_capacity<[[f64; 4]; 4]>(moves.len())
+    for i in 0..moves.len() { out.push(node_matrix(moves[i], turns[i], scales[i])) }
+    out
+}
+
+/// Read one attribute of the copies with `lanes` numbers each.
+fn GltfDoc.batch_values(d: GltfDoc, acc: Json, what: str, lanes: u64, mut out: Vec<[f64; 4]>) fails { Fault } {
+    let kind = acc.whole_at("componentType") ?? fail fault("missing instance component type")
+    let is_short = lanes == 4 && acc.is_yes("normalized") && (kind == 5120 || kind == 5122)
+    if kind != 5126 && !is_short { fail fault("unsupported $what component type") }
+    let width = part_size(kind)
+    if !acc.says("type", if lanes == 4 { "VEC4" } else { "VEC3" }) || acc.get("sparse") is .Some(_) { fail fault("unsupported $what accessor layout") }
+    let bad = "invalid instance accessor offset"
+    let index = acc.whole_at("bufferView") ?? fail fault(bad)
+    let .Some(part) = d.item("bufferViews", index) else { fail fault("missing instance buffer view") }
+    let bin = d.buffers[d.buffer_of(part)?].view_of()
+    let start = part.offset_at("byteOffset", 0, bad)?
+    let length = part.whole_at("byteLength") ?? fail fault(bad)
+    if start.saturating_add(length) > bin.len() { fail fault("instance buffer view out of bounds") }
+    let stride = part.offset_at("byteStride", lanes * width, bad)?
+    let offset = acc.offset_at("byteOffset", 0, bad)?
+    if stride < lanes * width || (out.len() - 1).saturating_mul(stride).saturating_add(lanes * width).saturating_add(offset) > length { fail fault("instance accessor out of bounds") }
+    for i in 0..out.len() {
+        for k in 0..lanes {
+            let x = number_in(bin, start + offset + i * stride + k * width, kind, true)
+            if !x.is_finite() { fail fault("non-finite GPU instance transform") }
+            out[i][k] = x
+        }
+    }
+}
+
+/// A whole number in an optional field.
+fn Json.offset_at(j: Json, key: str, other: u64, why: str) -> u64 fails { Fault } {
+    if j.get(key) is .None { return other }
+    j.whole_at(key) ?? fail fault(why)
+}
+
+/// How many bytes a number of this kind takes, or 0 for an unknown kind.
+fn part_size(kind: u64) -> u64 {
+    match kind {
+        5120 | 5121 => 1
+        5122 | 5123 => 2
+        5125 | 5126 => 4
+        _ => 0
+    }
+}
+
+/// The value of a byte or a pair of bytes with a sign. `span` is the number of values.
+fn signed(x: f64, span: f64) -> f64 { if x >= span / 2.0 { x - span } else { x } }
+
+/// A number in a buffer. Whole numbers of one or two bytes stand for fractions if they are `normalized`.
+fn number_in(b: [u8], at: u64, kind: u64, normalized: bool) -> f64 {
+    let (x, top): (f64, f64) = match kind {
+        5120 => (signed(b[at].to_f64(), 256.0), 127.0)
+        5121 => (b[at].to_f64(), 255.0)
+        5122 => (signed(std.bytes.load_u16_le(b, at).to_f64(), 65536.0), 32767.0)
+        5123 => (std.bytes.load_u16_le(b, at).to_f64(), 65535.0)
+        5125 => return std.bytes.load_u32_le(b, at).to_f64()
+        _ => return std.f32.from_bits(std.bytes.load_u32_le(b, at)).to_f64()
+    }
+    if normalized { (x / top).max(-1.0) } else { x }
+}

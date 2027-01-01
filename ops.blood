@@ -34,7 +34,7 @@ fn Args.num32(a: Args, i: u64, keys: [str], other: f64) -> f32 fails { Fault } {
 fn Args.key32(a: Args, key: str, other: f64) -> f32 fails { Fault } { a.num_or(std.u64.MAX, [key.clone()], other)?.to_f32() }
 
 /// The material that `mat(...)` describes.
-fn Eval.material(mut e: Eval, a: Args) -> Material fails { Fault } {
+fn Eval.material(mut e: Eval, a: Args) -> Material needs { std.sys.Fs } fails { Fault } {
     let ctx = a.ctx
     let name = if a.arg(0, ["name"]) is .Some(v) { v.as_text(ctx)? } else { "mat" }
     let c: [f32; 4] = if a.arg(1, ["color"]) is .Some(v) { v.as_rgba(ctx)? } else { [0.78, 0.80, 0.84, 1.0] }
@@ -55,7 +55,9 @@ fn Eval.material(mut e: Eval, a: Args) -> Material fails { Fault } {
     let ior = a.key32("ior", 1.5)?
     e.check_range(ctx, "ior", [ior], 1.0, 3.0)
     let double_sided = if a.key(["double_sided"]) is .Some(v) { v.as_bool(ctx)? } else { false }
-    if a.key(["texture", "map", "base_color_texture", "emissive_texture", "emissive_map"]) is .Some(_) { fail not_ported("$ctx: textures") }
+    if a.key(["faces", "tag"]) is .Some(v) { let _ = v.as_text(ctx)? }
+    let color_map = e.texture(a, ["texture", "map", "base_color_texture"])?
+    let glow_map = e.texture(a, ["emissive_texture", "emissive_map"])?
     Material {
         name
         color: [unit32(c[0]), unit32(c[1]), unit32(c[2]), unit32(c[3])]
@@ -66,6 +68,8 @@ fn Eval.material(mut e: Eval, a: Args) -> Material fails { Fault } {
         transmission: unit32(transmission)
         ior: ior.max(1.0).min(3.0)
         double_sided
+        color_map
+        glow_map
     }
 }
 

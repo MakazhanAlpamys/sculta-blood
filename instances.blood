@@ -1,6 +1,7 @@
 namespace sculta
 
 /// Where an instance stands: scaled, then turned by a unit quaternion (x, y, z, w), then moved.
+@derive(Eq)
 pub struct Placement {
     pub at: V3
     pub turn: [f64; 4]

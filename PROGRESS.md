@@ -118,7 +118,6 @@ How the code is laid out:
 Known differences:
 - When a file cannot be read or written the reason has the words of Blood ("No such file or directory"), not of Windows.
 - `.gltf`, `.3mf`, `.step` and the other formats are refused with "not implemented in sculta-blood yet" (phase 6).
-- Textures are not in the files, since the operations that make them belong to phase 6.
 
 Speed (`python scripts/bench.py --files FILE...`, best of 7, extra time for the export with writing the file):
 
@@ -242,12 +241,18 @@ Done, with corpus folder and kind of `fuzz.py`:
   the marks of a mesh), `coat` (`uv(fn=)`, `box_uv`, `vcolor`, `bake_color`, `tangents`, `decal_anchor`, and how a script's
   function is called), `tint` (colours through booleans and `decimate`), `tangent` (what the GLB needs). 5000 random scripts
   with `--files --text` and 300 with `--pictures`, none differs.
+- Models (`28-models`, `models`): `load` (`load`, `load_scene`, `load_solid`), `read_gltf` (the file and its data), `read_nodes`
+  (the tree of nodes, groups, copies), `read_mesh` (triangles), `read_looks` (surfaces, materials, images), `read_obj`,
+  `read_stl`, `read_text`. `picture` keeps images for `mat(texture=)` and for loaded materials; they are never decoded. The other
+  17 kinds of files are refused with "reading .ply files: not implemented in sculta-blood yet". `fuzz.py models` writes files
+  with `scripts/models.py`: all layouts that we know of, and damaged ones. 5900 files and 870 more that the reference exported
+  give the same messages, meshes and exported files, except two: one has vertices at 1e29 next to others at 1, the other a sign of zero.
 
 Known differences of phase 6:
 - The sign of a zero in the bounding box of `--json`, where some vertices have 0 and others -0 (8 of 6000 mirrored parts that
   were made for this case). Which of them wins depends on how upstream's compiler unrolled the loop; `Bounds.of` follows the
   usual one of its copies. For the positions in a GLB the rule is known exactly (`Pack.bounds`: eight lanes, then the rest).
-- `uv` and `unwrap` without `fn=`, and textures in `mat`, are refused with "not implemented in sculta-blood yet".
+- `uv` and `unwrap` without `fn=` are refused with "not implemented in sculta-blood yet".
 - Repair hints ("fix line 3: ...") have a limit of 400 ms of real time, in upstream too. On a busy computer either program can
   give fewer of them: the reference did so in 1 of 200 runs of `17-messages/budget_three_lines_exact`, 12 at a time. When only
   `17-messages/budget_*` differ, run that folder alone.

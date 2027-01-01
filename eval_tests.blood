@@ -78,3 +78,12 @@ test "holes are cut through an extrusion" {
         assert outcome(script).contains(" WT=ok NM=0 B=0 g=1 vol=22.000 ")
     }
 }
+
+test "numbers halfway between two round to the even digit" {
+    assert sci(0.015625, 3) == "1.562e-2"
+    assert sci(-0.0234375, 5) == "-2.34375e-2"
+    assert sci(0.0234375, 4) == "2.3438e-2"
+    assert sci(2.5, 0) == "2e0"
+    assert sci(3.5, 0) == "4e0"
+    assert sci(1.5e-7, 3) == "1.500e-7"
+}

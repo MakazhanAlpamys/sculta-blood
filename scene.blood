@@ -119,6 +119,8 @@ pub struct State {
     pub unit: Unit
     pub groups: Map<str, str>
     pub group_pivots: Map<str, Pivot>
+    /// Where the groups of a loaded scene are.
+    frames: Map<str, Placement>
     pub pivot: Pivot
     pub smooth_deg: Option<f64>
     /// Parts that went into another part.
@@ -154,6 +156,8 @@ pub struct Scene {
     /// How many faces one part may have.
     pub max_faces: u64
     disk: Disk
+    /// The images that materials refer to. Rolling back leaves them here.
+    pictures: Vec<Picture>
 }
 
 const MAX_FACES: u64 = 200_000
@@ -168,6 +172,7 @@ pub fn Scene.new() -> Scene {
         unit: .Meter
         groups: Map.new()
         group_pivots: Map.new()
+        frames: Map.new()
         pivot: .Origin
         smooth_deg: .None
         consumed: []
@@ -193,6 +198,7 @@ pub fn Scene.new() -> Scene {
         exported: .None
         max_faces: MAX_FACES
         disk: Disk.new()
+        pictures: []
     }
 }
 
@@ -416,6 +422,15 @@ pub fn Scene.undo_last(mut s: Scene) -> bool {
 /// A number in scientific notation the way Rust's `{:.ne}` prints it: `1.500e-7`.
 pub fn sci(x: f64, decimals: u64) -> str {
     let s = std.text.fmt_f64_sci(x, decimals)
+    // Rust rounds a number halfway between two to the even digit, and `fmt_f64_sci` up.
+    let long = std.text.fmt_f64_sci(x, 18)
+    let first: u64 = if x < 0.0 { 1 } else { 0 }
+    let cut = first + 1 + (if decimals == 0 { 0 } else { decimals + 1 })
+    let is_short = x.is_finite() && decimals < 15
+    let tail = if is_short { long[cut..first + 20].clone().replace(".", "") } else { "" }
+    if tail.starts_with("5") && tail.replace("0", "") == "5" && (long.byte(cut - 1) - '0') % 2 == 0 {
+        s = "${long[0..cut]}${long[first + 20..]}"
+    }
     s.replace("e+", "e").replace("e-0", "e-").replace("e0", "e")
 }
 

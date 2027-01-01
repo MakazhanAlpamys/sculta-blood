@@ -77,6 +77,34 @@ fn Json.keys(j: Json) -> Vec<str> {
 
 fn Json.as_text(j: Json) -> Option<str> { if j is .Text(s) { .Some(s.clone()) } else { .None } }
 
+/// The elements of the list in the field `key`.
+fn Json.list_at(j: Json, key: str) -> Option<[Json]> {
+    let .Some(v) = j.get(key) else { return .None }
+    let .List(xs) = v else { return .None }
+    .Some(xs.view_of())
+}
+
+/// A whole number that is not negative and was written as one.
+fn Json.as_whole(j: Json) -> Option<u64> {
+    let .Num(n) = j else { return .None }
+    try std.num.parse_u64(n.text)
+}
+
+fn Json.as_real(j: Json) -> Option<f64> { if j is .Num(n) { .Some(n.value) } else { .None } }
+
+fn Json.whole_at(j: Json, key: str) -> Option<u64> { if j.get(key) is .Some(v) { v.as_whole() } else { .None } }
+
+fn Json.real_at(j: Json, key: str) -> Option<f64> { if j.get(key) is .Some(v) { v.as_real() } else { .None } }
+
+fn Json.is_yes(j: Json, key: str) -> bool { if j.get(key) is .Some(.Bool(b)) { b } else { false } }
+
+/// The field at the end of a path of names, or null.
+fn Json.path(j: Json, keys: [str]) -> Json {
+    let at = j.field(keys[0])
+    for k in keys[1..keys.len()] { at = at.field(k) }
+    at
+}
+
 fn Json.put(j: Json, mut out: std.bytes.Bytes) {
     match j {
         .Null => out.push_str("null")
@@ -122,6 +150,12 @@ struct JsonReader {
 
 fn parse_json(text: str) -> Json fails { Fault } {
     let r = JsonReader { src: std.bytes.of_str(text), at: 0, depth: 0 }
+    r.document()?
+}
+
+/// Read JSON from a file, which need not be text.
+fn parse_json_bytes(bytes: [u8]) -> Json fails { Fault } {
+    let r = JsonReader { src: bytes.to_vec(), at: 0, depth: 0 }
     r.document()?
 }
 
@@ -338,7 +372,8 @@ fn JsonReader.string(mut r: JsonReader) -> str fails { Fault } {
             _ => fail r.wrong_last("invalid escape")
         }
     }
-    out.to_str() catch { std.Malformed { .. } => fail r.wrong_last("invalid unicode code point") }
+    // The message points at the first bad byte.
+    out.to_str() catch { std.Malformed { .. } => fail r.wrong("invalid unicode code point", r.at - (out.len() - valid_length(out.view_of()))) }
 }
 
 fn JsonReader.hex4(mut r: JsonReader) -> u32 fails { Fault } {

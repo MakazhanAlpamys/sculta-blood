@@ -1,0 +1,1 @@
+a = load("corpus/28-models/quads.glb", rot=(0, 30, 45), at=(5, 0, 0), z0=0)

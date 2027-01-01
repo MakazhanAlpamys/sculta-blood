@@ -41,6 +41,8 @@ pub struct Material {
     pub transmission: f32 = 0.0
     pub ior: f32 = 1.5
     pub double_sided: bool = false
+    color_map: Option<Texture> = .None
+    glow_map: Option<Texture> = .None
 }
 
 /// Where the exported node of a part has its origin.

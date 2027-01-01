@@ -1,0 +1,55 @@
+namespace sculta
+
+/// The error of reading an OBJ text, or nothing.
+fn obj_error(text: str) -> str {
+    let _ = read_obj(std.bytes.of_str(text), .None, 10000, 100) catch { Fault { msg, .. } => return msg }
+    ""
+}
+
+const TETRAHEDRON: str = "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\n"
+
+test "an OBJ file counts points forwards and backwards" {
+    let text = "${TETRAHEDRON}f 1 3 2\nf 1/1 2/2 4/3\nf -4 -1 -2\nf 2 3 \\\n 4 # far side\n"
+    let m = read_obj(std.bytes.of_str(text), .None, 10000, 100) ?? Mesh.new()
+    assert m.faces.len() == 4 && m.verts.len() == 4
+    assert is_near(m.signed_volume(), 1.0 / 6.0)
+}
+
+test "a closed mesh that is inside out is turned" {
+    let m = read_obj(std.bytes.of_str("${TETRAHEDRON}f 1 2 3\nf 1 4 2\nf 1 3 4\nf 2 4 3\n"), .None, 10000, 100) ?? Mesh.new()
+    assert is_near(m.signed_volume(), 1.0 / 6.0)
+}
+
+test "mistakes in an OBJ file are named" {
+    assert obj_error("v 1 2\n") == "OBJ v missing z"
+    assert obj_error("${TETRAHEDRON}f 1 2 9\n") == "OBJ vertex index 9 out of range"
+    assert obj_error("${TETRAHEDRON}f 1 2 99999999999999999999\n") == "OBJ face index '99999999999999999999': number too large to fit in target type"
+    assert obj_error(TETRAHEDRON) == "OBJ contained no valid faces"
+}
+
+test "base64 comes in either alphabet and with or without padding" {
+    for (text, want) in [("TWFu", "Man"), ("TWE=", "Ma"), ("TWE", "Ma"), ("TQ==", "M"), (" T W F u ", "Man")] {
+        assert (std.text.from_utf8(decode_base64(text, 100) ?? []) ?? "") == want
+    }
+    assert (decode_base64("_-8=", 100) ?? []).len() == 2
+    assert (try decode_base64("TQ=a", 100)) is .Err(_)
+}
+
+test "what the program writes it reads again" {
+    provide { Libm, std.sys.MemFs } {
+        let e = Eval.new()
+        e.run("a = box(1, 2, 3) | mat(\"steel\", color=(0.5, 0.5, 0.5))\nb = cyl(1, 2, at=(5, 0, 0)) | group(\"left\")") catch { Fault { msg, .. } => assert msg == "" }
+        let file = e.scene.glb() catch { Fault { .. } => std.bytes.Bytes.new() }
+        std.sys.Fs.write("m.glb", std.bytes.Bytes.into_vec(move file)) catch { std.sys.IoError { .. } => assert false }
+        let back = Eval.new()
+        back.run("load_scene(\"m.glb\")") catch { Fault { msg, .. } => assert msg == "" }
+        assert back.scene.state.parts.len() == 2
+        assert (back.scene.state.groups.lookup("b") ?? "") == "left"
+        for i in 0..2 {
+            assert (back.scene.state.parts[i].stats.signed_volume - e.scene.state.parts[i].stats.signed_volume).abs() < 1e-5
+        }
+        // Quads come back as quads, larger polygons as triangles.
+        assert back.scene.state.parts[0].stats.faces == 6
+        assert back.scene.state.parts[1].stats.tris == e.scene.state.parts[1].stats.tris
+    }
+}

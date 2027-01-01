@@ -1,0 +1,195 @@
+namespace sculta
+
+/// The exact surfaces that this program and the reference write into a mesh, in world space. `None` for one that the
+/// transform bends or that is broken.
+fn read_surfaces(mesh: Json, world: [[f64; 4]; 4], y_up: bool) -> Vec<Option<Surface>> {
+    let out = Vec.new<Option<Surface>>()
+    let .Some(extras) = mesh.get("extras") else { return out }
+    let .Some(list) = extras.list_at("sculta_surfaces") else { return out }
+    let m = turning_part(world)
+    let c = m.columns()
+    let (a, b, n) = (c.r0.length(), c.r1.length(), c.r2.length())
+    let det = m.determinant()
+    let is_even = a > 1e-9 && (b - a).abs() <= 1e-4 * a && (n - a).abs() <= 1e-4 * a && c.r0.dot(c.r1).abs() <= 1e-4 * a * b
+        && c.r0.dot(c.r2).abs() <= 1e-4 * a * n && c.r1.dot(c.r2).abs() <= 1e-4 * b * n
+    let scale = (a + b + n) / 3.0
+    for i in 0..std.num.min(list.len(), 65_536) {
+        let s: Option<Surface> = if det.abs() > 1e-18 { list[i].surface(world, y_up, scale, det) } else { .None }
+        if s is .Some(x) && !(x.is_valid() && (is_even || x.kind == SurfaceKind.Plane)) { s = .None }
+        out.push(s)
+    }
+    out
+}
+
+/// A point or direction in a field.
+fn Json.point_at(j: Json, key: str) -> Option<V3> {
+    let .Some(xs) = j.list_at(key) else { return .None }
+    if xs.len() < 3 { return .None }
+    let p = v3(xs[0].as_real() ?? return .None, xs[1].as_real() ?? return .None, xs[2].as_real() ?? return .None)
+    if p.is_finite() { .Some(p) } else { .None }
+}
+
+fn Json.surface(j: Json, world: [[f64; 4]; 4], y_up: bool, scale: f64, det: f64) -> Option<Surface> {
+    let m = turning_part(world)
+    let kind = match j.text_at("k") ?? "" {
+        "plane" => SurfaceKind.Plane
+        "cyl" => SurfaceKind.Cylinder
+        "cone" => SurfaceKind.Cone
+        "sphere" => SurfaceKind.Sphere
+        "torus" => SurfaceKind.Torus
+        _ => return .None
+    }
+    let is_centred = kind == SurfaceKind.Sphere || kind == SurfaceKind.Torus
+    let o = moved_by(world, j.point_at(if is_centred { "c" } else { "o" }) ?? return .None)
+    let origin = if y_up { z_up(o) } else { o }
+    let side = turned_way(m, j.point_at("x"), y_up) ?? ZERO
+    if kind == SurfaceKind.Plane {
+        let n = j.point_at("n") ?? return .None
+        let d = m.cofactors().apply(n).mul(if det < 0.0 { -1.0 } else { 1.0 })
+        if y_up { d = z_up(d) }
+        if d.len_sq() <= 1e-18 { return .None }
+        let axis = d.normalized()
+        return .Some(Surface { kind, origin, axis, ref_dir: ortho_dir(axis, side) })
+    }
+    let way = turned_way(m, j.point_at("a"), y_up)
+    let axis = if kind == SurfaceKind.Sphere { way ?? Z_AXIS } else { way ?? return .None }
+    let radius = (j.real_at("r") ?? return .None) * scale
+    let extra = match kind {
+        .Cone => j.real_at("sa") ?? return .None
+        .Torus => (j.real_at("r2") ?? return .None) * scale
+        _ => 0.0
+    }
+    .Some(Surface { kind, origin, axis, ref_dir: ortho_dir(axis, side), radius, extra })
+}
+
+/// A direction after a transform, if it keeps a length.
+fn turned_way(m: Mat3, d: Option<V3>, y_up: bool) -> Option<V3> {
+    let w = m.apply(d ?? return .None)
+    if y_up { w = z_up(w) }
+    if w.len_sq() > 1e-18 { .Some(w.normalized()) } else { .None }
+}
+
+/// The matrix that turns normals: the inverse without the division, as rows.
+fn Mat3.cofactors(m: Mat3) -> Mat3 {
+    let (a, b, c) = (m.r0, m.r1, m.r2)
+    Mat3 {
+        r0: v3(b.y * c.z - b.z * c.y, b.z * c.x - b.x * c.z, b.x * c.y - b.y * c.x)
+        r1: v3(a.z * c.y - a.y * c.z, a.x * c.z - a.z * c.x, a.y * c.x - a.x * c.y)
+        r2: v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+    }
+}
+
+/// How a material samples its images: `KHR_texture_transform`, or nothing special without it.
+fn picture_map(info: Option<view Json>) -> PictureMap needs { Libm } {
+    let .Some(x) = info else { return SAME_PICTURE }
+    let t = x.path(["extensions", "KHR_texture_transform"])
+    let (sx, sy) = (t.pair_at("scale", 0, 1.0), t.pair_at("scale", 1, 1.0))
+    let turn = t.real_at("rotation") ?? 0.0
+    let (sin, cos) = (Libm.sin(turn), Libm.cos(turn))
+    PictureMap { u: v3(cos * sx, sin * sy, t.pair_at("offset", 0, 0.0)), v: v3(-sin * sx, cos * sy, t.pair_at("offset", 1, 0.0)) }
+}
+
+fn Json.pair_at(j: Json, key: str, i: u64, other: f64) -> f64 {
+    let .Some(xs) = j.list_at(key) else { return other }
+    if i < xs.len() { xs[i].as_real() ?? other } else { other }
+}
+
+/// Which set of picture points an image wants.
+fn picture_set(info: Json) -> u64 {
+    let t = info.path(["extensions", "KHR_texture_transform"])
+    if t.get("texCoord") is .Some(v) { return v.as_whole() ?? 0 }
+    info.whole_at("texCoord") ?? 0
+}
+
+/// The image of a material, or nothing if it cannot be kept.
+fn GltfImport.texture(mut g: GltfImport, d: GltfDoc, info: Option<view Json>, mut pictures: Vec<Picture>) -> Option<Texture> needs { std.sys.Fs } {
+    let .Some(x) = info else { return .None }
+    if picture_set(x) != 0 { return .None }
+    let .Some(t) = d.item("textures", x.whole_at("index") ?? return .None) else { return .None }
+    let source = t.whole_at("source") ?? return .None
+    let .Some(img) = d.item("images", source) else { return .None }
+    if !g.images.contains(source) {
+        let made = Option<u32>.None
+        if d.image_file(img, g.image_bytes) is .Some(bytes) && is_picture(bytes) && bytes.len() <= g.image_bytes {
+            g.image_bytes -= bytes.len()
+            made = add_picture(mut pictures, bytes)
+        }
+        g.images.insert(source, made)
+    }
+    let image = (g.images.lookup(source) ?? .None) ?? return .None
+    let sampler: [u16; 4] = [0, 0, 0, 0]
+    if d.item("samplers", t.whole_at("sampler") ?? std.u64.MAX) is .Some(s) {
+        let keys = ["magFilter", "minFilter", "wrapS", "wrapT"]
+        for k in 0..4 {
+            let n = s.whole_at(keys[k]) ?? 0
+            if n <= 65535 { sampler[k] = n.to_u16() }
+        }
+    }
+    .Some(Texture { name: img.text_at("name") ?? "", image, sampler })
+}
+
+/// The bytes of an image of the file.
+fn GltfDoc.image_file(d: GltfDoc, img: Json, room: u64) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    if img.whole_at("bufferView") is .Some(i) {
+        let .Some(part) = d.item("bufferViews", i) else { return .None }
+        let b = d.buffers[d.buffer_of(part) ?? return .None].view_of()
+        let from = part.whole_at("byteOffset") ?? 0
+        let end = from.saturating_add(part.whole_at("byteLength") ?? 0)
+        return if end <= b.len() { .Some(b[from..end].to_vec()) } else { .None }
+    }
+    let uri = img.text_at("uri") ?? return .None
+    try read_uri(uri, d.dir, room)
+}
+
+/// A colour in the field `key`, whose missing numbers become `other`.
+fn Json.color_at(j: Json, key: str, other: f64) -> Option<[f32; 4]> {
+    let .Some(xs) = j.list_at(key) else { return .None }
+    if xs.len() < 3 { return .None }
+    let c: [f32; 4] = [0.0, 0.0, 0.0, 1.0]
+    for k in 0..3 { c[k] = (xs[k].as_real() ?? other).to_f32() }
+    if xs.len() > 3 { c[3] = (xs[3].as_real() ?? 1.0).to_f32() }
+    .Some(c)
+}
+
+/// The material with this number in the file, and how its images are sampled.
+fn GltfImport.material(mut g: GltfImport, d: GltfDoc, number: Option<u64>, mut pictures: Vec<Picture>) -> Option<(u16, PictureMap)> needs { Libm, std.sys.Fs } {
+    let n = number ?? return .None
+    if g.mats.lookup(n) is .Some(known) { return .Some(known) }
+    let .Some(j) = d.item("materials", n) else { return .None }
+    let base = j.field("pbrMetallicRoughness")
+    let more = j.field("extensions")
+    let out = Material {
+        name: j.text_at("name") ?? "imported_mat"
+        color: [1.0, 1.0, 1.0, 1.0]
+        metallic: (base.real_at("metallicFactor") ?? 1.0).to_f32()
+        roughness: (base.real_at("roughnessFactor") ?? 1.0).to_f32()
+        emissive_strength: (more.field("KHR_materials_emissive_strength").real_at("emissiveStrength") ?? 1.0).to_f32()
+        transmission: (more.field("KHR_materials_transmission").real_at("transmissionFactor") ?? 0.0).to_f32()
+        ior: (more.field("KHR_materials_ior").real_at("ior") ?? 1.5).to_f32()
+        double_sided: j.is_yes("doubleSided")
+    }
+    if base.color_at("baseColorFactor", 0.7) is .Some(c) {
+        // Without one of these modes the file means an opaque material.
+        let is_clear = j.says("alphaMode", "BLEND") || j.says("alphaMode", "MASK")
+        out.color = to_display([c[0], c[1], c[2], if is_clear { c[3] } else { 1.0 }])
+    }
+    if j.color_at("emissiveFactor", 0.0) is .Some(c) { out.emissive = [to_srgb(c[0]), to_srgb(c[1]), to_srgb(c[2])] }
+    // Material 0 is for triangles without one.
+    if g.mesh.materials.is_empty() { g.mesh.materials.push(Material {}) }
+    if j.get("normalTexture") is .Some(_) { g.lose("normal maps") }
+    if j.get("occlusionTexture") is .Some(_) { g.lose("occlusion maps") }
+    if base.get("metallicRoughnessTexture") is .Some(_) { g.lose("metallic-roughness maps") }
+    let map = SAME_PICTURE
+    let (face, glow) = (base.get("baseColorTexture"), j.get("emissiveTexture"))
+    out.color_map = g.texture(d, face, mut pictures)
+    // A face has one set of picture points, so the first image decides how they are moved.
+    let (face_map, glow_map) = (picture_map(face), picture_map(glow))
+    if out.color_map is .None || face_map == glow_map { out.glow_map = g.texture(d, glow, mut pictures) }
+    if face is .Some(x) && out.color_map is .None { g.lose(if picture_set(x) != 0 { "textures sampled from TEXCOORD_1+" } else { "base-color images" }) }
+    if glow is .Some(x) && out.glow_map is .None { g.lose(if picture_set(x) != 0 { "textures sampled from TEXCOORD_1+" } else { "emissive images" }) }
+    if out.color_map is .Some(_) { map = face_map } else if out.glow_map is .Some(_) { map = glow_map }
+    let slot = g.mesh.materials.len().to_u16()
+    g.mesh.materials.push(move out)
+    g.mats.insert(n, (slot, map))
+    .Some((slot, map))
+}

@@ -1,0 +1,442 @@
+namespace sculta
+
+/// Where the numbers of an accessor are.
+struct Lane {
+    buffer: u64
+    /// `None` if the two offsets do not fit 64 bits.
+    from: Option<u64>
+    stride: Option<u64>
+    count: u64
+    kind: Option<u64>
+    shape: str
+    is_normalized: bool
+}
+
+/// Two rows of a map from picture points to picture points.
+@derive(Copy, Eq)
+struct PictureMap {
+    u: V3
+    v: V3
+}
+
+const SAME_PICTURE: PictureMap = PictureMap { u: V3 { x: 1.0, y: 0.0, z: 0.0 }, v: V3 { x: 0.0, y: 1.0, z: 0.0 } }
+
+/// A mesh that was read, its name, and the path of its group.
+struct LoadedPart {
+    name: str
+    group: str
+    mesh: Mesh
+}
+
+/// What is read from a glTF file so far.
+struct GltfImport {
+    mesh: Mesh
+    welder: Welder
+    /// The grid that joins vertices, which the first triangles determine.
+    grid: Option<f64>
+    /// The materials that were used, by their number in the file.
+    mats: Map<u64, (u16, PictureMap)>
+    /// The images by their number in the file; `None` for one that cannot be kept.
+    images: Map<u64, Option<u32>>
+    image_bytes: u64
+    /// What the file has and this program drops.
+    lost: Vec<str>
+    faces: u64
+    points: u64
+    max_faces: u64
+    y_up: bool
+    tags: u32
+}
+
+/// The corners of a triangle: vertices of the mesh and points of the file.
+@derive(Copy)
+struct RawTri {
+    v: [u32; 3]
+    at: [u32; 3]
+}
+
+/// What the triangles of a primitive carry.
+struct Trim {
+    mat: Option<u16>
+    colors: Vec<[f32; 4]>
+    uvs: Vec<[f32; 2]>
+    /// The surface of each triangle and whether it faces the same way.
+    surfaces: Vec<(u32, bool)>
+}
+
+fn GltfImport.lose(mut g: GltfImport, what: str) { if !g.lost.contains(what) { g.lost.push(what.clone()) } }
+
+fn GltfDoc.lane(d: GltfDoc, i: u64, what: str) -> Option<Lane> fails { Fault } {
+    let .Some(acc) = d.item("accessors", i) else { fail fault("GLB $what accessor OOB") }
+    let .Some(n) = acc.whole_at("bufferView") else { return .None }
+    let .Some(part) = d.item("bufferViews", n) else { fail fault("GLB $what bufferView OOB") }
+    let (a, b) = (part.whole_at("byteOffset") ?? 0, acc.whole_at("byteOffset") ?? 0)
+    .Some(Lane {
+        buffer: d.buffer_of(part)?
+        from: if a > std.u64.MAX - b { .None } else { .Some(a + b) }
+        stride: part.whole_at("byteStride")
+        count: acc.whole_at("count") ?? 0
+        kind: acc.whole_at("componentType")
+        shape: acc.text_at("type") ?? ""
+        is_normalized: acc.is_yes("normalized")
+    })
+}
+
+/// Whether elements of `size` bytes fit the buffer.
+fn Lane.fits(l: Lane, size: u64, len: u64) -> bool {
+    let stride = l.stride ?? size
+    let from = l.from ?? return false
+    l.count > 0 && stride >= size && (l.count - 1).saturating_mul(stride).saturating_add(from).saturating_add(size) <= len
+}
+
+/// A mesh from a glTF file, or its parts if `is_parted`.
+fn GltfImport.parts_of(mut g: GltfImport, d: GltfDoc, mut pictures: Vec<Picture>, is_parted: bool, mut w: NodeWalk) -> Vec<LoadedPart> needs { Libm, std.sys.Fs } fails { Fault } {
+    let out = Vec.new<LoadedPart>()
+    let names = Set.new<str>()
+    let all = w.found.clone()
+    for x in all {
+        if is_parted && is_helper_name(x.name ?? "") { continue }
+        let .Some(m) = d.item("meshes", x.mesh) else { continue }
+        let .Some(prims) = m.list_at("primitives") else { continue }
+        let surfaces = read_surfaces(m, x.world, g.y_up)
+        let numbers = Vec.filled<u32>(surfaces.len(), NO_SURFACE)
+        for p in prims { g.primitive(d, p, x.world, surfaces, mut numbers, mut pictures, is_parted)? }
+        if !is_parted { continue }
+        if !g.mesh.faces.is_empty() {
+            let own = x.name ?? ""
+            let base = if own.is_empty() { "part_${out.len() + 1}" } else { own }
+            let name = base.clone()
+            let n: u64 = 2
+            while !names.insert(name.clone()) {
+                name = "${base}_$n"
+                n += 1
+            }
+            g.close_mesh()
+            out.push(LoadedPart { name, group: w.group_path(x.group)?, mesh: std.mem.replace(mut g.mesh, Mesh.new()) })
+        }
+        g.start_mesh()
+    }
+    if !is_parted && !g.mesh.faces.is_empty() {
+        g.close_mesh()
+        out.push(LoadedPart { name: "", group: "", mesh: std.mem.replace(mut g.mesh, Mesh.new()) })
+    }
+    if out.is_empty() { fail fault(if is_parted { "GLB contained no visual triangle meshes" } else { "GLB contained no triangle meshes" }) }
+    out
+}
+
+fn GltfImport.start_mesh(mut g: GltfImport) {
+    g.mesh = Mesh.new()
+    g.tags = g.mesh.tag_set(["imported"])
+    g.welder = Welder.new()
+    g.grid = .None
+    g.mats = Map.new()
+}
+
+/// Names of shapes for collisions and of coarser versions, which are no parts of their own.
+fn is_helper_name(name: str) -> bool {
+    let n = std.text.ascii_upper_str(name)
+    if n.starts_with("UCX_") { return true }
+    let words = n.split("_")
+    let last = words[words.len() - 1]
+    if !last.starts_with("LOD") { return false }
+    let digits = last[3..].clone()
+    if digits.starts_with("+") { digits = digits[1..].clone() }
+    (std.num.parse_u64(digits) ?? 0) > 0 && (std.num.parse_u64(digits) ?? 0) <= 4_294_967_295
+}
+
+/// Drop the material in front if no face has it, and turn the mesh outside out.
+fn GltfImport.close_mesh(mut g: GltfImport) {
+    if !g.mesh.materials.is_empty() && !g.mesh.faces.any({ f => f.mat == 0 }) {
+        let _ = g.mesh.materials.remove(0) catch { NotFound => Material {} }
+        for f in mut g.mesh.faces { f.mat -= 1 }
+    }
+    g.mesh.turn_outward_if_closed()
+}
+
+fn GltfImport.primitive(mut g: GltfImport, d: GltfDoc, p: Json, world: [[f64; 4]; 4], surfaces: [Option<Surface>], mut numbers: Vec<u32>, mut pictures: Vec<Picture>, is_parted: bool) needs { Libm, std.sys.Fs } fails { Fault } {
+    let mode = p.whole_at("mode") ?? 4
+    if mode != 4 && mode != 5 { return }
+    let .Some(attributes) = p.get("attributes") else { return }
+    let .Some(places) = attributes.whole_at("POSITION") else { return }
+    let verts = g.places(d, places, world, is_parted)?
+    let colors = if attributes.whole_at("COLOR_0") is .Some(i) { read_colors(d, i, verts.len())? } else { Vec.new<[f32; 4]>() }
+    let slot = g.material(d, p.whole_at("material"), mut pictures)
+    let map = if slot is .Some(s) { s.1 } else { SAME_PICTURE }
+    if attributes.keys().any({ k => k.starts_with("TEXCOORD_") && k != "TEXCOORD_0" }) { g.lose("extra UV sets TEXCOORD_1+") }
+    let uvs = if attributes.whole_at("TEXCOORD_0") is .Some(i) { read_picture_points(d, i, verts.len(), map)? } else { Vec.new<[f32; 2]>() }
+    let corners = if p.whole_at("indices") is .Some(i) { g.corners(d, i, verts.len())? } else { count_up(verts.len()) }
+    let is_flipped = turning_part(world).determinant() < 0.0
+    let count = if mode == 5 { corners.len().saturating_sub(2) } else { corners.len() / 3 }
+    let trim = Trim { mat: if slot is .Some(s) { .Some(s.0) } else { .None }, colors, uvs, surfaces: [] }
+    let pairs = Vec.new<u64>()
+    if mode == 4 && p.get("extras") is .Some(extras) {
+        if !surfaces.is_empty() { trim.surfaces = g.tri_surfaces(extras, count, surfaces, mut numbers) }
+        pairs = quad_pairs(extras, count)
+    }
+    let tris = Vec.with_capacity<Option<RawTri>>(count)
+    for i in 0..count {
+        let from = if mode == 5 { i } else { i * 3 }
+        let at: [u32; 3] = [corners[from], corners[from + 1], corners[from + 2]]
+        // Every second triangle of a strip runs the other way.
+        if is_flipped != (mode == 5 && i % 2 != 0) { at = [at[0], at[2], at[1]] }
+        let v: [u32; 3] = [verts[at[0].to_u64()], verts[at[1].to_u64()], verts[at[2].to_u64()]]
+        tris.push(if v[0] != v[1] && v[1] != v[2] && v[2] != v[0] { .Some(RawTri { v, at }) } else { .None })
+    }
+    g.add_tris(tris, pairs, trim)?
+}
+
+fn count_up(n: u64) -> Vec<u32> {
+    let out = Vec.with_capacity<u32>(n)
+    for i in 0..n { out.push(i.to_u32()) }
+    out
+}
+
+/// Add triangles, and quads where two of them were one.
+fn GltfImport.add_tris(mut g: GltfImport, tris: [Option<RawTri>], pairs: [u64], trim: Trim) fails { Fault } {
+    let used = Vec.filled<bool>(tris.len(), false)
+    for i in 0..tris.len() {
+        // The budget counts for a list of triangles without quads even if the next one is flat.
+        if g.faces >= g.max_faces && pairs.is_empty() { fail fault("GLB exceeds max face budget (${g.max_faces})") }
+        let .Some(t) = tris[i] else { continue }
+        if used[i] { continue }
+        if g.faces >= g.max_faces { fail fault("GLB exceeds max face budget (${g.max_faces})") }
+        let surface = trim.surfaces.get_cloned(i) ?? (NO_SURFACE, true)
+        g.faces += 1
+        if !pairs.is_empty() && pairs[i] != std.u64.MAX && pairs[i] > i && !used[pairs[i]] && surface == (trim.surfaces.get_cloned(pairs[i]) ?? (NO_SURFACE, true)) {
+            if tris[pairs[i]] is .Some(u) && g.mesh.joined_quad(t, u, trim.uvs) is .Some(q) {
+                used[pairs[i]] = true
+                g.add_trimmed(q.0, q.1, surface, trim)
+                continue
+            }
+        }
+        g.add_trimmed(t.v, t.at, surface, trim)
+    }
+}
+
+/// Add a face of the vertices `v`, which are the points `at` of the file.
+fn GltfImport.add_trimmed(mut g: GltfImport, v: [u32], at: [u32], surface: (u32, bool), trim: Trim) {
+    g.mesh.add_face(v, g.tags, 0, surface.0)
+    let skin = NO_SKIN
+    if !trim.uvs.is_empty() || !trim.colors.is_empty() {
+        let s = Skin { uvs: [], colors: [] }
+        for i in at {
+            if !trim.uvs.is_empty() { s.uvs.push(trim.uvs[i.to_u64()]) }
+            if !trim.colors.is_empty() { s.colors.push(trim.colors[i.to_u64()]) }
+        }
+        skin = g.mesh.add_skin(move s)
+    }
+    let f = g.mesh.faces.len() - 1
+    g.mesh.faces[f].same_sense = surface.1
+    g.mesh.faces[f].skin = skin
+    if trim.mat is .Some(m) { g.mesh.faces[f].mat = m }
+}
+
+/// Two triangles with a common side as a quad that keeps the direction of both.
+fn Mesh.joined_quad(m: Mesh, s: RawTri, t: RawTri, uvs: [[f32; 2]]) -> Option<([u32; 4], [u32; 4])> {
+    for i in 0..3 {
+        let (a, b, c) = (s.v[i], s.v[(i + 1) % 3], s.v[(i + 2) % 3])
+        for j in 0..3 {
+            if t.v[j] != b || t.v[(j + 1) % 3] != a { continue }
+            let d = t.v[(j + 2) % 3]
+            if c == d || a == b || a == c || b == c || a == d || b == d { return .None }
+            if !uvs.is_empty() {
+                let (a0, a1) = (uvs[s.at[i].to_u64()], uvs[t.at[(j + 1) % 3].to_u64()])
+                let (b0, b1) = (uvs[s.at[(i + 1) % 3].to_u64()], uvs[t.at[j].to_u64()])
+                if (a0[0] - a1[0]).abs() > 1e-6 || (a0[1] - a1[1]).abs() > 1e-6 || (b0[0] - b1[0]).abs() > 1e-6 || (b0[1] - b1[1]).abs() > 1e-6 { return .None }
+            }
+            let (pa, pb, pc, pd) = (m.at(a), m.at(b), m.at(c), m.at(d))
+            let n0 = pb.sub(pa).cross(pc.sub(pa))
+            let n1 = pa.sub(pb).cross(pd.sub(pb))
+            let n = n0.add(n1)
+            if n0.len_sq() <= 1e-24 || n1.len_sq() <= 1e-24 || n.len_sq() <= 1e-24 { return .None }
+            if pd.sub(pa).cross(pc.sub(pa)).dot(n) <= 0.0 || pc.sub(pb).cross(pd.sub(pb)).dot(n) <= 0.0 { return .None }
+            return .Some(([a, d, b, c], [s.at[i], t.at[(j + 2) % 3], s.at[(i + 1) % 3], s.at[(i + 2) % 3]]))
+        }
+    }
+    .None
+}
+
+/// Which triangles were one quad: the number of the other one, or the largest number.
+fn quad_pairs(extras: Json, count: u64) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    let runs = extras.list_at("quad_tris")
+    if runs is .Some(_) || extras.list_at("quad_pairs") is .Some(_) { out = Vec.filled(count, std.u64.MAX) }
+    if runs is .Some(list) {
+        for run in list {
+            let .Some((from, n)) = run.two_whole() else { continue }
+            let t = from
+            for _ in 0..n {
+                if t >= count || t + 1 >= count { break }
+                join_pair(mut out, t, t + 1)
+                t += 2
+            }
+        }
+    }
+    if extras.list_at("quad_pairs") is .Some(list) {
+        for pair in list {
+            if pair.two_whole() is .Some(p) && p.0 < count && p.1 < count && p.0 != p.1 { join_pair(mut out, p.0, p.1) }
+        }
+    }
+    out
+}
+
+fn join_pair(mut pairs: Vec<u64>, a: u64, b: u64) {
+    if pairs[a] != std.u64.MAX || pairs[b] != std.u64.MAX { return }
+    pairs[a] = b
+    pairs[b] = a
+}
+
+/// The first two whole numbers of a list.
+fn Json.two_whole(j: Json) -> Option<(u64, u64)> {
+    let .List(xs) = j else { return .None }
+    if xs.len() < 2 { return .None }
+    .Some((xs[0].as_whole() ?? return .None, xs[1].as_whole() ?? return .None))
+}
+
+/// The surface of every triangle, which the file has as runs. A surface joins the mesh when it is used first.
+fn GltfImport.tri_surfaces(mut g: GltfImport, extras: Json, count: u64, surfaces: [Option<Surface>], mut numbers: Vec<u32>) -> Vec<(u32, bool)> {
+    let out = Vec.new<(u32, bool)>()
+    let .Some(runs) = extras.list_at("sculta_tri_surfaces") else { return out }
+    for run in runs {
+        if out.len() >= count { break }
+        let .List(xs) = run else { continue }
+        if xs.len() < 2 { continue }
+        let n = std.num.min(xs[0].as_whole() ?? 0, count - out.len())
+        let code: i64 = if xs[1] is .Num(x) { std.num.parse_i64(x.text) ?? 0 } else { 0 }
+        let of = (NO_SURFACE, true)
+        let i = if code > 0 { code.to_u64() - 1 } else if code < 0 { (0 - (code + 1)).to_u64() } else { std.u64.MAX }
+        if i < surfaces.len() && surfaces[i] is .Some(s) {
+            if numbers[i] == NO_SURFACE { numbers[i] = g.mesh.add_surface(s) }
+            of = (numbers[i], code > 0)
+        }
+        for _ in 0..n { out.push(of) }
+    }
+    out
+}
+
+/// Put the points of a primitive into the mesh and answer their vertices.
+fn GltfImport.places(mut g: GltfImport, d: GltfDoc, i: u64, world: [[f64; 4]; 4], is_parted: bool) -> Vec<u32> fails { Fault } {
+    let .Some(l) = d.lane(i, "POSITION")? else { fail fault("GLB POSITION missing bufferView") }
+    let .Some(from) = l.from else { fail fault("GLB POSITION offset overflow") }
+    let kind = l.kind ?? 5126
+    let width = part_size(kind)
+    if width == 0 || kind == 5125 { fail fault("GLB unsupported POSITION componentType $kind") }
+    let b = d.buffers[l.buffer].view_of()
+    if !l.fits(3 * width, b.len()) { fail fault("GLB POSITION buffer slice out of bounds") }
+    let most = g.max_faces.saturating_mul(3)
+    let raise = "raise with --max-faces or SCULTA_MAX_FACES"
+    if l.count > most { fail fault("GLB POSITION vertex count (${l.count}) exceeds vertex budget ($most, derived from max face budget ${g.max_faces}; $raise)") }
+    g.points += l.count
+    if is_parted && g.points > most { fail fault("GLB scene exceeds total position budget ($most vertices from max face budget ${g.max_faces}; $raise)") }
+    let stride = l.stride ?? 3 * width
+    let places = Vec.with_capacity<V3>(l.count)
+    let box = Bounds.empty()
+    for n in 0..l.count {
+        let at = from + n * stride
+        let p = v3(number_in(b, at, kind, l.is_normalized), number_in(b, at + width, kind, l.is_normalized), number_in(b, at + 2 * width, kind, l.is_normalized))
+        if !p.is_finite() { fail fault("GLB contains non-finite vertex") }
+        let q = moved_by(world, p)
+        if g.y_up { q = z_up(q) }
+        box.include(q)
+        places.push(q)
+    }
+    let grid = g.grid ?? weld_grid(box)
+    g.grid = .Some(grid)
+    let out = Vec.with_capacity<u32>(l.count)
+    for p in places { out.push(g.welder.vertex(mut g.mesh, p, (on_weld_grid(p.x * grid), on_weld_grid(p.y * grid), on_weld_grid(p.z * grid)))) }
+    out
+}
+
+/// How many steps of the grid that joins vertices a unit has. Small meshes get a finer one.
+fn weld_grid(b: Bounds) -> f64 {
+    if !b.is_valid() { return 1e5 }
+    let size = b.size().length()
+    if !size.is_finite() || size <= 0.0 { return 1e5 }
+    (1e5 / size.max(1e-12).min(1.0)).min(1e12)
+}
+
+/// The nearest whole number, as bits that are equal for equal numbers.
+fn on_weld_grid(x: f64) -> u64 { if x.is_nan() { 0 } else { (x.round().max(-9_223_372_036_854_775_808.0).min(9_223_372_036_854_775_808.0) + 0.0).to_bits() } }
+
+/// The colours of the points in display space, or none if the layout is unusual.
+fn read_colors(d: GltfDoc, i: u64, count: u64) -> Vec<[f32; 4]> needs { Libm } fails { Fault } {
+    let .Some(l) = d.lane(i, "COLOR_0")? else { fail fault("GLB COLOR_0 missing bufferView") }
+    let lanes: u64 = match l.shape {
+        "VEC3" => 3
+        "VEC4" => 4
+        _ => 0
+    }
+    let kind = l.kind ?? 5126
+    if l.count != count || lanes == 0 || !(kind == 5121 || kind == 5123 || kind == 5126) { return [] }
+    let .Some(from) = l.from else { fail fault("GLB COLOR_0 offset overflow") }
+    let b = d.buffers[l.buffer].view_of()
+    let width = part_size(kind)
+    if !l.fits(lanes * width, b.len()) { return [] }
+    let stride = l.stride ?? lanes * width
+    let out = Vec.with_capacity<[f32; 4]>(count)
+    for n in 0..count {
+        let c: [f32; 4] = [1.0, 1.0, 1.0, 1.0]
+        for k in 0..lanes {
+            let x = number_in(b, from + n * stride + k * width, kind, true)
+            c[k] = if x.is_finite() { x.max(0.0).min(1.0).to_f32() } else { 1.0 }
+        }
+        out.push(to_display(c))
+    }
+    out
+}
+
+/// Linear light to display sRGB.
+fn to_srgb(x: f32) -> f32 needs { Libm } {
+    let c = x.max(0.0).min(1.0)
+    if c <= 0.0031308 { c * 12.92 } else { 1.055 * Libm.powf(c, 1.0 / 2.4) - 0.055 }
+}
+
+fn to_display(c: [f32; 4]) -> [f32; 4] needs { Libm } { [to_srgb(c[0]), to_srgb(c[1]), to_srgb(c[2]), c[3].max(0.0).min(1.0)] }
+
+/// The picture points of a primitive with V up, or none if the layout is unusual.
+fn read_picture_points(d: GltfDoc, i: u64, count: u64, map: PictureMap) -> Vec<[f32; 2]> fails { Fault } {
+    let .Some(l) = d.lane(i, "TEXCOORD_0")? else { return [] }
+    let kind = l.kind ?? 0
+    if !(kind == 5126 || (l.is_normalized && (kind == 5121 || kind == 5123))) || l.count != count || l.shape != "VEC2" { return [] }
+    let .Some(from) = l.from else { fail fault("GLB TEXCOORD_0 offset overflow") }
+    let b = d.buffers[l.buffer].view_of()
+    let width = part_size(kind)
+    if !l.fits(2 * width, b.len()) { return [] }
+    let stride = l.stride ?? 2 * width
+    let out = Vec.with_capacity<[f32; 2]>(count)
+    for n in 0..count {
+        let p: [f64; 2] = [0.0, 0.0]
+        for k in 0..2 {
+            let x = number_in(b, from + n * stride + k * width, kind, true).to_f32()
+            p[k] = if x.is_finite() { x.to_f64() } else { 0.0 }
+        }
+        let u = (map.u.x * p[0] + map.u.y * p[1] + map.u.z).to_f32()
+        let v = (map.v.x * p[0] + map.v.y * p[1] + map.v.z).to_f32()
+        out.push([if u.is_finite() { u } else { 0.0 }, 1.0 - (if v.is_finite() { v } else { 0.0 })])
+    }
+    out
+}
+
+/// The corners of the triangles as points of the primitive.
+fn GltfImport.corners(g: GltfImport, d: GltfDoc, i: u64, count: u64) -> Vec<u32> fails { Fault } {
+    let .Some(l) = d.lane(i, "indices")? else { fail fault("GLB indices missing bufferView") }
+    let .Some(from) = l.from else { fail fault("GLB indices offset overflow") }
+    let kind = l.kind ?? 5123
+    if !(kind == 5121 || kind == 5123 || kind == 5125) { fail fault("GLB unsupported index componentType $kind") }
+    let b = d.buffers[l.buffer].view_of()
+    let width = part_size(kind)
+    if l.count.saturating_mul(width).saturating_add(from) > b.len() { fail fault("GLB indices buffer out of bounds") }
+    if l.count > g.max_faces.saturating_mul(3).saturating_add(3) { fail fault("GLB exceeds max face budget (${g.max_faces})") }
+    let out = Vec.with_capacity<u32>(l.count)
+    for n in 0..l.count {
+        let at = from + n * width
+        let x: u32 = match width {
+            1 => b[at].to_u32()
+            2 => std.bytes.load_u16_le(b, at).to_u32()
+            _ => std.bytes.load_u32_le(b, at)
+        }
+        if x.to_u64() >= count { fail fault("GLB index exceeds POSITION count") }
+        out.push(x)
+    }
+    out
+}

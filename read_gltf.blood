@@ -1,0 +1,188 @@
+namespace sculta
+
+/// A glTF file that was read, with its binary data.
+struct GltfDoc {
+    json: Json
+    buffers: Vec<Vec<u8>>
+    /// The folder of a `.gltf` file, which can refer to others.
+    dir: Option<str>
+    /// How many bytes of images may be taken from it.
+    image_bytes: u64
+}
+
+const UNMOVED: [[f64; 4]; 4] = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
+
+fn matrix_product(a: [[f64; 4]; 4], b: [[f64; 4]; 4]) -> [[f64; 4]; 4] {
+    let out = UNMOVED
+    for r in 0..4 {
+        for c in 0..4 { out[r][c] = a[r][0] * b[0][c] + a[r][1] * b[1][c] + a[r][2] * b[2][c] + a[r][3] * b[3][c] }
+    }
+    out
+}
+
+/// The part of a matrix that turns and scales.
+fn turning_part(m: [[f64; 4]; 4]) -> Mat3 { Mat3 { r0: v3(m[0][0], m[0][1], m[0][2]), r1: v3(m[1][0], m[1][1], m[1][2]), r2: v3(m[2][0], m[2][1], m[2][2]) } }
+
+/// Where a matrix puts a point. The move is added last in each row.
+fn moved_by(m: [[f64; 4]; 4], p: V3) -> V3 {
+    v3(m[0][0] * p.x + m[0][1] * p.y + m[0][2] * p.z + m[0][3], m[1][0] * p.x + m[1][1] * p.y + m[1][2] * p.z + m[1][3], m[2][0] * p.x + m[2][1] * p.y + m[2][2] * p.z + m[2][3])
+}
+
+fn z_up(p: V3) -> V3 { v3(p.x, -p.z, p.y) }
+
+/// A matrix from a move, a turn as a quaternion, and a scale.
+fn node_matrix(t: [f64; 4], q: [f64; 4], s: [f64; 4]) -> [[f64; 4]; 4] {
+    let len = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt()
+    let (x, y, z, w): (f64, f64, f64, f64) = if len > 1e-12 { (q[0] / len, q[1] / len, q[2] / len, q[3] / len) } else { (0.0, 0.0, 0.0, 1.0) }
+    [
+        [(1.0 - 2.0 * (y * y + z * z)) * s[0], 2.0 * (x * y - z * w) * s[1], 2.0 * (x * z + y * w) * s[2], t[0]]
+        [2.0 * (x * y + z * w) * s[0], (1.0 - 2.0 * (x * x + z * z)) * s[1], 2.0 * (y * z - x * w) * s[2], t[1]]
+        [2.0 * (x * z - y * w) * s[0], 2.0 * (y * z + x * w) * s[1], (1.0 - 2.0 * (x * x + y * y)) * s[2], t[2]]
+        [0.0, 0.0, 0.0, 1.0]
+    ]
+}
+
+/// The first `n` numbers of a list in a field, if it has just as many. What is no number becomes that of `other`.
+fn Json.reals_at(j: Json, key: str, n: u64, other: [f64; 4]) -> [f64; 4] {
+    let .Some(xs) = j.list_at(key) else { return other }
+    if xs.len() != n { return other }
+    let out = other
+    for i in 0..n { out[i] = xs[i].as_real() ?? other[i] }
+    out
+}
+
+fn Json.node_matrix(node: Json) -> [[f64; 4]; 4] {
+    if node.list_at("matrix") is .Some(xs) && xs.len() == 16 {
+        let m = UNMOVED
+        for c in 0..4 {
+            for r in 0..4 { m[r][c] = xs[c * 4 + r].as_real() ?? m[r][c] }
+        }
+        return m
+    }
+    node_matrix(node.reals_at("translation", 3, [0.0, 0.0, 0.0, 0.0]), node.reals_at("rotation", 4, [0.0, 0.0, 0.0, 1.0]), node.reals_at("scale", 3, [1.0, 1.0, 1.0, 1.0]))
+}
+
+/// Read a binary glTF file.
+fn GltfDoc.read_glb(bytes: [u8], max_bytes: u64) -> GltfDoc fails { Fault } {
+    if bytes.len() < 20 { fail fault("GLB too short") }
+    if bytes.len() > max_bytes { fail fault("GLB exceeds max size ($max_bytes bytes)") }
+    if std.bytes.load_u32_le(bytes, 0) != 0x4654_6C67 { fail fault("GLB invalid magic header (expected 'glTF')") }
+    let version = std.bytes.load_u32_le(bytes, 4)
+    if version != 2 { fail fault("unsupported GLB version $version (expected 2)") }
+    let json = Option<(u64, u64)>.None
+    let data = Option<(u64, u64)>.None
+    let at: u64 = 12
+    while at + 8 <= bytes.len() {
+        let end = at + 8 + std.bytes.load_u32_le(bytes, at).to_u64()
+        if end > bytes.len() { fail fault("GLB chunk length out of bounds") }
+        match std.bytes.load_u32_le(bytes, at + 4) {
+            0x4E4F_534A => { json = .Some((at + 8, end)) }
+            0x004E_4942 => { data = .Some((at + 8, end)) }
+            _ => {}
+        }
+        at = end
+    }
+    let .Some(j) = json else { fail fault("GLB missing JSON chunk") }
+    let .Some(d) = data else { fail fault("GLB missing BIN chunk") }
+    let tree = parse_json_bytes(bytes[j.0..j.1]) catch { Fault { msg, .. } => fail fault("GLB JSON parse: $msg") }
+    GltfDoc { json: tree, buffers: [bytes[d.0..d.1].to_vec()], dir: .None, image_bytes: d.1 - d.0 }
+}
+
+/// Read a glTF file in JSON. Other files that it names have to be in its folder `dir`.
+fn GltfDoc.read_json(bytes: [u8], dir: str, max_bytes: u64) -> GltfDoc needs { std.sys.Fs } fails { Fault } {
+    if bytes.len() > max_bytes.saturating_mul(2) { fail fault("glTF JSON exceeds max size (${max_bytes.saturating_mul(2)} bytes)") }
+    let tree = parse_json_bytes(bytes) catch { Fault { msg, .. } => fail fault("glTF JSON parse: $msg") }
+    let doc = GltfDoc { json: tree, buffers: [], dir: .Some(dir.clone()), image_bytes: 0 }
+    let left = max_bytes
+    let sum: u64 = 0
+    for i in 0..doc.count("buffers") {
+        let .Some(uri) = doc.item_text("buffers", i, "uri") else { fail fault("glTF buffer[$i] missing 'uri'") }
+        let data = read_uri(uri, doc.dir, left)?
+        left -= data.len()
+        sum += data.len()
+        doc.buffers.push(move data)
+    }
+    doc.image_bytes = std.num.min(std.num.max(sum, bytes.len()), max_bytes)
+    doc
+}
+
+fn GltfDoc.count(d: GltfDoc, list: str) -> u64 { if d.json.list_at(list) is .Some(xs) { xs.len() } else { 0 } }
+
+fn GltfDoc.item(d: GltfDoc, list: str, i: u64) -> Option<view Json> {
+    let .Some(xs) = d.json.list_at(list) else { return .None }
+    if i < xs.len() { .Some(xs[i]) } else { .None }
+}
+
+fn GltfDoc.item_text(d: GltfDoc, list: str, i: u64, key: str) -> Option<str> { if d.item(list, i) is .Some(v) { v.text_at(key) } else { .None } }
+
+/// The number of the buffer of a buffer view.
+fn GltfDoc.buffer_of(d: GltfDoc, buffer_view: Json) -> u64 fails { Fault } {
+    let i = buffer_view.whole_at("buffer") ?? 0
+    if i >= d.buffers.len() { fail fault("glTF bufferView references missing buffer $i") }
+    i
+}
+
+/// The data behind a `data:` address, or a file in the folder `dir`.
+fn read_uri(uri: str, dir: Option<str>, max_bytes: u64) -> Vec<u8> needs { std.sys.Fs } fails { Fault } {
+    if uri.starts_with("data:") {
+        let at = uri.find(";base64,") ?? fail fault("glTF data URI must use base64 encoding")
+        return decode_base64(uri[at + 8..], max_bytes)?
+    }
+    let .Some(folder) = dir else { fail fault("glTF external URI '$uri' cannot be loaded from raw bytes; embed as a data URI or load from a file path") }
+    let flavor = std.path.host_flavor()
+    let steps = uri.replace("\\", "/").split("/")
+    let has_drive = uri.len() >= 2 && uri.byte(1) == ':'
+    if steps[0].is_empty() || has_drive || steps.contains("..") {
+        fail fault("glTF external URI '$uri' must be a safe relative path")
+    }
+    let path = if folder.is_empty() { uri.clone() } else { std.path.anchor_in(flavor, folder, uri) }
+    let bytes = std.sys.Fs.read(path) catch { std.sys.IoError { kind, .. } => fail fault("read glTF buffer '$path': ${failure_text(kind, path)}") }
+    if bytes.len() > max_bytes { fail fault("glTF external buffer '$uri' exceeds max import size ($max_bytes bytes)") }
+    bytes
+}
+
+/// Base64 in either alphabet, with white space and with or without padding.
+fn decode_base64(text: str, max_bytes: u64) -> Vec<u8> fails { Fault } {
+    let out = Vec.new<u8>()
+    let bits: u32 = 0
+    let have: u64 = 0
+    let pads: u64 = 0
+    for c in std.bytes.of_str(text) {
+        if c == ' ' || (c >= 9 && c <= 13 && c != 11) { continue }
+        let d = match c {
+            x if x >= 'A' && x <= 'Z' => x - 'A'
+            x if x >= 'a' && x <= 'z' => x - 'a' + 26
+            x if x >= '0' && x <= '9' => x - '0' + 52
+            '+' | '-' => 62
+            '/' | '_' => 63
+            '=' => 0
+            _ => fail fault("invalid base64 byte 0x${"0123456789ABCDEF"[(c >> 4).to_u64()..(c >> 4).to_u64() + 1]}${"0123456789ABCDEF"[(c & 15).to_u64()..(c & 15).to_u64() + 1]}")
+        }
+        if c == '=' {
+            pads += 1
+        } else if pads > 0 {
+            fail fault("invalid base64: data after padding")
+        }
+        bits = (bits << 6) | d.to_u32()
+        have += 1
+        if have == 4 {
+            push_base64(mut out, bits, pads, max_bytes)?
+            have = 0
+            bits = 0
+            pads = if pads > 0 { 4 } else { 0 }
+        }
+    }
+    if have == 0 { return out }
+    if pads > 0 || have == 1 { fail fault("invalid base64: truncated final quantum") }
+    push_base64(mut out, bits << (6 * (4 - have)).to_u32(), 4 - have, max_bytes)?
+    out
+}
+
+/// Append three bytes, less one for each of the `pads` characters that only fill up.
+fn push_base64(mut out: Vec<u8>, bits: u32, pads: u64, max_bytes: u64) fails { Fault } {
+    if pads > 2 { fail fault("invalid base64: unexpected padding") }
+    if out.len() + 3 - pads > max_bytes { fail fault("base64 payload exceeds max size ($max_bytes bytes)") }
+    out.push((bits >> 16).to_u8())
+    if pads < 2 { out.push(((bits >> 8) & 255).to_u8()) }
+    if pads < 1 { out.push((bits & 255).to_u8()) }
+}

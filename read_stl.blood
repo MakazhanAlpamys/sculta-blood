@@ -1,0 +1,89 @@
+namespace sculta
+
+/// Read a mesh from an STL file, binary or text. Equal corners become one vertex.
+fn read_stl(bytes: [u8], max_bytes: u64, max_faces: u64) -> Mesh fails { Fault } {
+    if bytes.len() > max_bytes { fail fault("STL exceeds max size ($max_bytes bytes)") }
+    let m = Mesh.new()
+    let count: u64 = if bytes.len() >= 84 { std.bytes.load_u32_le(bytes, 80).to_u64() } else { 0 }
+    if count > 0 && 84 + count * 50 == bytes.len() {
+        if count > max_faces { fail fault("STL exceeds max face budget ($max_faces). Got $count triangles") }
+        m.add_binary_stl(bytes, count)?
+        if m.faces.is_empty() { fail fault("binary STL contained no valid triangles") }
+    } else {
+        m.add_text_stl(bytes, max_faces)?
+        if m.faces.is_empty() { fail fault("STL contained no valid triangles") }
+    }
+    m.turn_outward_if_closed()
+    m
+}
+
+fn Mesh.add_binary_stl(mut m: Mesh, b: [u8], count: u64) fails { Fault } {
+    let tags = m.tag_set(["imported"])
+    let w = Welder.new()
+    for t in 0..count {
+        let c: [u32; 3] = [0, 0, 0]
+        for k in 0..3 {
+            let at = 84 + t * 50 + 12 + k * 12
+            let p = V3 { x: float_at(b, at), y: float_at(b, at + 4), z: float_at(b, at + 8) }
+            if !p.is_finite() { fail fault("STL contains non-finite vertex") }
+            c[k] = w.exact(mut m, p)
+        }
+        m.add_imported(c, tags)
+    }
+}
+
+/// The 32-bit number at a place in a binary file.
+fn float_at(b: [u8], at: u64) -> f64 { std.f32.from_bits(std.bytes.load_u32_le(b, at)).to_f64() }
+
+/// Add a triangle unless two of its corners are the same.
+fn Mesh.add_imported(mut m: Mesh, c: [u32; 3], tags: u32) {
+    if c[0] != c[1] && c[1] != c[2] && c[2] != c[0] { m.add_face(c, tags, 0, NO_SURFACE) }
+}
+
+fn Mesh.add_text_stl(mut m: Mesh, bytes: [u8], max_faces: u64) fails { Fault } {
+    let text = std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => fail fault("STL is neither valid binary nor UTF-8 ASCII") }
+    let tags = m.tag_set(["imported"])
+    let w = Welder.new()
+    let words = Vec.new<(u64, u64)>()
+    let corners = Vec.new<V3>()
+    let is_open = false
+    let count: u64 = 0
+    let at: u64 = 0
+    while at < bytes.len() {
+        let end = at
+        while end < bytes.len() && bytes[end] != '\n' { end += 1 }
+        word_spans(text, bytes, at, end, true, mut words)
+        at = end + 1
+        if words.is_empty() { continue }
+        match std.text.ascii_lower_str(text[words[0].0..words[0].1].clone()) {
+            "facet" => {
+                if is_open { fail fault("ASCII STL facet is missing endfacet") }
+                is_open = true
+                corners.clear()
+            }
+            "endfacet" => {
+                if !is_open { fail fault("ASCII STL endfacet without facet") }
+                is_open = false
+                if corners.len() != 3 { fail fault("ASCII STL facet must contain three vertices") }
+                if count >= max_faces { fail fault("STL exceeds max face budget ($max_faces)") }
+                count += 1
+                m.add_imported([w.exact(mut m, corners[0]), w.exact(mut m, corners[1]), w.exact(mut m, corners[2])], tags)
+            }
+            "solid" | "endsolid" => if is_open { fail fault("ASCII STL facet is missing endfacet") }
+            "vertex" => {
+                if !is_open { fail fault("ASCII STL vertex outside facet") }
+                if corners.len() >= 3 { fail fault("ASCII STL facet must contain three vertices") }
+                let p: [f64; 3] = [0.0, 0.0, 0.0]
+                for k in 0..3 {
+                    let axis = ["x", "y", "z"][k]
+                    if words.len() < k + 2 { fail fault("ASCII STL vertex $axis") }
+                    p[k] = read_real(bytes, words[k + 1], "STL $axis")?
+                }
+                if !v3(p[0], p[1], p[2]).is_finite() { fail fault("ASCII STL contains non-finite vertex") }
+                corners.push(v3(p[0], p[1], p[2]))
+            }
+            _ => {}
+        }
+    }
+    if is_open { fail fault("ASCII STL facet is missing endfacet") }
+}

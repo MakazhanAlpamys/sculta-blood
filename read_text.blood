@@ -1,0 +1,147 @@
+namespace sculta
+
+/// Where the words of a line are, as pairs of start and end. In ASCII text `splits_at_vt` tells
+/// whether a vertical tab parts words; in other text all white space of Unicode does.
+fn word_spans(text: str, b: [u8], from: u64, to: u64, splits_at_vt: bool, mut out: Vec<(u64, u64)>) {
+    if !is_ascii_bytes(b[from..to]) { return wide_word_spans(text, from, to, mut out) }
+    out.clear()
+    let first = from
+    for i in from..to {
+        let c = b[i]
+        if c == ' ' || (c >= 9 && c <= 13 && (c != 11 || splits_at_vt)) {
+            if i > first { out.push((first, i)) }
+            first = i + 1
+        }
+    }
+    if to > first { out.push((first, to)) }
+}
+
+fn is_ascii_bytes(b: [u8]) -> bool { !b.any({ c => c >= 128 }) }
+
+fn wide_word_spans(text: str, from: u64, to: u64, mut out: Vec<(u64, u64)>) {
+    out.clear()
+    let first = from
+    let at = from
+    while at < to {
+        let next = std.text.decode_char(text, at)
+        if std.text.is_whitespace(next.c) {
+            if at > first { out.push((first, at)) }
+            first = at + next.len
+        }
+        at += next.len
+    }
+    if to > first { out.push((first, to)) }
+}
+
+/// How many bytes at the start are whole characters of UTF-8.
+fn valid_length(b: [u8]) -> u64 {
+    let n = b.len()
+    std.bytes.validate_utf8(b) catch { std.Malformed { at } => { n = at } }
+    // The position can be inside of a character that is broken off.
+    while n > 0 && n < b.len() {
+        let r = try { std.bytes.validate_utf8(b[0..n])? }
+        if r is .Ok(_) { break }
+        n -= 1
+    }
+    n
+}
+
+/// Why a file is not text, in the words of Rust.
+fn utf8_error(b: [u8]) -> str {
+    let at = valid_length(b)
+    if at == b.len() { return "" }
+    let c = b[at]
+    let need: u64 = if c < 0xC2 || c > 0xF4 { 1 } else if c < 0xE0 { 2 } else if c < 0xF0 { 3 } else { 4 }
+    // The first byte after `c` has a narrower range for some values of `c`.
+    let lo: u8 = match c {
+        0xE0 => 0xA0
+        0xF0 => 0x90
+        _ => 0x80
+    }
+    let hi: u8 = match c {
+        0xED => 0x9F
+        0xF4 => 0x8F
+        _ => 0xBF
+    }
+    let good: u64 = 1
+    while good < need {
+        if at + good == b.len() { return "incomplete utf-8 byte sequence from index $at" }
+        let x = b[at + good]
+        let fits = if good == 1 { x >= lo && x <= hi } else { x >= 0x80 && x <= 0xBF }
+        if !fits { break }
+        good += 1
+    }
+    "invalid utf-8 sequence of $good bytes from index $at"
+}
+
+/// A number in the text of a model. `what` starts the message for a wrong one.
+fn read_real(b: [u8], word: (u64, u64), what: str) -> f64 fails { Fault } {
+    std.num.parse_f64_bytes(b[word.0..word.1]) catch { std.Malformed { .. } => fail fault("$what: invalid float literal") }
+}
+
+/// A whole number with a sign as Rust reads it into 64 bits.
+fn read_whole(b: [u8]) -> Result<i64, str> {
+    let is_negative = b[0] == '-'
+    let from: u64 = if (b[0] == '-' || b[0] == '+') && b.len() > 1 { 1 } else { 0 }
+    let sum: u64 = 0
+    let limit: u64 = if is_negative { 9_223_372_036_854_775_808 } else { 9_223_372_036_854_775_807 }
+    for c in b[from..b.len()] {
+        if !is_digit(c) { return .Err("invalid digit found in string") }
+        let d = (c - '0').to_u64()
+        if sum > (limit - d) / 10 { return .Err(if is_negative { "number too small to fit in target type" } else { "number too large to fit in target type" }) }
+        sum = sum * 10 + d
+    }
+    .Ok(if is_negative && sum == 9_223_372_036_854_775_808 { std.i64.MIN } else if is_negative { -sum.to_i64() } else { sum.to_i64() })
+}
+
+/// Vertices that are the same to the last bit, except for the sign of zero, are one vertex.
+struct Welder {
+    known: Map<(u64, u64, u64), u32>
+}
+
+fn Welder.new() -> Welder { Welder { known: Map.new() } }
+
+fn Welder.exact(mut w: Welder, mut m: Mesh, p: V3) -> u32 { w.vertex(mut m, p, ((p.x + 0.0).to_bits(), (p.y + 0.0).to_bits(), (p.z + 0.0).to_bits())) }
+
+/// The vertex with this key, adding it if it is new.
+fn Welder.vertex(mut w: Welder, mut m: Mesh, p: V3, key: (u64, u64, u64)) -> u32 {
+    if w.known.lookup(key) is .Some(v) { return v }
+    let v = m.add_vert(p)
+    w.known.insert(key, v)
+    v
+}
+
+/// Turn a closed mesh outside out if its volume is negative.
+fn Mesh.turn_outward_if_closed(mut m: Mesh) {
+    let b = m.bounds()
+    let origin = if b.is_valid() && b.center().is_finite() { b.center() } else { ZERO }
+    let sum: f64 = 0.0
+    let tris = Vec.new<Tri>()
+    for f in 0..m.faces.len() {
+        tris.clear()
+        m.triangulate(f, mut tris)
+        for t in tris { sum += m.at(t.a).sub(origin).dot(m.at(t.b).sub(origin).cross(m.at(t.c).sub(origin))) }
+    }
+    if sum < 0.0 && m.has_no_open_edge() { m.flip() }
+}
+
+/// Whether every edge belongs to two or more faces.
+fn Mesh.has_no_open_edge(m: Mesh) -> bool {
+    let edges = Vec.with_capacity<u64>(m.loops.len())
+    for f in 0..m.faces.len() {
+        let c = m.corners(f)
+        for i in 0..c.len() {
+            let (u, v) = (c[i], c[if i + 1 < c.len() { i + 1 } else { 0 }])
+            if u != v { edges.push((std.num.min(u, v).to_u64() << 32) | std.num.max(u, v).to_u64()) }
+        }
+    }
+    edges.sort()
+    let i: u64 = 0
+    while i < edges.len() {
+        let j = i + 1
+        while j < edges.len() && edges[j] == edges[i] { j += 1 }
+        if j - i == 1 { return false }
+        i = j
+    }
+    true
+}

@@ -1,0 +1,1 @@
+a = import(file="corpus/28-models/box.stl")

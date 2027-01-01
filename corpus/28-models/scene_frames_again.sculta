@@ -1,0 +1,2 @@
+load_scene("corpus/28-models/robot.glb", frames=true)
+load_scene("corpus/28-models/robot.glb", frames=true)

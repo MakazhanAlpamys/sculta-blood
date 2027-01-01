@@ -8,16 +8,20 @@ With --files, and always for the kind `exports`, the exported files are compared
 --pictures, three previews with random options are compared. With --lint, and always for the kind
 `assembly`, the findings of `lint` and the JSON of `eval` have to be equal character by character.
 The kind `mistakes` damages scripts to compare messages, and `sessions` sends random calls to both
-MCP servers.
+MCP servers. The kind `models` writes files with `models.py` and loads them.
 Scripts that differ are kept in the folder that is printed at the end.
 """
-import json, math, os, pathlib, random, re, sys, tempfile
+import json, math, os, pathlib, random, re, shutil, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
+import models as model_files
 import parity
 from parity import ORACLE, OURS, compare_files, compare_lint, compare_preview, compare_session, diff, run
 
 if "--exact" in sys.argv:
     parity.TOL = 1e-13
+
+# Where the kind `models` puts its files.
+MODELS = pathlib.Path(tempfile.gettempdir()) / f"sculta-models-{os.getpid()}"
 
 TEXT = "--text" in sys.argv or "mistakes" in sys.argv
 FILES = "--files" in sys.argv or "exports" in sys.argv
@@ -558,6 +562,30 @@ def sessions(r):
         out.append(json.dumps({"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": name, "arguments": arguments}}, ensure_ascii=r.random() < 0.5))
     return "\n".join(out) + "\n"
 
+def models(r):
+    """A model file in one of the formats and a script that loads it."""
+    kind = r.choice(["glb", "glb", "glb", "gltf", "obj", "stl"])
+    MODELS.mkdir(exist_ok=True)
+    path = MODELS / f"{r.getrandbits(48):012x}.{kind}"
+    path.write_bytes(model_files.WRITERS[kind](r))
+    name = path.as_posix()
+    yup = r.choice(["", "", ", yup=true", ", yup=false"])
+    lines = [f'units("{r.choice(["mm", "cm", "in"])}")'] if r.random() < 0.3 else []
+    way = r.random()
+    if kind == "glb" and way < 0.4:
+        lines += [f'load_scene("{name}"{yup}{r.choice(["", "", ", frames=true"])})']
+        if r.random() < 0.3:
+            lines += ["pivot(\"rig\", base)" if r.random() < 0.5 else "extra = box(1)"]
+    elif kind == "glb" and way < 0.55:
+        lines += [f'a = load_solid("{name}"{yup})']
+    else:
+        place = r.choice(["", "", ", union=true", ", at=(1, 2, 3)", ", rot=(0, 0, 30), z0=0", ", at=[(0, 0, 0), (9, 0, 0)]"])
+        lines += [f'a = load("{name}"{yup}{place})']
+        if r.random() < 0.3:
+            lines += ["a = a | " + r.choice(["cut(box(0.5))", "mat(\"m\", color=(1, 0, 0), faces=\"top\")", "mirror(x)", "scale(2)", "shell(0.05)", "bevel(0.02)"])]
+    return "\n".join(lines) + "\n"
+
+
 def check(script):
     """The exit code of the reference, and what our result has different."""
     if script.suffix == ".jsonl":
@@ -571,7 +599,7 @@ def check(script):
         out += compare_lint(script, "--no-strict " + random.Random(script.stem).choice(parity.LINTS)) + compare_lint(script, "")
     return want["exit"], out
 
-KINDS = {"booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "warps": warps, "remakes": remakes, "drawings": drawings, "queries": queries, "fits": fits, "exports": exports, "coats": coats, "bisect": bisect,
+KINDS = {"models": models, "booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "warps": warps, "remakes": remakes, "drawings": drawings, "queries": queries, "fits": fits, "exports": exports, "coats": coats, "bisect": bisect,
          "assembly": assembly, "mistakes": mistakes, "sessions": sessions}
 
 def main():
@@ -597,6 +625,8 @@ def main():
     print(f"\n{count - failed}/{count} match, {solids} scripts run without an error" + (f"; the others are in {folder}" if failed else ""))
     if not failed:
         folder.rmdir()
+        if MODELS.exists():
+            shutil.rmtree(MODELS)
     sys.exit(1 if failed else 0)
 
 if __name__ == "__main__":

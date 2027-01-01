@@ -569,7 +569,7 @@ fn Mesh.find_faults(m: Mesh, count: u64) -> Faults needs { Libm } {
 
 /// One search for overlapping shells. With `both` it also answers what `crossing_pass` would.
 fn Mesh.overlap_pass(m: Mesh, islands: [Island], axes: Option<[V3; 3]>, budget: u64, both: bool) -> (Check, Option<(Check, V3)>) needs { Libm } {
-    let .Some(u) = Unit1.of(m.bounds(), axes) else { return (.Clear, .None) }
+    let .Some(u) = Unit1.of(m.bounds_in_use(), axes) else { return (.Clear, .None) }
     let shell_of = Vec.filled<u32>(m.faces.len(), 0)
     for i in 0..islands.len() {
         for f in islands[i].faces { shell_of[f.to_u64()] = i.to_u32() }
@@ -621,11 +621,21 @@ fn Mesh.overlap_pass(m: Mesh, islands: [Island], axes: Option<[V3; 3]>, budget: 
     (.Clear, found)
 }
 
+/// The box of the vertices that faces have.
+fn Mesh.bounds_in_use(m: Mesh) -> Bounds {
+    let b = Bounds.empty()
+    for v in m.loops { b.include(m.at(v)) }
+    b
+}
+
 /// Whether some shell is turned inside out: a hollow that is not inside a solid.
 fn Mesh.has_loose_hollow(m: Mesh) -> bool needs { Libm } {
     let islands = m.islands()
     if islands.len() < 2 || !islands.any({ i => i.fullness < -1e-12 }) { return false }
-    let .Some(u) = Unit1.of(m.bounds(), .None) else { return false }
+    let b = m.bounds_in_use()
+    if !b.is_valid() { return false }
+    let s = b.size()
+    let u = Unit1 { shift: b.min, inv: 1.0 / s.x.max(s.y).max(s.z).max(1e-9), axes: .None }
     let t = Tiles.new()
     let solids = Vec.with_capacity<bool>(islands.len())
     let probes: Vec<V3> = []

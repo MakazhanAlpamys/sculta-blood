@@ -1,0 +1,143 @@
+namespace sculta
+
+/// A Wavefront OBJ file while it is read.
+struct ObjReader {
+    mesh: Mesh
+    welder: Welder
+    /// The points of the file and the vertex of each one that a face has used.
+    points: Vec<V3>
+    verts: Vec<u32>
+    faces: u64
+    max_faces: u64
+    is_y_up: bool
+    tags: u32
+}
+
+/// The end of the line that starts at `from`, and where the next one starts.
+fn line_end(b: [u8], from: u64) -> (u64, u64) {
+    let i = from
+    while i < b.len() && b[i] != '\n' && b[i] != '\r' { i += 1 }
+    (i, if i + 1 < b.len() && b[i] == '\r' && b[i + 1] == '\n' { i + 2 } else { i + 1 })
+}
+
+/// Which axis is up, if one of the comments before the first record says so.
+fn obj_up_axis(text: str) -> Option<bool> {
+    let b = std.bytes.of_str(text)
+    let at: u64 = 0
+    let lines: u64 = 0
+    while at < b.len() && lines < 32 {
+        let (end, next) = line_end(b, at)
+        let line = bare(text[at..end].clone())
+        at = next
+        lines += 1
+        if line.is_empty() { continue }
+        if !line.starts_with("#") { break }
+        let note = std.text.ascii_lower_str(bare(line[1..].clone()))
+        if !note.starts_with("up:") { continue }
+        match bare(note[3..].clone()) {
+            "y" | "+y" | "y-up" | "yup" => return .Some(true)
+            "z" | "+z" | "z-up" | "zup" => return .Some(false)
+            _ => {}
+        }
+    }
+    .None
+}
+
+/// The end of a line without its comment and the white space after it.
+fn record_end(text: str, b: [u8], from: u64, to: u64) -> u64 {
+    let end = from
+    while end < to && b[end] != '#' { end += 1 }
+    if is_ascii_bytes(b[from..end]) {
+        while end > from && (b[end - 1] == ' ' || (b[end - 1] >= 9 && b[end - 1] <= 13 && b[end - 1] != 11)) { end -= 1 }
+        return end
+    }
+    from + std.text.trim_end(text[from..end]).len()
+}
+
+/// Read a mesh from an OBJ file: points and faces, which may count backwards.
+fn read_obj(bytes: [u8], y_up: Option<bool>, max_bytes: u64, max_faces: u64) -> Mesh fails { Fault } {
+    if bytes.len() > max_bytes { fail fault("OBJ exceeds max size ($max_bytes bytes)") }
+    let text = std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => fail fault("OBJ invalid UTF-8: ${utf8_error(bytes)}") }
+    let r = ObjReader { mesh: Mesh.new(), welder: Welder.new(), points: [], verts: [], faces: 0, max_faces, is_y_up: y_up ?? obj_up_axis(text) ?? false, tags: 0 }
+    r.tags = r.mesh.tag_set(["imported"])
+    let words = Vec.new<(u64, u64)>()
+    let at: u64 = 0
+    while at < bytes.len() {
+        let (stop, next) = line_end(bytes, at)
+        let end = record_end(text, bytes, at, stop)
+        if end == at || bytes[end - 1] != '\\' {
+            r.record(text, bytes, (at, end), mut words)?
+            at = next
+            continue
+        }
+        // A backslash joins the next line to this one.
+        let whole = text[at..end - 1].clone()
+        at = next
+        loop {
+            if at >= bytes.len() { fail fault("OBJ unfinished line continuation") }
+            let (stop, next) = line_end(bytes, at)
+            let end = record_end(text, bytes, at, stop)
+            let goes_on = end > at && bytes[end - 1] == '\\'
+            whole.push(" ${text[at..if goes_on { end - 1 } else { end }]}")
+            at = next
+            if !goes_on { break }
+        }
+        r.record(whole, std.bytes.of_str(whole), (0, whole.len()), mut words)?
+    }
+    if r.mesh.faces.is_empty() { fail fault("OBJ contained no valid faces") }
+    let m = move r.mesh
+    m.turn_outward_if_closed()
+    m
+}
+
+fn ObjReader.record(mut r: ObjReader, text: str, b: [u8], span: (u64, u64), mut words: Vec<(u64, u64)>) fails { Fault } {
+    word_spans(text, b, span.0, span.1, false, mut words)
+    if words.is_empty() || words[0].1 - words[0].0 != 1 { return }
+    match b[words[0].0] {
+        'v' => r.point(b, words)?
+        'f' => r.face(text, b, words)?
+        _ => {}
+    }
+}
+
+fn ObjReader.point(mut r: ObjReader, b: [u8], words: [(u64, u64)]) fails { Fault } {
+    if words.len() < 2 { fail fault("OBJ v missing x") }
+    let x = read_real(b, words[1], "OBJ v x")?
+    if words.len() < 3 { fail fault("OBJ v missing y") }
+    let y = read_real(b, words[2], "OBJ v y")?
+    if words.len() < 4 { fail fault("OBJ v missing z") }
+    let z = read_real(b, words[3], "OBJ v z")?
+    if !v3(x, y, z).is_finite() { fail fault("OBJ contains non-finite vertex coordinate") }
+    r.points.push(if r.is_y_up { v3(x, -z, y) } else { v3(x, y, z) })
+    r.verts.push(NONE)
+}
+
+fn ObjReader.face(mut r: ObjReader, text: str, b: [u8], words: [(u64, u64)]) fails { Fault } {
+    if r.faces >= r.max_faces { fail fault("OBJ exceeds max face budget (${r.max_faces})") }
+    let count = r.points.len()
+    let corners = Vec.with_capacity<u64>(words.len())
+    for (from, to) in words[1..words.len()] {
+        let end = from
+        while end < to && b[end] != '/' { end += 1 }
+        if end == from { continue }
+        let n = match read_whole(b[from..end]) {
+            .Ok(n) => n
+            .Err(why) => fail fault("OBJ face index '${text[from..to]}': $why")
+        }
+        if n == 0 { fail fault("OBJ vertex index 0 is invalid") }
+        let back = if n < 0 { (0 - (n + 1)).to_u64() + 1 } else { 0 }
+        if back > count { fail fault("OBJ negative vertex index $n out of range") }
+        let v = if n < 0 { count - back } else { n.to_u64() - 1 }
+        if v >= count { fail fault("OBJ vertex index $n out of range") }
+        corners.push(v)
+    }
+    if corners.len() < 3 { return }
+    r.faces += 1
+    let ring = Vec.with_capacity<u32>(corners.len())
+    for c in corners {
+        if r.verts[c] == NONE { r.verts[c] = r.welder.exact(mut r.mesh, r.points[c]) }
+        if ring.is_empty() || ring[ring.len() - 1] != r.verts[c] { ring.push(r.verts[c]) }
+    }
+    if ring.len() >= 3 && ring[0] == ring[ring.len() - 1] { ring.truncate(ring.len() - 1) }
+    if ring.len() >= 3 { r.mesh.add_face(ring, r.tags, 0, NO_SURFACE) }
+}

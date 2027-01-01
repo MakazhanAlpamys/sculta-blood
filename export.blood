@@ -64,16 +64,18 @@ fn Scene.exports(s: Scene) -> Vec<Export> {
     out
 }
 
-/// The origins of the groups that have a pivot.
-fn Scene.group_origins(s: Scene, exports: [Export]) -> Map<str, V3> {
-    let out = Map.new<str, V3>()
+/// Where the groups are that came with a place or have a pivot.
+fn Scene.group_origins(s: Scene, exports: [Export]) -> Map<str, Placement> {
+    let out = s.state.frames.clone()
     for path in s.state.group_pivots.keys_view() {
         let b = Bounds.empty()
         for x in exports {
             if x.group != path && !x.group.starts_with("$path/") { continue }
             for v in s.meshes.at(x.mesh).verts { b.include(x.place.apply(v)) }
         }
-        out.insert(path.clone(), (s.state.group_pivots.lookup(path) ?? Pivot.Origin).within(b))
+        let p = out.lookup(path) ?? AT_ORIGIN
+        p.at = (s.state.group_pivots.lookup(path) ?? Pivot.Origin).within(b)
+        out.insert(path.clone(), p)
     }
     out
 }
@@ -141,6 +143,7 @@ fn Scene.glb(mut s: Scene) -> std.bytes.Bytes needs { Libm } fails { Fault } {
         let _ = g.attach(move node, parent)
     }
     if g.nodes.is_empty() { fail fault("operation failed: ${if exports.is_empty() { "cannot export empty scene to GLB" } else { "scene had no non-empty meshes to export" }}") }
+    g.put_pictures(s.pictures)
     g.finish(s.state, true)
 }
 
@@ -169,6 +172,7 @@ fn Scene.single_glb(mut s: Scene, id: u32, name: str, is_named: bool) -> std.byt
         }
     }
     let _ = g.attach(GltfNode { name: name.clone(), mesh, children: [], place, extras }, .None)
+    g.put_pictures(s.pictures)
     g.finish(s.state, is_named)
 }
 

@@ -158,6 +158,8 @@ fn Eval.primitive(mut e: Eval, name: str, a: Args, line: u64) -> Mesh needs { Li
             c
         }
         "extrude2d" => extrude_call(a, op)?
+        "load" | "import" => e.load_model(a, op)?
+        "load_solid" => e.load_solid(a)?
         _ => {
             if e.formed(name, a, op)? is .Some(m) { return e.settled(name, m.clone(), a, op)? }
             if word_in(CALL_NAMES, name) { fail not_ported(ctx) }

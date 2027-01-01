@@ -1,0 +1,113 @@
+namespace sculta
+
+/// An image file, which is carried from a script or a model into the exported file and never decoded.
+struct Picture {
+    is_png: bool
+    bytes: Vec<u8>
+}
+
+fn Picture.media_type(p: Picture) -> str { if p.is_png { "image/png" } else { "image/jpeg" } }
+
+/// An image on the faces of a material.
+@derive(Eq)
+struct Texture {
+    /// Can be empty.
+    name: str
+    /// Its index in `Scene.pictures`, which holds every image once.
+    image: u32
+    /// The fields `magFilter`, `minFilter`, `wrapS` and `wrapT` of glTF; 0 stands for a missing one.
+    sampler: [u16; 4]
+}
+
+const PNG_MARK: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10]
+
+fn is_png_file(b: [u8]) -> bool { b.len() >= 8 && b[0..8] == PNG_MARK }
+
+/// Whether this is the start of a PNG or JPEG file.
+fn is_picture(b: [u8]) -> bool { is_png_file(b) || (b.len() >= 3 && b[0] == 255 && b[1] == 216 && b[2] == 255) }
+
+/// Remember an image file and answer its index, or nothing if it is neither PNG nor JPEG.
+fn add_picture(mut all: Vec<Picture>, bytes: [u8]) -> Option<u32> {
+    if !is_picture(bytes) { return .None }
+    for i in 0..all.len() {
+        if all[i].bytes.view_of() == bytes { return .Some(i.to_u32()) }
+    }
+    all.push(Picture { is_png: is_png_file(bytes), bytes: bytes.to_vec() })
+    .Some((all.len() - 1).to_u32())
+}
+
+/// The image that one of `keys` names, if there is one.
+fn Eval.texture(mut e: Eval, a: Args, keys: [str]) -> Option<Texture> needs { std.sys.Fs } fails { Fault } {
+    let .Some(v) = a.key(keys) else { return .None }
+    let path = v.as_text(a.ctx)?
+    let bytes = e.scene.disk.read(path) catch { Fault { msg, .. } => fail fault("${a.ctx}: $msg") }
+    let .Some(image) = add_picture(mut e.scene.pictures, bytes) else {
+        fail fault("${a.ctx}: texture '$path' must be a PNG or JPEG image (glTF 2.0 core formats)")
+    }
+    .Some(Texture { name: last_name(path), image, sampler: [0, 0, 0, 0] })
+}
+
+/// The last part of a path, or the whole path if that is no name.
+fn last_name(path: str) -> str {
+    let name = std.path.file_name_in(std.path.host_flavor(), path) ?? path
+    if name == ".." { path.clone() } else { name }
+}
+
+/// The images of a glTF file. Images, samplers and textures are there once, in the order of their first use.
+struct Gallery {
+    images: Vec<(u32, str)>
+    samplers: Vec<[u16; 4]>
+    textures: Vec<(u64, Option<u64>)>
+}
+
+fn Gallery.new() -> Gallery { Gallery { images: [], samplers: [], textures: [] } }
+
+/// The number of a texture in the file. The name does not tell two equal images apart.
+fn Gallery.number_of(mut g: Gallery, t: Texture) -> u64 {
+    let image = g.images.find_index({ x => x.0 == t.image }) ?? g.images.len()
+    if image == g.images.len() { g.images.push((t.image, t.name.clone())) }
+    let sampler = Option<u64>.None
+    if t.sampler != [0, 0, 0, 0] {
+        let at = g.samplers.find_index({ x => x == t.sampler }) ?? g.samplers.len()
+        if at == g.samplers.len() { g.samplers.push(t.sampler) }
+        sampler = .Some(at)
+    }
+    let pair = (image, sampler)
+    let at = g.textures.find_index({ x => x == pair }) ?? g.textures.len()
+    if at == g.textures.len() { g.textures.push(pair) }
+    at
+}
+
+/// Append the image files to the binary part of a glTF file.
+fn Gltf.put_pictures(mut g: Gltf, pictures: [Picture]) {
+    for (i, name) in g.gallery.images {
+        pad_to_four(mut g.bin, 0)
+        let p = pictures[i.to_u64()]
+        let start = g.bin.len()
+        g.bin.push_bytes(p.bytes)
+        g.images.push("{\"bufferView\":${g.views.len()},\"mimeType\":\"${p.media_type()}\"${if name.is_empty() { "" } else { ",\"name\":${json_text(name)}" }}}")
+        g.views.push("{\"buffer\":0,\"byteLength\":${p.bytes.len()},\"byteOffset\":$start}")
+    }
+    pad_to_four(mut g.bin, 0)
+}
+
+fn Gallery.samplers_json(g: Gallery) -> str {
+    let out = Vec.new<str>()
+    for s in g.samplers {
+        let fields = Vec.new<str>()
+        let names = ["magFilter", "minFilter", "wrapS", "wrapT"]
+        for i in 0..4 {
+            if s[i] != 0 { fields.push("\"${names[i]}\":${s[i]}") }
+        }
+        out.push("{${std.text.join(fields, ",")}}")
+    }
+    std.text.join(out, ",")
+}
+
+fn Gallery.textures_json(g: Gallery) -> str {
+    let out = Vec.new<str>()
+    for (image, sampler) in g.textures {
+        out.push(if sampler is .Some(s) { "{\"sampler\":$s,\"source\":$image}" } else { "{\"source\":$image}" })
+    }
+    std.text.join(out, ",")
+}

@@ -1,0 +1,1 @@
+a = (box(2) | box_uv(scale=1)) | add(box(1, at=(1, 1, 1))) | mat("wood", base_color_texture="corpus/28-models/checker.png")

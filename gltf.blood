@@ -20,6 +20,17 @@ struct GltfNode {
     extras: str
 }
 
+/// A material as it is in the file.
+@derive(Eq)
+struct Slot {
+    /// Without its textures. `None` stands for a part without materials.
+    mat: Option<Material>
+    /// Drawn see-through.
+    blends: bool
+    color_map: Option<u64>
+    glow_map: Option<u64>
+}
+
 /// A glTF file under construction. The lists hold JSON text. Upstream passes the finished file
 /// through its JSON library, so all keys are in alphabetical order.
 struct Gltf {
@@ -27,8 +38,11 @@ struct Gltf {
     views: Vec<str>
     accessors: Vec<str>
     materials: Vec<str>
-    /// What `materials` was made of, and whether each is drawn see-through.
-    looks: Vec<(Option<Material>, bool)>
+    /// What `materials` was made of.
+    slots: Vec<Slot>
+    /// JSON of the images, and what else the textures need.
+    images: Vec<str>
+    gallery: Gallery
     extensions: Set<str>
     meshes: Vec<str>
     nodes: Vec<GltfNode>
@@ -42,7 +56,7 @@ struct Gltf {
 
 fn Gltf.new() -> Gltf {
     Gltf {
-        bin: std.bytes.Bytes.new(), views: [], accessors: [], materials: [], looks: [], extensions: Set.new(), meshes: [], nodes: []
+        bin: std.bytes.Bytes.new(), views: [], accessors: [], materials: [], slots: [], images: [], gallery: Gallery.new(), extensions: Set.new(), meshes: [], nodes: []
         roots: [], group_nodes: Map.new()
     }
 }
@@ -54,7 +68,9 @@ fn to_linear(c: f32) -> f32 needs { Libm } { if c <= 0.04045 { c / 12.92 } else 
 
 fn Material.is_blended(m: Material) -> bool { m.color[3] < 1.0 - 1e-4 }
 
-fn Gltf.material_json(mut g: Gltf, m: Material, blends: bool) -> str needs { Libm } {
+fn Gltf.slot_json(mut g: Gltf, slot: Slot) -> str needs { Libm } {
+    let .Some(m) = slot.mat else { return CLEAR_MATERIAL.clone() }
+    let blends = slot.blends
     let out = "{"
     if blends { out.push("\"alphaMode\":\"BLEND\",") }
     if m.double_sided { out.push("\"doubleSided\":true,") }
@@ -70,10 +86,12 @@ fn Gltf.material_json(mut g: Gltf, m: Material, blends: bool) -> str needs { Lib
     if (ior - 1.5).abs() > 1e-4 { extra.push(g.extension("ior", "ior", ior)) }
     let transmission = m.transmission.clamp(0.0, 1.0)
     if transmission > 1e-4 { extra.push(g.extension("transmission", "transmissionFactor", transmission)) }
-    if !extra.is_empty() { out.push("\"extensions\":{${std.text.join(extra, ",")}},") }
     let c = [to_linear(m.color[0]), to_linear(m.color[1]), to_linear(m.color[2]), m.color[3].clamp(0.0, 1.0)]
+    if slot.glow_map is .Some(t) { out.push("\"emissiveTexture\":{\"index\":$t},") }
+    if !extra.is_empty() { out.push("\"extensions\":{${std.text.join(extra, ",")}},") }
     out.push("\"name\":${json_text(m.name)},\"pbrMetallicRoughness\":{\"baseColorFactor\":[")
     out.push("${json_num32(c[0])},${json_num32(c[1])},${json_num32(c[2])},${json_num32(c[3])}],")
+    if slot.color_map is .Some(t) { out.push("\"baseColorTexture\":{\"index\":$t},") }
     out.push("\"metallicFactor\":${json_num32(m.metallic.clamp(0.0, 1.0))},\"roughnessFactor\":${json_num32(m.roughness.clamp(0.0, 1.0))}}}")
     out
 }
@@ -87,18 +105,41 @@ fn Gltf.extension(mut g: Gltf, name: str, field: str, value: f32) -> str {
     "\"$full\":{\"$field\":${json_num32(value)}}"
 }
 
-/// The number of the material in the file, adding it if it is new. `None` stands for a part without
-/// materials. `see_through` tells whether vertices with this material are.
-fn Gltf.slot_of(mut g: Gltf, m: Option<Material>, see_through: bool) -> Option<u64> needs { Libm } {
-    let blends = see_through || if m is .Some(x) { x.is_blended() } else { false }
-    if m is .None && !blends { return .None }
-    for i in 0..g.looks.len() {
-        if g.looks[i].1 == blends && g.looks[i].0 == m { return .Some(i) }
-    }
-    let json = if m is .Some(x) { g.material_json(x, blends) } else { CLEAR_MATERIAL.clone() }
+/// A material for triangles that have picture points (`has_uvs`) or not, and see-through vertices or not.
+priv fn Gltf.new_slot(mut g: Gltf, m: Option<Material>, see_through: bool, has_uvs: bool) -> Slot {
+    let .Some(x) = m else { return Slot { mat: .None, blends: see_through, color_map: .None, glow_map: .None } }
+    let bare = Material { color_map: .None, glow_map: .None, ..x.clone() }
+    let out = Slot { mat: .Some(bare), blends: see_through || x.is_blended(), color_map: .None, glow_map: .None }
+    if has_uvs && x.color_map is .Some(t) { out.color_map = .Some(g.gallery.number_of(t)) }
+    if has_uvs && x.glow_map is .Some(t) { out.glow_map = .Some(g.gallery.number_of(t)) }
+    out
+}
+
+fn Gltf.put_slot(mut g: Gltf, move slot: Slot) -> u64 needs { Libm } {
+    let json = g.slot_json(slot)
     g.materials.push(json)
-    g.looks.push((m.clone(), blends))
-    .Some(g.looks.len() - 1)
+    g.slots.push(move slot)
+    g.slots.len() - 1
+}
+
+/// The number of a material in the file, adding it if it is new. A part without materials has one
+/// only for see-through vertices.
+priv fn Gltf.slot_of(mut g: Gltf, m: Option<Material>, see_through: bool, has_uvs: bool) -> Option<u64> needs { Libm } {
+    if m is .None && !see_through { return .None }
+    let slot = g.new_slot(m, see_through, has_uvs)
+    if g.slots.find_index({ x => x == slot }) is .Some(i) { return .Some(i) }
+    .Some(g.put_slot(slot))
+}
+
+/// The materials of a mesh one by one, also those that no triangle has. Images are kept only for
+/// materials whose triangles all have picture points.
+fn Gltf.put_slots(mut g: Gltf, m: Mesh, packs: [Pack]) needs { Libm } {
+    for i in 0..m.materials.len() {
+        let see_through = packs.any({ p => p.mat == i && p.is_see_through() })
+        let has_uvs = packs.any({ p => p.mat == i }) && !packs.any({ p => p.mat == i && p.uvs.is_empty() })
+        let slot = g.new_slot(m.materials.get_cloned(i), see_through, has_uvs)
+        let _ = g.put_slot(slot)
+    }
 }
 
 /// Describe the bytes from `start` on. `rest` holds the fields of the accessor after `bufferView`.
@@ -259,12 +300,11 @@ fn Gltf.put_mesh(mut g: Gltf, m: Mesh, name: str, k: f64, style: BoundsStyle) ->
     if packs.is_empty() { return .None }
     let (numbers, surfaces) = number_surfaces(m, packs, k)
     let parts = Vec.new<str>()
-    if style == .Short {
-        // The short route of upstream keeps the materials that no triangle has.
-        for i in 0..m.materials.len() { let _ = g.slot_of(m.materials.get_cloned(i), packs.any({ p => p.mat == i && p.is_see_through() })) }
-    }
+    // The short route of upstream does not look for equal materials.
+    let is_listed = style == .Short && !m.materials.is_empty()
+    if is_listed { g.put_slots(m, packs) }
     for p in packs {
-        let slot = g.slot_of(m.materials.get_cloned(p.mat), p.is_see_through())
+        let slot: Option<u64> = if is_listed { .Some(p.mat) } else { g.slot_of(m.materials.get_cloned(p.mat), p.is_see_through(), !p.uvs.is_empty()) }
         parts.push(g.put_pack(p, slot, p.extras(numbers), style))
     }
     let extras = if surfaces.is_empty() { "" } else { "\"extras\":{\"sculta_surfaces\":[${std.text.join(surfaces, ",")}]}," }
@@ -272,15 +312,22 @@ fn Gltf.put_mesh(mut g: Gltf, m: Mesh, name: str, k: f64, style: BoundsStyle) ->
     .Some(g.meshes.len() - 1)
 }
 
-/// The place of something relative to the origin of its group.
-fn local_place(p: Placement, group: str, origins: Map<str, V3>, k: f64) -> Placement {
+/// The place of something relative to its group.
+fn local_place(p: Placement, group: str, origins: Map<str, Placement>, k: f64) -> Placement {
     let q = p.clone()
-    if origins.lookup(group) is .Some(o) { q.at = q.at.sub(o) }
+    if origins.lookup(group) is .Some(o) {
+        q.at = q.at.sub(o.at)
+        if o.is_turned() {
+            let back = turn_matrix([-o.turn[0], -o.turn[1], -o.turn[2], o.turn[3]])
+            q.at = back.apply(q.at)
+            q.turn = back.times(turn_matrix(q.turn)).quaternion()
+        }
+    }
     q.to_gltf(k)
 }
 
 /// The node of a group, made on first use together with those above it.
-fn Gltf.group_node(mut g: Gltf, path: str, origins: Map<str, V3>, k: f64) -> Option<u64> {
+fn Gltf.group_node(mut g: Gltf, path: str, origins: Map<str, Placement>, k: f64) -> Option<u64> {
     let parent = Option<u64>.None
     let above = ""
     for step in path.split("/") {
@@ -290,7 +337,7 @@ fn Gltf.group_node(mut g: Gltf, path: str, origins: Map<str, V3>, k: f64) -> Opt
             parent = .Some(known)
         } else {
             let place = AT_ORIGIN
-            if origins.len() > 0 { place = local_place(Placement.moved(origins.lookup(here) ?? ZERO), above, origins, k) }
+            if origins.len() > 0 { place = local_place(origins.lookup(here) ?? AT_ORIGIN, above, origins, k) }
             let id = g.attach(GltfNode { name: step.clone(), mesh: .None, children: [], place, extras: "" }, parent)
             g.group_nodes.insert(here.clone(), id)
             parent = .Some(id)
@@ -356,6 +403,7 @@ fn Gltf.finish(g: Gltf, s: State, is_whole: bool) -> std.bytes.Bytes {
         if has_lamps { names.push("\"KHR_lights_punctual\"") }
         head.push("\"extensionsUsed\":[${std.text.join(names, ",")}],")
     }
+    if !g.images.is_empty() { head.push("\"images\":[${std.text.join(g.images, ",")}],") }
     if !g.materials.is_empty() { head.push("\"materials\":[${std.text.join(g.materials, ",")}],") }
     head.push("\"meshes\":[${std.text.join(g.meshes, ",")}],\"nodes\":[")
     // Upstream adds the unit, the version and the extras of the nodes to the finished text, which
@@ -396,7 +444,11 @@ fn Gltf.finish(g: Gltf, s: State, is_whole: bool) -> std.bytes.Bytes {
         json.push_str(",${eyes[i]}")
         roots.push(g.nodes.len() + i)
     }
-    json.push_str("],\"scene\":0,\"scenes\":[{\"nodes\":[${join_numbers(roots)}]}]}")
+    json.push_str("]")
+    if !g.gallery.samplers.is_empty() { json.push_str(",\"samplers\":[${g.gallery.samplers_json()}]") }
+    json.push_str(",\"scene\":0,\"scenes\":[{\"nodes\":[${join_numbers(roots)}]}]")
+    if !g.gallery.textures.is_empty() { json.push_str(",\"textures\":[${g.gallery.textures_json()}]") }
+    json.push_str("}")
     pad_to_four(mut json, ' ')
     let out = std.bytes.Bytes.with_capacity(28 + json.len() + g.bin.len())
     out.push_str("glTF")

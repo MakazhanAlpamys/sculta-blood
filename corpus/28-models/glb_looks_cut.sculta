@@ -1,0 +1,2 @@
+a = load("corpus/28-models/looks.glb") | cut(box(0.5)) | mirror(z)
+inst(load("corpus/28-models/looks.glb"), at=[(0, 5, 0), (0, 10, 0)])
