@@ -82,7 +82,7 @@ struct FileParts {
 }
 
 /// The formats that `read_file_parts` reads.
-const PARTED_FILES: str = "3mf dae amf x3d wrl vrml vox usda usdz"
+const PARTED_FILES: str = "3mf dae amf x3d wrl vrml vox usda usdz fbx"
 
 /// The objects of a file. `y_up` is for formats that cannot say which axis is up.
 fn read_file_parts(bytes: [u8], ext: str, y_up: bool) -> FileParts needs { Libm } fails { Fault } {
@@ -90,6 +90,7 @@ fn read_file_parts(bytes: [u8], ext: str, y_up: bool) -> FileParts needs { Libm 
     match ext {
         "dae" => read_dae(bytes)?
         "usda" => read_usda(bytes)?
+        "fbx" => read_fbx(bytes)?
         "usdz" => read_usdz(bytes)?
         "amf" => read_amf(bytes)?
         "x3d" => FileParts { parts: read_x3d(bytes, up)?, unit: .None, is_y_up: .None }
@@ -181,6 +182,8 @@ fn color_of(list: [f64], alpha: f64) -> [f32; 4] { [unit32(list[0].to_f32()), un
 struct Polygons {
     points: Vec<V3>
     faces: Vec<Vec<u64>>
+    /// Corners of a last face without an end. Only their points are kept.
+    rest: Vec<u64>
     place: Mat4
     up: UpAxis
     paint: Option<Material>
@@ -208,6 +211,10 @@ fn Polygons.mesh(g: Polygons, kind: str, missing: str, mut room: u64) -> Mesh fa
             out.add_face(ring, tags, 0, NO_SURFACE)
             room -= 1
         }
+    }
+    for i in g.rest {
+        if i >= g.points.len() { fail fault(missing) }
+        let _ = w.exact(mut out, g.up.stand(g.place.apply(g.points[i])))
     }
     if !out.faces.is_empty() { out.face_outward_if_closed() }
     out

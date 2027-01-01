@@ -307,7 +307,7 @@ fn UsdReader.add_mesh(mut r: UsdReader, name: str, own: str, place: Mat4) needs 
         }
         at += n
     }
-    let mesh = Polygons { points, faces, place, up: r.up, paint }.mesh("USDA", "", mut r.room)?
+    let mesh = Polygons { points, faces, rest: [], place, up: r.up, paint }.mesh("USDA", "", mut r.room)?
     if !mesh.faces.is_empty() { r.parts.push(LoadedPart { name: unique_name(.Some(name.clone()), "part", mut r.used), group: "", mesh }) }
 }
 

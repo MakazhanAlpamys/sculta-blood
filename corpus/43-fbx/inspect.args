@@ -1,0 +1,3 @@
+inspect robot.fbx
+inspect robot_text.fbx -u mm --json
+inspect robot_wide.fbx --no-yup

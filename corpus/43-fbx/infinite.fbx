@@ -1,0 +1,7 @@
+Objects: {
+	Geometry: 1, "Geometry::a", "Mesh" {
+		Vertices: *3 {
+			a: 0,1,inf
+		}
+	}
+}

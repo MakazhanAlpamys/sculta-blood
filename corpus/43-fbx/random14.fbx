@@ -1,0 +1,59 @@
+FBXHeaderExtension:  {  ; note: a
+	FBXVersion: 7400
+	Creator: "test"
+}
+GlobalSettings:  {
+	Version: 1000 {
+	}
+	Properties60:  {  ; note: a
+		P: "FrontAxis", "int", "", "A", 2
+		P: "UnitScaleFactor", "double", "", "A", 0.1
+		P: "UpAxis", "int", "", "A", 1
+	}
+}
+Objects:  {
+	Geometry: 948160, "Geometry::part 1", "Mesh" {  ; note: a
+		Vertices: *24 {
+			a: 0,
+0,
+0,
+0.51000000000000001,
+0,
+0,
+0,
+1.47,
+0,
+0.51000000000000001,
+1.47,
+0,
+0,
+0,
+1.25,
+0.51000000000000001,
+0,
+1.25,
+0,
+1.47,
+1.25,
+0.51000000000000001,
+1.47,
+1.25
+		}
+		PolygonVertexIndex: 0,2,-4,0,3,-2,4,5,-8,4,7,-7,0,1,-6,0,5,-5,2,6,-8,2,7,-4,0,4,-7,0,6,-3,1,3,-8,1,7,-6
+		Edges: *3 {
+			a: 0,1,2
+		}
+		LayerElementNormal: 0 {
+			Normals: *3 {
+				a: 0,0,1
+			}
+		}
+	}
+	Material: 230800, "Material::]]>ox", "" {
+		Properties70:  {
+			P: "DiffuseColor", "Color", "", "A", 0.765, 0.703, 0.023
+		}
+	}
+}
+Connections:  {
+}

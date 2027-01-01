@@ -203,7 +203,7 @@ fn Conversion.read_file(c: Conversion, mut s: Scene, format: str, mut warnings: 
         let hint = if format == "step" { ". Convert STEP with the optional CLI `sculta-cad import-step part.step --out part.glb` or run `sculta-cad convert`" } else { "" }
         fail fault("format '.$format' is export-only (supported inputs: $CONVERT_FROM)$hint")
     }
-    if word_in(LATER_FILES, format) || format == "blend" { fail fault("import failed: reading .$format files: not implemented in sculta-blood yet") }
+    if format == "blend" { fail fault("import failed: reading .$format files: not implemented in sculta-blood yet") }
     let path = c.input
     let bytes = std.sys.Fs.read(path) catch { std.sys.IoError { kind, .. } => fail fault("I/O error on '$path': ${failure_text(kind, path)}") }
     let y_up = c.from_y_up ?? has_y_up(format)

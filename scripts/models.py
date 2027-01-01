@@ -1,4 +1,4 @@
-"""Random model files (GLB, glTF, OBJ, STL, PLY, OFF, 3MF, DAE, AMF, X3D, WRL, VOX, USDA, USDZ, DXF, SVG) for fuzz.py: many layouts that the formats allow, and broken ones."""
+"""Random model files (GLB, glTF, OBJ, STL, PLY, OFF, 3MF, DAE, AMF, X3D, WRL, VOX, USDA, USDZ, FBX, DXF, SVG) for fuzz.py: many layouts that the formats allow, and broken ones."""
 import base64
 import json
 import math
@@ -921,6 +921,140 @@ def usdz(r):
     return zipped(r, files)
 
 
+def fbx_bytes(r, nodes, version):
+    """A binary file of nodes, each with a name, values and children."""
+    wide = version >= 7500
+    size = lambda *n: struct.pack("<QQQ" if wide else "<III", *n)
+    def value(v):
+        if isinstance(v, str):
+            b = v.encode() if r.random() < 0.98 else v.encode() + r.choice([b"\xff", b"\xe2\x82", b"\xf0\x9f\x98x"])
+            return b"S" + struct.pack("<I", len(b)) + b
+        if isinstance(v, bytes):
+            return b"R" + struct.pack("<I", len(v)) + v
+        if isinstance(v, bool):
+            return b"C" + bytes([v])
+        if isinstance(v, int):
+            return b"L" + struct.pack("<q", v) if abs(v) > 30000 or r.random() < 0.5 else r.choice([b"I" + struct.pack("<i", v), b"Y" + struct.pack("<h", v)])
+        if isinstance(v, float):
+            return b"D" + struct.pack("<d", v) if r.random() < 0.8 else b"F" + struct.pack("<f", v)
+        kind = "i" if all(isinstance(x, int) for x in v) else r.choice("dddf") if max(map(abs, v)) < 1e38 else "d"
+        data = struct.pack(f"<{len(v)}{kind}", *v)
+        packing = r.choice([0, 1, 1])
+        body = zlib.compress(data) if packing else data
+        if r.random() < 0.01:
+            body = body[:-2] + b"ab"
+        return kind.encode() + struct.pack("<III", len(v) + (r.random() < 0.005), packing if r.random() < 0.995 else 2, len(body)) + body
+    empty = bytes(25 if wide else 13)
+    def put(node, at):
+        name, values, children = node
+        body = b"".join(map(value, values))
+        head = (25 if wide else 13) + len(name)
+        inner, here = b"", at + head + len(body)
+        for c in children:
+            b = put(c, here)
+            inner, here = inner + b, here + len(b)
+        if children or r.random() < 0.1:
+            inner, here = inner + empty, here + len(empty)
+        return size(here, len(values), len(body)) + bytes([len(name)]) + name.encode() + body + inner
+    out = b"Kaydara FBX Binary  \x00\x1a\x00" + struct.pack("<I", version)
+    for n in nodes:
+        out += put(n, len(out))
+    return out + empty + bytes(r.choice([0, 160]))
+
+
+def fbx_text(r, nodes):
+    """The same as text."""
+    def value(v):
+        if isinstance(v, str):
+            return f'"{v}"'
+        return repr(int(v)) if isinstance(v, (bool, int)) else f"{v:.{r.choice([6, 9, 17])}g}" if isinstance(v, float) else '"raw"'
+    def put(node, pad):
+        name, values, children = node
+        if len(values) == 1 and isinstance(values[0], list):
+            if r.random() < 0.03:
+                return f"{pad}{name}: {','.join(map(value, values[0]))}\n"
+            return f"{pad}{name}: *{len(values[0])} {{\n{pad}\ta: {r.choice([',', ', ', ',' + chr(10)]).join(map(value, values[0]))}\n{pad}}}\n"
+        inner = f" {{{r.choice(['', '  ; note: a'])}\n" + "".join(put(c, pad + "\t") for c in children) + pad + "}" if children or r.random() < 0.1 else ""
+        return f"{pad}{name}: {', '.join(map(value, values))}{inner}\n"
+    return spoilt(r, r.choice(["; FBX 7.4.0 project file\n", "", "; a { b\n\n"]) + "".join(put(n, "") for n in nodes))
+
+
+def fbx(r):
+    """Shapes that models show, models around others, and materials."""
+    is_text = r.random() < 0.45
+    v = lambda: round(r.uniform(-3, 3), 2)
+    name = lambda kind: (lambda n: f"{kind}::{n}" if is_text else f"{n}\0\x01{kind}" if r.random() < 0.95 else n)(r.choice(["Box", "Box", "part 1", "", "a::b", "деталь", "Box_2"]))
+    setting = lambda n, kind, *x: ("P", [n, kind, "", "A", *x], [])
+    numbers_ = iter(r.sample(range(1, 10 ** r.choice([3, 6, 12])), 60))
+    nodes, objects, links = [], [], []
+    known = [setting("UnitScaleFactor", "double", r.choice([1.0, 1.0, 100.0, 2.54, 0.1, -1.0, 30.48])), setting("UpAxis", "int", r.choice([1, 1, 2, 2, 0, -1])), setting("FrontAxis", "int", 2)]
+    r.shuffle(known)
+    nodes.append(("FBXHeaderExtension", [], [("FBXVersion", [7400], []), ("Creator", ["test"], [])]))
+    if r.random() < 0.9:
+        nodes.append(("GlobalSettings", [], [("Version", [1000], []), (r.choice(["Properties70"] * 9 + ["Properties60"]), [], known[:r.randint(1, 3)])]))
+    shapes, models_, looks = [], [], []
+    for _ in range(r.choice([1, 1, 2, 3])):
+        pts, faces = polygons(r)
+        k = next(numbers_) if r.random() < 0.95 else r.choice(shapes or [5])
+        corners = [i for f in faces for i in f[:-1] + [-1 - f[-1]]]
+        if r.random() < 0.04:
+            corners = corners[:-1]
+        points = [float(c) for p in pts for c in p]
+        if r.random() < 0.01:
+            points[r.randrange(len(points))] = r.choice([float("inf"), 1e300])
+        inner = [("Vertices", [points], []), ("PolygonVertexIndex", [corners], []), ("Edges", [[0, 1, 2]], []), ("LayerElementNormal", [0], [("Normals", [[0.0, 0.0, 1.0]], [])])]
+        if r.random() < 0.2:
+            r.shuffle(inner)
+        if r.random() < 0.04:
+            inner.pop(0)
+        head = [k, name("Geometry"), "Mesh"] if r.random() < 0.95 else [name("Geometry"), "Mesh"]
+        objects.append(("Geometry", head, inner))
+        shapes.append(k)
+    for _ in range(r.choice([0, 1, 2, 3, 4])):
+        k = next(numbers_)
+        t = []
+        if r.random() < 0.7:
+            t.append(setting("Lcl Translation", "Lcl Translation", v(), v(), v()))
+        if r.random() < 0.5:
+            t.append(setting("Lcl Rotation", "Lcl Rotation", *(float(r.choice([0, 30, 90, -45])) for _ in range(3))))
+        if r.random() < 0.2:
+            t.append(setting("PreRotation", "Vector3D", -90.0, 0.0, r.choice([0.0, 10.0])))
+        if r.random() < 0.4:
+            t.append(setting("Lcl Scaling", "Lcl Scaling", *r.choice([(2.0, 2.0, 2.0), (100, 100, 100), (0.5, 1.0, 3.0), (-1.0, 1.0, 1.0), (1.0, 1.0)])))
+        t.append(setting("InheritType", "enum", 1))
+        objects.append(("Model", [k, name("Model"), "Mesh"], [("Version", [232], []), ("Properties70", [], t)]))
+        models_.append(k)
+    for _ in range(r.choice([0, 1, 2])):
+        k = next(numbers_)
+        share = lambda: round(r.uniform(-0.1, 1.1), 3)
+        t = [setting(r.choice(["DiffuseColor", "Diffuse"]), "Color", share(), share(), share())] if r.random() < 0.9 else []
+        t += r.sample([setting("Opacity", "double", share()), setting("TransparencyFactor", "double", share()), setting("Shininess", "double", 20.0)], r.choice([0, 0, 1, 2]))
+        objects.append(("Material", [k, name("Material"), ""], [("Properties70", [], t)]))
+        looks.append(k)
+    if r.random() < 0.2:
+        r.shuffle(objects)
+    nodes.append(("Objects", [], objects))
+    link = lambda a, b: links.append((r.choice(["C"] * 9 + ["Connect"]), [r.choice(["OO"] * 19 + ["OP"]), a, b], []))
+    for a in shapes:
+        for b in r.sample(models_, min(len(models_), r.choice([0, 1, 1, 1, 2]))):
+            link(a, b)
+    for a in models_:
+        link(a, r.choice([0, 0, *models_]))
+    for a in looks:
+        for b in r.sample(models_, min(len(models_), r.choice([1, 1, 2]))):
+            link(a, b)
+    if r.random() < 0.3:
+        r.shuffle(links)
+    nodes.append(("Connections", [], links))
+    if is_text:
+        return fbx_text(r, nodes)
+    data = fbx_bytes(r, nodes, r.choice([7300, 7400, 7400, 7500, 7700]))
+    if r.random() < 0.08:
+        at = r.randrange(len(data))
+        data = r.choice([data[:at], data[:at] + bytes([r.randrange(256)]) + data[at + 1:]])
+    return data
+
+
 def outline(r, k=1.0, at=(0.0, 0.0)):
     """Points around `at`, at most `k` away from it."""
     n, turn = r.choice([3, 4, 4, 5, 8, 20]), r.choice([0, 0.3, r.uniform(0, 6)])
@@ -1075,4 +1209,4 @@ def svg(r):
     return re.sub(r"([zZ][\s,]*)(?=[^A-Za-z\s,\"'<>/])", r"\1M", text).encode()
 
 
-WRITERS = {"glb": glb, "gltf": gltf, "obj": obj, "stl": stl, "ply": ply, "off": off, "3mf": threemf, "dae": dae, "amf": amf, "x3d": x3d, "wrl": wrl, "vox": vox, "usda": usda, "usdz": usdz, "dxf": dxf, "svg": svg}
+WRITERS = {"glb": glb, "gltf": gltf, "obj": obj, "stl": stl, "ply": ply, "off": off, "3mf": threemf, "dae": dae, "amf": amf, "x3d": x3d, "wrl": wrl, "vox": vox, "usda": usda, "usdz": usdz, "fbx": fbx, "dxf": dxf, "svg": svg}

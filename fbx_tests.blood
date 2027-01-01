@@ -1,0 +1,47 @@
+namespace sculta
+
+const FBX_BOX: str = "Objects: { Geometry: 7, \"Geometry::plate\", \"Mesh\" { Vertices: *24 { a: 0,0,0,1,0,0,1,1,0,0,1,0,0,0,1,1,0,1,1,1,1,0,1,1 } PolygonVertexIndex: *24 { a: 0,3,2,-2,4,5,6,-8,0,1,5,-5,1,2,6,-6,2,3,7,-7,3,0,4,-8 } }"
+
+fn model_text(id: str, name: str, setting: str) -> str { " Model: $id, \"Model::$name\", \"Mesh\" { Properties70: { P: \"$setting\", \"\", \"\", \"A\", 2, 3, 4 } }" }
+
+test "models put shapes into place, and models around them too" {
+    provide { Libm } {
+        let text = "$FBX_BOX${model_text("8", "inner", "Lcl Scaling")}${model_text("9", "outer", "Lcl Translation")} } Connections: { C: \"OO\", 7, 8 C: \"OO\", 8, 9 C: \"OO\", 9, 0 }"
+        let found = read_fbx(std.bytes.of_str(text))?
+        assert(found.parts.len() == 1 && found.parts[0].name == "inner")
+        assert(found.unit == Option<Unit>.Some(Unit.Centimeter) && found.is_y_up == Option<bool>.Some(true))
+        let s = found.parts[0].mesh.stats()
+        assert(s.watertight && s.faces == 6 && s.signed_volume == 24.0)
+        // Y is up in the file: (2, 3, 4) to (4, 6, 8).
+        assert(s.bounds.min == v3(2.0, -8.0, 3.0) && s.bounds.max == v3(4.0, -4.0, 6.0))
+    }
+}
+
+test "names lose their class in both forms" {
+    assert(fbx_name("Model::Arm") == "Arm")
+    assert(fbx_name("Arm\0\u{1}Model") == "Arm")
+    assert(fbx_name("a:::b") == "b")
+    assert(fbx_name("Model::") == "mesh")
+}
+
+test "packed lists are checked" {
+    // "hello" as zlib writes it.
+    let packed: Vec<u8> = [0x78, 0x9C, 0xCB, 0x48, 0xCD, 0xC9, 0xC9, 0x07, 0x00, 0x06, 0x2C, 0x02, 0x15]
+    assert(unpack_zlib(packed, 64)? == std.bytes.of_str("hello"))
+    packed[12] = 0x16
+    let said = ""
+    let none: Vec<u8> = []
+    let _ = unpack_zlib(packed, 64) catch {
+        Fault { msg, .. } => {
+            said = msg
+            none
+        }
+    }
+    assert(said == "zlib Adler-32 mismatch (expected 0x062C0216, got 0x062C0215)")
+}
+
+test "numbers are cut to 32 bits as upstream cuts them" {
+    assert(low_bits(4_294_967_295) == -1 && low_bits(2_147_483_648) == -2_147_483_648 && low_bits(-5) == -5)
+    assert(as_signed(std.u64.MAX) == -1 && as_signed(5) == 5)
+    assert(whole_part(1e300) == std.i64.MAX && whole_part(-1e300) == std.i64.MIN && whole_part(-2.7) == -2)
+}

@@ -1,0 +1,86 @@
+{
+ "exit": 0,
+ "runs": [
+  [
+   "convert robot.fbx out.glb",
+   0,
+   "OK [ms] fbx -> glb (cm -> cm, up y -> y) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[11.77,2.75,4.25] -> out.glb (3776 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert robot.fbx out.glb --json",
+   0,
+   "{\"boundary_edges\":0,\"bytes_written\":3776,\"elapsed_ms\":0,\"faces\":18,\"input\":\"robot.fbx\",\"input_format\":\"fbx\",\"non_manifold_edges\":0,\"ok\":true,\"output\":\"out.glb\",\"output_format\":\"glb\",\"part_names\":[\"Arm\",\"Hand\",\"spare\"],\"parts\":3,\"size\":[11.767766952966369,2.7499999999999996,4.251931872810055],\"source_unit\":\"cm\",\"source_up\":\"y\",\"target_unit\":\"cm\",\"target_up\":\"y\",\"tris\":36,\"verts\":24,\"warnings\":[],\"watertight\":true}\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert robot_wide.fbx out.obj",
+   0,
+   "OK [ms] fbx -> obj (in -> in, up z -> z) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[11.77,4.25,2.75] -> out.obj (1817 B)\n",
+   "",
+   [
+    "out.obj"
+   ]
+  ],
+  [
+   "convert robot_text.fbx out.obj --json",
+   0,
+   "{\"boundary_edges\":0,\"bytes_written\":1845,\"elapsed_ms\":0,\"faces\":18,\"input\":\"robot_text.fbx\",\"input_format\":\"fbx\",\"non_manifold_edges\":0,\"ok\":true,\"output\":\"out.obj\",\"output_format\":\"obj\",\"part_names\":[\"Arm\",\"Hand\",\"spare\"],\"parts\":3,\"size\":[11.767766952966369,2.7499999999999996,4.251931872810055],\"source_unit\":\"m\",\"source_up\":\"y\",\"target_unit\":\"m\",\"target_up\":\"z\",\"tris\":36,\"verts\":24,\"warnings\":[],\"watertight\":true}\n",
+   "",
+   [
+    "out.obj"
+   ]
+  ],
+  [
+   "convert robot_x.fbx out.obj",
+   0,
+   "OK [ms] fbx -> obj (mm -> mm, up z -> z) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[2.75,4.25,11.77] -> out.obj (1845 B)\n",
+   "",
+   [
+    "out.obj"
+   ]
+  ],
+  [
+   "convert robot.fbx out.obj --from-up z",
+   0,
+   "OK [ms] fbx -> obj (cm -> cm, up z -> z) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[11.77,4.25,2.75] -> out.obj (1817 B)\n",
+   "",
+   [
+    "out.obj"
+   ]
+  ],
+  [
+   "convert robot_wide.fbx out.obj --from-up y --json",
+   0,
+   "{\"boundary_edges\":0,\"bytes_written\":1845,\"elapsed_ms\":0,\"faces\":18,\"input\":\"robot_wide.fbx\",\"input_format\":\"fbx\",\"non_manifold_edges\":0,\"ok\":true,\"output\":\"out.obj\",\"output_format\":\"obj\",\"part_names\":[\"Arm\",\"Hand\",\"spare\"],\"parts\":3,\"size\":[11.767766952966369,2.7499999999999996,4.251931872810055],\"source_unit\":\"in\",\"source_up\":\"y\",\"target_unit\":\"in\",\"target_up\":\"z\",\"tris\":36,\"verts\":24,\"warnings\":[],\"watertight\":true}\n",
+   "",
+   [
+    "out.obj"
+   ]
+  ],
+  [
+   "convert robot.fbx out.stl --merge --to-unit mm",
+   0,
+   "OK [ms] fbx -> stl (cm -> mm, up y -> z) parts=1 V=24 F=18 WT=ok NM=0 B=0 size=[117.68,27.50,42.52] -> out.stl (1884 B)\n",
+   "",
+   [
+    "out.stl"
+   ]
+  ],
+  [
+   "convert no_end.fbx out.glb --json",
+   0,
+   "{\"boundary_edges\":4,\"bytes_written\":1552,\"elapsed_ms\":0,\"faces\":5,\"input\":\"no_end.fbx\",\"input_format\":\"fbx\",\"non_manifold_edges\":0,\"ok\":true,\"output\":\"out.glb\",\"output_format\":\"glb\",\"part_names\":[\"a\"],\"parts\":1,\"size\":[2.0,1.0,3.0],\"source_unit\":\"cm\",\"source_up\":\"y\",\"target_unit\":\"cm\",\"target_up\":\"y\",\"tris\":10,\"verts\":8,\"warnings\":[],\"watertight\":false}\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ]
+ ]
+}

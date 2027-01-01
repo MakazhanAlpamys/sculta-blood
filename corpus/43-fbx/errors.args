@@ -1,0 +1,8 @@
+convert bad_corner.fbx out.glb
+convert no_shapes.fbx out.glb
+convert infinite.fbx out.glb
+convert cut_off.fbx out.glb
+convert header_only.fbx out.glb
+convert odd_packing.fbx out.glb
+convert robot.fbx out.glb --from usda
+convert robot.fbx out.fbx2

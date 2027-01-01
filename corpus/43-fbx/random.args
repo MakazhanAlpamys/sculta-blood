@@ -1,0 +1,17 @@
+# Random files
+convert random0.fbx -o a.glb,b.usda
+convert random1.fbx -o a.glb,b.usda
+convert random2.fbx -o a.glb,b.usda
+convert random3.fbx -o a.glb,b.usda
+convert random4.fbx -o a.glb,b.usda
+convert random5.fbx -o a.glb,b.usda
+convert random6.fbx -o a.glb,b.usda
+convert random7.fbx -o a.glb,b.usda
+convert random8.fbx -o a.glb,b.usda
+convert random9.fbx -o a.glb,b.usda
+convert random10.fbx -o a.glb,b.usda
+convert random11.fbx -o a.glb,b.usda
+convert random12.fbx -o a.glb,b.usda
+convert random13.fbx -o a.glb,b.usda
+convert random14.fbx -o a.glb,b.usda
+convert random15.fbx -o a.glb,b.usda

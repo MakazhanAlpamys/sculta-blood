@@ -1,0 +1,61 @@
+{
+ "exit": 1,
+ "runs": [
+  [
+   "convert bad_corner.fbx out.glb",
+   1,
+   "",
+   "ERR: import failed: FBX contained no valid polygon meshes\n",
+   []
+  ],
+  [
+   "convert no_shapes.fbx out.glb",
+   1,
+   "",
+   "ERR: import failed: FBX contained no valid polygon meshes\n",
+   []
+  ],
+  [
+   "convert infinite.fbx out.glb",
+   1,
+   "",
+   "ERR: import failed: ASCII FBX contains non-finite number\n",
+   []
+  ],
+  [
+   "convert cut_off.fbx out.glb",
+   1,
+   "",
+   "ERR: import failed: binary FBX node end offset out of bounds\n",
+   []
+  ],
+  [
+   "convert header_only.fbx out.glb",
+   1,
+   "",
+   "ERR: import failed: binary FBX header too short\n",
+   []
+  ],
+  [
+   "convert odd_packing.fbx out.glb",
+   1,
+   "",
+   "ERR: import failed: unsupported binary FBX array encoding 7\n",
+   []
+  ],
+  [
+   "convert robot.fbx out.glb --from usda",
+   1,
+   "",
+   "ERR: import failed: USDA invalid UTF-8: invalid utf-8 sequence of 1 bytes from index 23\n",
+   []
+  ],
+  [
+   "convert robot.fbx out.fbx2",
+   1,
+   "",
+   "ERR: unsupported format '.fbx2' (import: .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .fbx, .vox, .dxf, .svg, .blend; export: .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .vox, .dxf, .step, .stp, .svg, .png, .blend, .fbx)\n",
+   []
+  ]
+ ]
+}

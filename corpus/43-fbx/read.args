@@ -1,0 +1,9 @@
+convert robot.fbx out.glb
+convert robot.fbx out.glb --json
+convert robot_wide.fbx out.obj
+convert robot_text.fbx out.obj --json
+convert robot_x.fbx out.obj
+convert robot.fbx out.obj --from-up z
+convert robot_wide.fbx out.obj --from-up y --json
+convert robot.fbx out.stl --merge --to-unit mm
+convert no_end.fbx out.glb --json

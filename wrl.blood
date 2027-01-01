@@ -284,7 +284,7 @@ fn WrlReader.faces(mut r: WrlReader, name: str, place: Mat4, color: Option<[f32;
     }
     if points.is_empty() || rings.is_empty() { return }
     let paint: Option<Material> = if color is .Some(c) { .Some(Material { name: name.clone(), color: c }) } else { .None }
-    let mesh = Polygons { points, faces: rings, place, up: r.up, paint }.mesh("VRML", "VRML coordIndex out of bounds", mut r.room)?
+    let mesh = Polygons { points, faces: rings, rest: [], place, up: r.up, paint }.mesh("VRML", "VRML coordIndex out of bounds", mut r.room)?
     if !mesh.faces.is_empty() { r.parts.push(LoadedPart { name: unique_name(.Some(name.clone()), "part", mut r.used), group: "", mesh }) }
 }
 

@@ -1,0 +1,12 @@
+; FBX 7.4.0 project file
+Objects:  {
+	Geometry: 1, "a", "Mesh" {  ; note: a
+		Vertices: *24 {
+			a: 0, 0, 0, 2, 0, 0, 2, 3, 0, 0, 3, 0, 0, 0, 1, 2, 0, 1, 2, 3, 1, 0, 3, 1
+		}
+		PolygonVertexIndex: 0,1,-9
+		Edges: *2 {
+			a: 0,1
+		}
+	}
+}

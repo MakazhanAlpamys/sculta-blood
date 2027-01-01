@@ -316,7 +316,7 @@ fn read_dae(bytes: [u8]) -> FileParts needs { Libm } fails { Fault } {
             if color is .Some(c) { paint = .Some(Material { name, color: c }) }
         }
         let room: u64 = MAX_FACES
-        let mesh = Polygons { points: s.points.clone(), faces: s.faces.clone(), place: u.place, up, paint }.mesh("DAE", "DAE face vertex index out of bounds", mut room)?
+        let mesh = Polygons { points: s.points.clone(), faces: s.faces.clone(), rest: [], place: u.place, up, paint }.mesh("DAE", "DAE face vertex index out of bounds", mut room)?
         if !mesh.faces.is_empty() { parts.push(LoadedPart { name: unique_name(.Some(u.name.clone()), "part", mut used), group: "", mesh }) }
     }
     if parts.is_empty() { fail fault("DAE contained no valid geometry") }

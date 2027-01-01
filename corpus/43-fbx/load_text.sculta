@@ -1,0 +1,2 @@
+units("mm")
+a = load("robot_text.fbx", union=true)

@@ -1,0 +1,159 @@
+{
+ "exit": 1,
+ "runs": [
+  [
+   "convert random0.fbx -o a.glb,b.usda",
+   0,
+   "OK [ms] fbx -> glb (cm -> cm, up z -> y) parts=2 V=24 F=39 WT=OPEN NM=0 B=3 size=[1.73,2.61,2.66] -> a.glb (3944 B)\n   fbx -> usda (cm -> cm, up z -> y) parts=2 V=24 F=39 WT=OPEN NM=0 B=3 size=[1.73,2.61,2.66] -> b.usda (3522 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.usda"
+   ]
+  ],
+  [
+   "convert random1.fbx -o a.glb,b.usda",
+   1,
+   "",
+   "ERR: import failed: FBX PolygonVertexIndex out of bounds\n",
+   []
+  ],
+  [
+   "convert random2.fbx -o a.glb,b.usda",
+   0,
+   "OK [ms] fbx -> glb (cm -> cm, up y -> y) parts=3 V=80 F=55 WT=OPEN NM=0 B=93 size=[371.42,335.48,395.14] -> a.glb (6124 B)\n   fbx -> usda (cm -> cm, up y -> y) parts=3 V=80 F=55 WT=OPEN NM=0 B=93 size=[371.42,335.48,395.14] -> b.usda (7119 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.usda"
+   ]
+  ],
+  [
+   "convert random3.fbx -o a.glb,b.usda",
+   0,
+   "OK [ms] fbx -> glb (cm -> cm, up z -> y) parts=2 V=46 F=68 WT=OPEN NM=0 B=4 size=[70710678118.65,35355339239.23,61237243821.46] -> a.glb (5276 B)\n   fbx -> usda (cm -> cm, up z -> y) parts=2 V=46 F=68 WT=OPEN NM=0 B=4 size=[70710678118.65,35355339239.23,61237243821.46] -> b.usda (4959 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.usda"
+   ]
+  ],
+  [
+   "convert random4.fbx -o a.glb,b.usda",
+   0,
+   "OK [ms] fbx -> glb (mm -> mm, up y -> y) parts=3 V=24 F=24 WT=ok NM=0 B=0 size=[1.48,2.34,2.36] -> a.glb (4820 B)\n   fbx -> usda (mm -> mm, up y -> y) parts=3 V=24 F=24 WT=ok NM=0 B=0 size=[1.48,2.34,2.36] -> b.usda (4352 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.usda"
+   ]
+  ],
+  [
+   "convert random5.fbx -o a.glb,b.usda",
+   0,
+   "OK [ms] fbx -> glb (cm -> cm, up y -> y) parts=1 V=8 F=6 WT=ok NM=0 B=0 size=[2.32,4.28,4.90] -> a.glb (1756 B)\n   fbx -> usda (cm -> cm, up y -> y) parts=1 V=8 F=6 WT=ok NM=0 B=0 size=[2.32,4.28,4.90] -> b.usda (1563 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.usda"
+   ]
+  ],
+  [
+   "convert random6.fbx -o a.glb,b.usda",
+   0,
+   "OK [ms] fbx -> glb (cm -> cm, up y -> y) parts=4 V=32 F=24 WT=ok NM=0 B=0 size=[4.71,4.83,3.15] -> a.glb (3932 B)\n   fbx -> usda (cm -> cm, up y -> y) parts=4 V=32 F=24 WT=ok NM=0 B=0 size=[4.71,4.83,3.15] -> b.usda (5686 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.usda"
+   ]
+  ],
+  [
+   "convert random7.fbx -o a.glb,b.usda",
+   0,
+   "OK [ms] fbx -> glb (cm -> cm, up y -> y) parts=2 V=14 F=11 WT=OPEN NM=1 B=2 size=[150.00,173.21,90.09] -> a.glb (3456 B)\n   fbx -> usda (cm -> cm, up y -> y) parts=2 V=14 F=11 WT=OPEN NM=1 B=2 size=[150.00,173.21,90.09] -> b.usda (2869 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.usda"
+   ]
+  ],
+  [
+   "convert random8.fbx -o a.glb,b.usda",
+   0,
+   "OK [ms] fbx -> glb (mm -> mm, up z -> y) parts=3 V=48 F=78 WT=OPEN NM=1 B=2 size=[2.32,2.69,2.01] -> a.glb (6268 B)\n   fbx -> usda (mm -> mm, up z -> y) parts=3 V=48 F=78 WT=OPEN NM=1 B=2 size=[2.32,2.69,2.01] -> b.usda (5952 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.usda"
+   ]
+  ],
+  [
+   "convert random9.fbx -o a.glb,b.usda",
+   0,
+   "OK [ms] fbx -> glb (cm -> cm, up y -> y) parts=4 V=56 F=84 WT=ok NM=0 B=0 size=[4.63,2.11,5.84] -> a.glb (8100 B)\n   fbx -> usda (cm -> cm, up y -> y) parts=4 V=56 F=84 WT=ok NM=0 B=0 size=[4.63,2.11,5.84] -> b.usda (7185 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.usda"
+   ]
+  ],
+  [
+   "convert random10.fbx -o a.glb,b.usda",
+   0,
+   "OK [ms] fbx -> glb (cm -> cm, up y -> y) parts=2 V=32 F=48 WT=ok NM=0 B=0 size=[4.42,6.29,5.02] -> a.glb (4596 B)\n   fbx -> usda (cm -> cm, up y -> y) parts=2 V=32 F=48 WT=ok NM=0 B=0 size=[4.42,6.29,5.02] -> b.usda (3893 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.usda"
+   ]
+  ],
+  [
+   "convert random11.fbx -o a.glb,b.usda",
+   0,
+   "OK [ms] fbx -> glb (in -> in, up z -> y) parts=1 V=8 F=5 WT=OPEN NM=1 B=6 size=[0.80,0.40,1.55] -> a.glb (1664 B)\n   fbx -> usda (in -> in, up z -> y) parts=1 V=8 F=5 WT=OPEN NM=1 B=6 size=[0.80,0.40,1.55] -> b.usda (1556 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.usda"
+   ]
+  ],
+  [
+   "convert random12.fbx -o a.glb,b.usda",
+   0,
+   "OK [ms] fbx -> glb (cm -> cm, up y -> y) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[1.27,1.48,1.65] -> a.glb (2052 B)\n   fbx -> usda (cm -> cm, up y -> y) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[1.27,1.48,1.65] -> b.usda (4278 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.usda"
+   ]
+  ],
+  [
+   "convert random13.fbx -o a.glb,b.usda",
+   0,
+   "OK [ms] fbx -> glb (in -> in, up z -> y) parts=2 V=30 F=51 WT=OPEN NM=0 B=3 size=[2.46,2.50,2.52] -> a.glb (3820 B)\n   fbx -> usda (in -> in, up z -> y) parts=2 V=30 F=51 WT=OPEN NM=0 B=3 size=[2.46,2.50,2.52] -> b.usda (3900 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.usda"
+   ]
+  ],
+  [
+   "convert random14.fbx -o a.glb,b.usda",
+   1,
+   "",
+   "ERR: import failed: FBX contained no valid polygon meshes\n",
+   []
+  ],
+  [
+   "convert random15.fbx -o a.glb,b.usda",
+   0,
+   "OK [ms] fbx -> glb (m -> m, up y -> y) parts=3 V=51 F=85 WT=OPEN NM=0 B=3 size=[5.95,4.00,3.76] -> a.glb (6764 B)\n   fbx -> usda (m -> m, up y -> y) parts=3 V=51 F=85 WT=OPEN NM=0 B=3 size=[5.95,4.00,3.76] -> b.usda (6054 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.usda"
+   ]
+  ]
+ ]
+}

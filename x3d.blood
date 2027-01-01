@@ -69,7 +69,7 @@ fn X3dReader.add_shape(mut r: X3dReader) fails { Fault } {
         if !x.is_empty() { name = x.clone() }
     }
     let paint: Option<Material> = if r.color is .Some(color) { .Some(Material { name: name.clone(), color }) } else { .None }
-    let g = Polygons { points, faces, place: r.places[r.places.len() - 1], up: r.up, paint }
+    let g = Polygons { points, faces, rest: [], place: r.places[r.places.len() - 1], up: r.up, paint }
     let mesh = g.mesh("X3D", "X3D coordinate index out of bounds", mut r.room)?
     if !mesh.faces.is_empty() { r.parts.push(LoadedPart { name: unique_name(.Some(name), "part", mut r.used), group: "", mesh }) }
 }
