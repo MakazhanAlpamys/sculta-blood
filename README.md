@@ -21,7 +21,7 @@ sculta eval --dialect compact part.txt           # the short dialect: new a box 
 sculta spec                                      # describe the language; also: sculta spec patterns
 ```
 
-Scripts can load `.glb`, `.gltf`, `.obj`, `.stl`, `.3mf`, `.ply`, `.off`, `.dae`, `.amf`, `.x3d`, `.wrl` and `.vox` files with `load`, and the parts of
+Scripts can load `.glb`, `.gltf`, `.obj`, `.stl`, `.3mf`, `.ply`, `.off`, `.dae`, `.amf`, `.x3d`, `.wrl`, `.vox`, `.usda` and `.usdz` files with `load`, and the parts of
 `.glb` files with `load_scene` and `load_solid`.
 `load` also makes solids of the outlines in `.dxf` and `.svg` files.
 

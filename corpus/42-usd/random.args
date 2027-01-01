@@ -1,0 +1,15 @@
+# Random files
+convert random0.usda -o a.glb,b.usda
+convert random1.usdz -o a.glb,b.usda
+convert random2.usda -o a.glb,b.usda
+convert random3.usda -o a.glb,b.usda
+convert random4.usdz -o a.glb,b.usda
+convert random5.usda -o a.glb,b.usda
+convert random6.usda -o a.glb,b.usda
+convert random7.usdz -o a.glb,b.usda
+convert random8.usda -o a.glb,b.usda
+convert random9.usda -o a.glb,b.usda
+convert random10.usdz -o a.glb,b.usda
+convert random11.usda -o a.glb,b.usda
+convert random12.usda -o a.glb,b.usda
+convert random13.usdz -o a.glb,b.usda

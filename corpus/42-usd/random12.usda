@@ -1,0 +1,92 @@
+#usda 1.0
+(
+    customLayerData = { string a = "b" }
+    defaultPrim = "Box"
+    upAxis = Z
+    doc = """two ( lines
+    "here" """
+)
+
+def Xform "Box" (
+    prepend apiSchemas = ["MaterialBindingAPI"]
+)
+{
+    uniform token[] xformOpOrder = [];
+    class "Box_2"
+    {
+        class "Box" (
+    prepend apiSchemas = ["MaterialBindingAPI"]
+)
+        {
+            float xformOp:rotateX:a:b = 90
+        }
+        def Mesh "def x"
+        {
+            point3f[] points = [(1, 0, 0), (-0.49999999999999978, 0.86602540378443871, 0), (-0.50000000000000044, -0.86602540378443849, 0), (1, 0, 0.34999999999999998), (-0.49999999999999978, 0.86602540378443871, 0.34999999999999998), (-0.50000000000000044, -0.86602540378443849, 0.34999999999999998)]
+            uniform token[] xformOpOrder = []
+            int[] faceVertexIndices = [2, 1, 0, 3, 4, 5, 0, 1, 1, 4, 3, 1, 2, 5, 4]
+            color3f[] primvars:displayColor = [(0.879, 0.123, 0.986)]
+            int[] faceVertexCounts = [3, 3, 5, 4]
+            normal3f[] normals = [(0, 0, 1)];
+            string note = "a { b # c";
+        }
+    }
+    def Material "A"
+    {
+        token outputs:surface.connect = </Looks/A/S.outputs:surface>
+        def Shader "S"
+        {
+            uniform token info:id = "UsdPreviewSurface"
+            color3f inputs:diffuseColor = (0.5, 0.1, 0.1);
+        }
+    }
+    def Mesh "Box" ( kind = "component" )
+    {
+        point3f[] points = [(0, 0, 0), (0.97999999999999998, 0, 0), (0, 0.81999999999999995, 0), (0.97999999999999998, 0.81999999999999995, 0), (0, 0, 1.45), (0.97999999999999998, 0, 1.45), (0, 0.81999999999999995, 1.45), (0.97999999999999998, 0.81999999999999995, 1.45)]
+        int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+        int[] faceVertexIndices = [0, 2, 3, 1, 4, 5, 7, 6, 0, 1, 5, 4, 2, 6, 7, 3, 0, 4, 6, 2, 1, 3, 7, 5]
+        normal3f[] normals = [(0, 0, 1)]
+        uniform token[] xformOpOrder = []
+    }
+}
+def Mesh "Box"
+{
+    point3f[] points = [(0, 0, 0), (1.56, 0, 0), (0, 1.38, 0), (1.56, 1.38, 0), (0, 0, 0.48), (1.56, 0, 0.48), (0, 1.38, 0.48), (1.56, 1.38, 0.48)]
+    color3f[] primvars:displayColor = [(-0.012, 0.607, 1.05)]
+    double3 xformOp:translate = (-1.92, -2.29, 0.98)
+    int[] faceVertexIndices = [0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6, 0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3, 0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5]
+    uniform token subdivisionScheme = "none"
+    float xformOp:rotateZYX:pivot = (0, 0, 45)
+    int[] faceVertexCounts = [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3]
+    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZYX:pivot", "xformOp:rotateXYZ"]
+    float xformOp:rotateXYZ = (0, 0, 45)
+}
+def Mesh "Box_2" (
+    prepend apiSchemas = ["MaterialBindingAPI"]
+)
+{
+    point3f[] points = [(0, 0, 0), (0.46000000000000002, 0, 0), (0, 1.04, 0), (0.46000000000000002, 1.04, 0), (0, 0, 1.22), (0.46000000000000002, 0, 1.22), (0, 1.04, 1.22), (0.46000000000000002, 1.04, 1.22)]
+    int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+    int[] faceVertexIndices = [0, 2, 3, 1, 4, 5, 7, 6, 0, 1, 5, 4, 2, 6, 7, 3, 0, 4, 6, 2, 1, 3, 7, 5];
+    string note = "a { b # c";
+    uniform token subdivisionScheme = "none"
+    color3f[] primvars:displayColor = [(1.093, 0.189, 0.458)] ( interpolation = "constant" )
+    uniform token[] xformOpOrder = []
+    class "def x"
+    {
+        float xformOp:rotateZYX:pivot =  (0, 0, 0)
+        float xformOp:rotateZYX = (30, 0, 45)
+        uniform token[] xformOpOrder = ["xformOp:rotateZYX:pivot", "xformOp:rotateZYX"]
+        def Mesh "Box_2"
+        {
+            point3f[] points = [(0, 0, 0), (0.63, 0, 0), (0, 0.5, 0), (0.63, 0.5, 0), (0, 0, 0.67), (0.63, 0, 0.67), (0, 0.5, 0.67), (0.63, 0.5, 0.67), (0.1, 0.1, 0.1), (0.73, 0.1, 0.1), (0.1, 0.6, 0.1), (0.73, 0.6, 0.1), (0.1, 0.1, 0.77), (0.73, 0.1, 0.77), (0.1, 0.6, 0.77), (0.73, 0.6, 0.77)];
+            int[] faceVertexCounts = [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3];
+            int[] faceVertexIndices = [0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6, 0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3, 0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5, 8, 10, 11, 8, 11, 9, 12, 13, 15, 12, 15, 14, 8, 9, 13, 8, 13, 12, 10, 14, 15, 10, 15, 11, 8, 12, 14, 8, 14, 10, 9, 11, 15, 9, 15, 13]
+            float3[] extent = [(0, 0, 0), (1, 1, 1)]
+            color3f[] primvars:displayColor = []
+            float xformOp:rotateXYZ =(90, -20, 0)
+            float xformOp:scale:a:b =  (0.5, 1, 3)
+            uniform token[] xformOpOrder = ["xformOp:scale:a:b", "xformOp:rotateXYZ"]
+        }
+    }
+}

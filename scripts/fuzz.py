@@ -601,7 +601,7 @@ def sessions(r):
 
 def models(r):
     """A model file in one of the formats and a script that loads it."""
-    kind = r.choice(["glb", "glb", "glb", "gltf", "obj", "stl", "ply", "ply", "off", "3mf", "3mf", "dxf", "dxf", "svg", "svg", "dae", "dae", "amf", "amf", "x3d", "x3d", "wrl", "wrl", "vox"])
+    kind = r.choice(["glb", "glb", "glb", "gltf", "obj", "stl", "ply", "ply", "off", "3mf", "3mf", "dxf", "dxf", "svg", "svg", "dae", "dae", "amf", "amf", "x3d", "x3d", "wrl", "wrl", "vox", "usda", "usda", "usdz"])
     MODELS.mkdir(exist_ok=True)
     path = MODELS / f"{r.getrandbits(48):012x}.{kind}"
     path.write_bytes(model_files.WRITERS[kind](r))
@@ -625,8 +625,8 @@ def models(r):
 
 def conversions(r):
     """Commands of `convert` and `inspect`, and the files they read."""
-    read = ["glb", "glb", "gltf", "obj", "obj", "stl", "ply", "off", "3mf", "dxf", "dxf", "svg", "svg", "dae", "dae", "amf", "amf", "x3d", "x3d", "wrl", "wrl", "vox"]
-    write = ["glb", "glb", "gltf", "obj", "stl", "ply", "off", "3mf", "png", "dxf", "dxf", "svg", "svg", "dae", "dae", "amf", "x3d", "x3d", "wrl", "wrl", "vox", "vox"]
+    read = ["glb", "glb", "gltf", "obj", "obj", "stl", "ply", "off", "3mf", "dxf", "dxf", "svg", "svg", "dae", "dae", "amf", "amf", "x3d", "x3d", "wrl", "wrl", "vox", "usda", "usda", "usdz"]
+    write = ["glb", "glb", "gltf", "obj", "stl", "ply", "off", "3mf", "png", "dxf", "dxf", "svg", "svg", "dae", "dae", "amf", "x3d", "x3d", "wrl", "wrl", "vox", "vox", "usda", "usda", "usdz"]
     files, lines = {}, []
     for n in range(3):
         kind = r.choice(read + ["sculta"] * 4)

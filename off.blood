@@ -92,6 +92,6 @@ fn read_off(bytes: [u8]) -> Mesh fails { Fault } {
     }
     if c.mesh.faces.is_empty() { fail fault("OFF contained no valid faces") }
     let m = move c.mesh
-    m.turn_outward_if_closed()
+    m.face_outward_if_closed()
     m
 }

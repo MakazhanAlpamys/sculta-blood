@@ -82,13 +82,15 @@ struct FileParts {
 }
 
 /// The formats that `read_file_parts` reads.
-const PARTED_FILES: str = "3mf dae amf x3d wrl vrml vox"
+const PARTED_FILES: str = "3mf dae amf x3d wrl vrml vox usda usdz"
 
 /// The objects of a file. `y_up` is for formats that cannot say which axis is up.
 fn read_file_parts(bytes: [u8], ext: str, y_up: bool) -> FileParts needs { Libm } fails { Fault } {
     let up: UpAxis = if y_up { .Y } else { .Z }
     match ext {
         "dae" => read_dae(bytes)?
+        "usda" => read_usda(bytes)?
+        "usdz" => read_usdz(bytes)?
         "amf" => read_amf(bytes)?
         "x3d" => FileParts { parts: read_x3d(bytes, up)?, unit: .None, is_y_up: .None }
         "wrl" | "vrml" => FileParts { parts: read_wrl(bytes, up)?, unit: .None, is_y_up: .None }
@@ -207,7 +209,7 @@ fn Polygons.mesh(g: Polygons, kind: str, missing: str, mut room: u64) -> Mesh fa
             room -= 1
         }
     }
-    if !out.faces.is_empty() { out.turn_outward_if_closed() }
+    if !out.faces.is_empty() { out.face_outward_if_closed() }
     out
 }
 

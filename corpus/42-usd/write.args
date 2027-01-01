@@ -1,0 +1,7 @@
+convert thing.sculta -o a.usda,b.usdz
+convert thing.sculta -o a.usda,b.usdz --to-up z
+convert thing.sculta -o a.usda,b.usdz --to-unit in
+convert thing.sculta -o a.usda,b.usdz --merge
+convert robot.usda -o a.usda,b.usdz
+convert robot_y.usda -o a.usda,b.usdz
+convert robot.usdz -o a.usda,b.usdz

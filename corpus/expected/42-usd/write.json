@@ -1,0 +1,75 @@
+{
+ "exit": 0,
+ "runs": [
+  [
+   "convert thing.sculta -o a.usda,b.usdz",
+   0,
+   "OK [ms] sculta -> usda (mm -> mm, up z -> y) parts=3 V=242 F=310 WT=ok NM=0 B=0 size=[71.50,30.00,20.00] -> a.usda (16999 B)\n   sculta -> usdz (mm -> mm, up z -> y) parts=3 V=242 F=310 WT=ok NM=0 B=0 size=[71.50,30.00,20.00] -> b.usdz (17141 B)\n",
+   "",
+   [
+    "a.usda",
+    "b.usdz"
+   ]
+  ],
+  [
+   "convert thing.sculta -o a.usda,b.usdz --to-up z",
+   0,
+   "OK [ms] sculta -> usda (mm -> mm, up z -> z) parts=3 V=242 F=310 WT=ok NM=0 B=0 size=[71.50,30.00,20.00] -> a.usda (16819 B)\n   sculta -> usdz (mm -> mm, up z -> z) parts=3 V=242 F=310 WT=ok NM=0 B=0 size=[71.50,30.00,20.00] -> b.usdz (16961 B)\n",
+   "",
+   [
+    "a.usda",
+    "b.usdz"
+   ]
+  ],
+  [
+   "convert thing.sculta -o a.usda,b.usdz --to-unit in",
+   0,
+   "OK [ms] sculta -> usda (mm -> in, up z -> y) parts=3 V=242 F=310 WT=ok NM=0 B=0 size=[2.81,1.18,0.79] -> a.usda (16733 B)\n   sculta -> usdz (mm -> in, up z -> y) parts=3 V=242 F=310 WT=ok NM=0 B=0 size=[2.81,1.18,0.79] -> b.usdz (16875 B)\n",
+   "",
+   [
+    "a.usda",
+    "b.usdz"
+   ]
+  ],
+  [
+   "convert thing.sculta -o a.usda,b.usdz --merge",
+   0,
+   "OK [ms] sculta -> usda (mm -> mm, up z -> y) parts=1 V=242 F=310 WT=ok NM=0 B=0 size=[71.50,30.00,20.00] -> a.usda (15308 B)\n   sculta -> usdz (mm -> mm, up z -> y) parts=1 V=242 F=310 WT=ok NM=0 B=0 size=[71.50,30.00,20.00] -> b.usdz (15450 B)\n",
+   "",
+   [
+    "a.usda",
+    "b.usdz"
+   ]
+  ],
+  [
+   "convert robot.usda -o a.usda,b.usdz",
+   0,
+   "OK [ms] usda -> usda (cm -> cm, up z -> y) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[5.02,8.11,17.61] -> a.usda (4300 B)\n   usda -> usdz (cm -> cm, up z -> y) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[5.02,8.11,17.61] -> b.usdz (4442 B)\n",
+   "",
+   [
+    "a.usda",
+    "b.usdz"
+   ]
+  ],
+  [
+   "convert robot_y.usda -o a.usda,b.usdz",
+   0,
+   "OK [ms] usda -> usda (m -> m, up y -> y) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[5.02,17.61,8.11] -> a.usda (4299 B)\n   usda -> usdz (m -> m, up y -> y) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[5.02,17.61,8.11] -> b.usdz (4441 B)\n",
+   "",
+   [
+    "a.usda",
+    "b.usdz"
+   ]
+  ],
+  [
+   "convert robot.usdz -o a.usda,b.usdz",
+   0,
+   "OK [ms] usdz -> usda (cm -> cm, up z -> y) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[5.02,8.11,17.61] -> a.usda (4300 B)\n   usdz -> usdz (cm -> cm, up z -> y) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[5.02,8.11,17.61] -> b.usdz (4442 B)\n",
+   "",
+   [
+    "a.usda",
+    "b.usdz"
+   ]
+  ]
+ ]
+}

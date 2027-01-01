@@ -64,7 +64,7 @@ fn write_threemf(names: [str], meshes: [Mesh], unit: Unit, is_scene: bool) -> st
         ZipEntry { name: "[Content_Types].xml", data: std.bytes.of_str(THREEMF_TYPES) }
         ZipEntry { name: "_rels/.rels", data: std.bytes.of_str(THREEMF_LINKS) }
         ZipEntry { name: MODEL_FILE.clone(), data: std.bytes.Bytes.into_vec(move out) }
-    ])
+    ], 1)
 }
 
 /// The twelve numbers of a 3MF transform: three rows that points multiply from the left, and a move.
@@ -321,7 +321,7 @@ fn build_threemf(models: [ThreeMfModel], path: str, use: ThreeMfUse) -> Mesh fai
     b.add(models, path, use.object, use.rows, 0)?
     let m = move b.mesh
     m.drop_unused_material()
-    m.turn_outward_if_closed()
+    m.face_outward_if_closed()
     m
 }
 

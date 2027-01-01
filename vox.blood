@@ -96,7 +96,7 @@ fn read_vox(b: [u8]) -> Vec<LoadedPart> fails { Fault } {
             }
         }
         if m.faces.is_empty() { continue }
-        m.turn_outward_if_closed()
+        m.face_outward_if_closed()
         parts.push(LoadedPart { name: "vox_${number + 1}", group: "", mesh: m })
     }
     if parts.is_empty() { fail fault("VOX file contained no voxels") }

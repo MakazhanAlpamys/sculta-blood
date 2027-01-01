@@ -119,6 +119,13 @@ fn Mesh.drop_unused_material(mut m: Mesh) {
     for f in mut m.faces { f.mat -= 1 }
 }
 
+/// The same as `turn_outward_if_closed` with the volume of `stats`. For a mesh with next to no volume
+/// for its size the sums differ, and upstream has one for its first formats and one for the others.
+fn Mesh.face_outward_if_closed(mut m: Mesh) {
+    let center = m.bounds().center()
+    if m.measure(if center.is_finite() { center } else { ZERO }).vol6 < 0.0 && m.has_no_open_edge() { m.flip() }
+}
+
 /// Turn a closed mesh outside out if its volume is negative.
 fn Mesh.turn_outward_if_closed(mut m: Mesh) {
     let b = m.bounds()

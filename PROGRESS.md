@@ -254,8 +254,7 @@ Done, with corpus folder and kind of `fuzz.py`:
 - Formats (`30-formats`, `models`): `.gltf`, `.3mf`, `.ply` and `.off`, reading and writing: `threemf`, `ply`, `off`, with `zip`,
   `inflate` and `xml` below them (own ones, because the messages about damaged files have to be those of upstream).
   `parity.py` and `fuzz.py --files` write every script in all these formats, byte for byte. 30,000 random files, 900 that
-  the reference exported and 1250 random scenes: no difference below 1e154. Still refused: `.usda`, `.usdz` and
-  `.fbx`.
+  the reference exported and 1250 random scenes: no difference below 1e154. Still refused: `.fbx`.
 - `sculta convert` (`31-convert`, `conversions`): `convert`, with `read_obj_parts` in `read_obj` and `Mesh.stl_text`. It reads
   and writes the formats above, and `.png` and `.sculta` as upstream does. `Space` (`pack`) says how a model lies in a glTF file,
   because `--to-up z` leaves Z up. 3600 random sets of commands wrote 15,217 files, none differs. `parity.py` leaves out the
@@ -293,6 +292,9 @@ Done, with corpus folder and kind of `fuzz.py`:
 - `.wrl` and `.vox`, to read and to write, with `convert --voxel-res` (`41-vrml-voxels`): `wrl` (tokens, and nodes read on the
   spot), `vox` (chunks, palette; solids are cut into voxels by lines along z). 24,000 random files: no difference. The new
   formats showed that a colour clamped to 0 keeps the sign of -0 upstream (`unit32`).
+- `.usda` and `.usdz`, to read and to write (`42-usd`): `usd`. Things (`Prim`) are cut out of the text as upstream does it, not
+  parsed by the grammar of USD, because what is accepted depends on that. 41,000 random files of all formats: one difference, fixed:
+  upstream sums the volume that decides which side is outside in two ways (`turn_outward_if_closed`, `face_outward_if_closed`).
 - `power.blood`: the `pow` of `ucrtbase.dll` gives another last bit than the one that upstream has linked statically, for 267 of
   a million random pairs. All other functions of `Libm` agree (a million arguments each). Both are `pow.c` of Arm's
   optimized-routines with tables of 256 entries; the static one fuses multiplications with additions. `power` does the same: of two

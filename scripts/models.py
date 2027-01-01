@@ -1,4 +1,4 @@
-"""Random model files (GLB, glTF, OBJ, STL, PLY, OFF, 3MF, DAE, AMF, X3D, WRL, VOX, DXF, SVG) for fuzz.py: many layouts that the formats allow, and broken ones."""
+"""Random model files (GLB, glTF, OBJ, STL, PLY, OFF, 3MF, DAE, AMF, X3D, WRL, VOX, USDA, USDZ, DXF, SVG) for fuzz.py: many layouts that the formats allow, and broken ones."""
 import base64
 import json
 import math
@@ -42,6 +42,10 @@ def shape(r):
         tris = [(a, c, b) for a, b, c in tris]
     if r.random() < 0.1:
         tris.append((0, 0, 1))
+    if r.random() < 0.06:
+        # A point far away leaves only the last bits for the volume.
+        i, k = r.randrange(len(pts)), r.randrange(3)
+        pts[i] = tuple(c + (n == k) * r.choice([-1, 1]) * 10.0 ** r.randint(6, 15) for n, c in enumerate(pts[i]))
     if r.random() < 0.5:
         # A point for every corner, as exporters with flat shading write them.
         pts, tris = [pts[i] for t in tris for i in t], [(i, i + 1, i + 2) for i in range(0, 3 * len(tris), 3)]
@@ -839,6 +843,84 @@ def vox(r):
     return data
 
 
+def usda(r):
+    """Meshes inside transforms and other meshes, with steps of placement in any order."""
+    v = lambda: round(r.uniform(-3, 3), 2)
+    triple = lambda t: "(" + ", ".join(str(x) for x in t) + ")"
+    def moves():
+        """Lines that place a thing."""
+        ops = []
+        for _ in range(r.choice([0, 0, 1, 1, 2, 3])):
+            k = r.choice(["translate", "translate", "rotateXYZ", "rotateX", "rotateY", "rotateZ", "scale", "transform", "rotateZYX"])
+            tail = r.choice(["", "", "", ":pivot", ":a:b"])
+            if k == "transform":
+                a, s = r.choice([0, 0.5, math.pi / 2]), r.choice([1, 2, -1])
+                c, d = math.cos(a), math.sin(a)
+                value = "( " + ", ".join(triple(row) for row in [(c * s, d * s, 0, 0), (-d, c, 0, 0), (0, 0, 1, 0), (v(), v(), v(), 1)][:r.choice([4] * 9 + [3])]) + " )"
+            elif k in ("rotateX", "rotateY", "rotateZ"):
+                value = str(r.choice([90, 30, -45.5]))
+            else:
+                value = triple({"translate": [v(), v(), v()], "scale": r.choice([[2, 2, 2], [0.5, 1, 3], [-1, 1, 1]])}.get(k, [r.choice([0, 30, 90]), r.choice([0, -20]), r.choice([0, 45])]))
+            ops.append((f"xformOp:{k}{tail}", value))
+        kind = lambda o: "double3" if "translate" in o else "matrix4d" if "transform" in o else "float"
+        lines = [f"{kind(o)} {o} ={r.choice([' ', '', '  '])}{x}" for o, x in ops]
+        if r.random() < 0.7:
+            names = [o for o, _ in ops] + [f"!invert!{o}" for o, _ in ops[:1] if r.random() < 0.1]
+            if r.random() < 0.2:
+                r.shuffle(names)
+            lines.append("uniform token[] xformOpOrder = [" + ", ".join(f'"{n}"' for n in names) + "]")
+        if r.random() < 0.3:
+            r.shuffle(lines)
+        return lines
+    def block(head, lines, inner, depth):
+        pad = "    " * depth
+        body = "".join(f"{pad}    {x}{r.choice(['', '', ';'])}\n" for x in lines) + "".join(inner)
+        extra = r.choice(["", "", "", ' (\n    prepend apiSchemas = ["MaterialBindingAPI"]\n)', ' ( kind = "component" )'])
+        return f"{pad}{head}{extra}\n{pad}{{\n{body}{pad}}}\n"
+    label = lambda: r.choice(["Box", "Box", "part_1", "a b", "", "Box_2", "деталь", "def x"])
+    def mesh(depth):
+        pts, faces = polygons(r)
+        digits = r.choice([6, 9, 17])
+        points = ", ".join("(" + ", ".join(f"{float(c):.{digits}g}" for c in p) + ")" for p in pts)
+        corners = [i for f in faces for i in f]
+        if r.random() < 0.04:
+            corners[r.randrange(len(corners))] = r.choice([-1, 99, 1.5])
+        if r.random() < 0.03:
+            corners.pop()
+        lines = [f"point3f[] points = [{points}]", f"int[] faceVertexCounts = [{', '.join(str(len(f)) for f in faces)}]", f"int[] faceVertexIndices = [{', '.join(map(str, corners))}]"]
+        lines += r.sample(['uniform token subdivisionScheme = "none"', "normal3f[] normals = [(0, 0, 1)]", "float3[] extent = [(0, 0, 0), (1, 1, 1)]", "point3f[] points.timeSamples = { 0: [(0, 0, 0)], }", "rel material:binding = </Looks/A>", 'string note = "a { b # c"', "# point3f[] points = [(1, 2, 3)]"], r.choice([0, 1, 2]))
+        if r.random() < 0.5:
+            lines.append(f"color3f[] primvars:displayColor = [{', '.join(triple([round(r.uniform(-0.1, 1.1), 3) for _ in range(3)]) for _ in range(r.choice([1, 1, 2, 0])))}]" + r.choice(["", ' ( interpolation = "constant" )']))
+            if r.random() < 0.4:
+                lines.append(f"float[] primvars:displayOpacity = [{r.choice(['0.5', '1', '', '2', '0'])}]")
+        if r.random() < 0.05:
+            lines.pop(r.randrange(3))
+        lines += moves()
+        if r.random() < 0.3:
+            r.shuffle(lines)
+        inner = [r.choice([mesh, thing, look])(depth + 1) for _ in range(r.choice([0] * 8 + [1, 2]))] if depth < 3 else []
+        return block(f'{r.choice(["def"] * 9 + ["over"])} Mesh "{label()}"', lines, inner, depth)
+    def look(depth):
+        return block('def Material "A"', ["token outputs:surface.connect = </Looks/A/S.outputs:surface>"], [block('def Shader "S"', ['uniform token info:id = "UsdPreviewSurface"', "color3f inputs:diffuseColor = (0.5, 0.1, 0.1)"], [], depth + 1)], depth)
+    def thing(depth):
+        inner = [r.choice([mesh, mesh, thing, look])(depth + 1) for _ in range(r.choice([1, 1, 2, 3] if depth < 2 else [0, 1]))] if depth < 4 else []
+        head = r.choice(["def Xform", "def Xform", "def Xform", "def Scope", "over", "def", "class"])
+        return block(f'{head} "{label()}"', moves(), inner, depth)
+    settings = r.sample(["metersPerUnit = " + r.choice(["0.01", "1", "0.001", "0.0254", "-1", "x", "1e-6", "0.3"]), "upAxis = " + r.choice(['"Y"', '"Z"', '"Z"', '"z"', '"X"', "Z"]), 'defaultPrim = "Box"', 'doc = """two ( lines\n    "here" """', 'customLayerData = { string a = "b" }'], r.randint(0, 4))
+    head = "(\n" + "".join(f"    {s}\n" for s in settings) + ")\n" if r.random() < 0.9 else ""
+    text = r.choice(["#usda 1.0\n"] * 19 + ["#sdf 1.4\n", "\n  #usda 1.0\n", "\ufeff#usda 1.0\n"]) + head + "\n" + "".join(r.choice([mesh, thing, thing])(0) for _ in range(r.randint(1, 3)))
+    return spoilt(r, text)
+
+
+def usdz(r):
+    files = [(r.choice(["scene.usda", "scene.usda", "Scene.USDA", "a/b.usda"]), usda(r))]
+    if r.random() < 0.1:
+        files[0] = (r.choice(["scene.usdc", "scene.usd", "picture.png"]), files[0][1])
+    if r.random() < 0.3:
+        files.insert(r.randrange(2), r.choice([("0/picture.png", b"png"), ("other.usdc", b"PXR-USDC"), ("second.usda", usda(r))]))
+    return zipped(r, files)
+
+
 def outline(r, k=1.0, at=(0.0, 0.0)):
     """Points around `at`, at most `k` away from it."""
     n, turn = r.choice([3, 4, 4, 5, 8, 20]), r.choice([0, 0.3, r.uniform(0, 6)])
@@ -993,4 +1075,4 @@ def svg(r):
     return re.sub(r"([zZ][\s,]*)(?=[^A-Za-z\s,\"'<>/])", r"\1M", text).encode()
 
 
-WRITERS = {"glb": glb, "gltf": gltf, "obj": obj, "stl": stl, "ply": ply, "off": off, "3mf": threemf, "dae": dae, "amf": amf, "x3d": x3d, "wrl": wrl, "vox": vox, "dxf": dxf, "svg": svg}
+WRITERS = {"glb": glb, "gltf": gltf, "obj": obj, "stl": stl, "ply": ply, "off": off, "3mf": threemf, "dae": dae, "amf": amf, "x3d": x3d, "wrl": wrl, "vox": vox, "usda": usda, "usdz": usdz, "dxf": dxf, "svg": svg}

@@ -134,7 +134,7 @@ fn AmfReader.add_object(mut r: AmfReader) fails { Fault } {
     r.tris = []
     r.points = []
     if m.faces.is_empty() { return }
-    m.turn_outward_if_closed()
+    m.face_outward_if_closed()
     r.parts.push(LoadedPart { name: unique_name(.Some(r.name.clone()), "part", mut r.used), group: "", mesh: m })
 }
 

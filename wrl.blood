@@ -2,8 +2,8 @@ namespace sculta
 
 const WRL_NESTING: u64 = 64
 
-/// A name that VRML allows.
-fn wrl_name(name: str) -> str {
+/// A name of letters, digits and underscores that does not begin with a digit.
+fn plain_word(name: str) -> str {
     let out = ""
     let at: u64 = 0
     while at < name.len() {
@@ -26,7 +26,7 @@ fn write_wrl(names: [str], meshes: [Mesh], is_y_up: bool) -> std.bytes.Bytes fai
     for i in solid_ones(meshes, "VRML")? {
         let m = meshes[i]
         let c = m.main_color()
-        out.push_str("DEF ${unique_name(.Some(wrl_name(names[i])), "part", mut used)} Shape {\n  appearance Appearance {\n")
+        out.push_str("DEF ${unique_name(.Some(plain_word(names[i])), "part", mut used)} Shape {\n  appearance Appearance {\n")
         out.push_str("    material Material { diffuseColor ${color_text(c[0])} ${color_text(c[1])} ${color_text(c[2])} transparency ${color_text(unit32(1.0f32 - c[3]))} }\n")
         out.push_str("  }\n  geometry IndexedFaceSet {\n    solid TRUE\n    coord Coordinate {\n      point [ ")
         m.put_points(is_y_up, ", ", mut out)

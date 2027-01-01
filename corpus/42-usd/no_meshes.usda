@@ -1,0 +1,7 @@
+#usda 1.0
+(
+    doc = "a ( b" # a note
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+def Xform "A" { }

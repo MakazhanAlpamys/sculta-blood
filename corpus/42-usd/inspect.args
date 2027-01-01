@@ -1,0 +1,5 @@
+inspect robot.usda
+inspect robot.usda -u mm --json
+inspect robot.usdz
+inspect robot_y.usda --no-yup
+inspect nested.usda

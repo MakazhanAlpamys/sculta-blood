@@ -1,0 +1,75 @@
+{
+ "exit": 1,
+ "runs": [
+  [
+   "convert no_header.usda out.glb",
+   1,
+   "",
+   "ERR: import failed: USDA file must start with '#usda'\n",
+   []
+  ],
+  [
+   "convert no_meshes.usda out.glb",
+   1,
+   "",
+   "ERR: import failed: USDA contained no valid Mesh prims\n",
+   []
+  ],
+  [
+   "convert short_list.usda out.glb",
+   1,
+   "",
+   "ERR: import failed: USDA faceVertexIndices truncated\n",
+   []
+  ],
+  [
+   "convert bad_corner.usda out.glb",
+   1,
+   "",
+   "ERR: import failed: USDA face vertex index out of bounds\n",
+   []
+  ],
+  [
+   "convert negative.usda out.glb",
+   1,
+   "",
+   "ERR: import failed: USDA negative face vertex index\n",
+   []
+  ],
+  [
+   "convert deep.usda out.glb",
+   1,
+   "",
+   "ERR: import failed: USDA prim hierarchy exceeds max nesting depth\n",
+   []
+  ],
+  [
+   "convert binary.usdz out.glb",
+   1,
+   "",
+   "ERR: import failed: USDZ contains a binary Crate (.usdc) layer; convert it to ASCII first with `usdcat in.usdz -o out.usda`\n",
+   []
+  ],
+  [
+   "convert picture.usdz out.glb",
+   1,
+   "",
+   "ERR: import failed: USDZ archive does not contain a .usda layer\n",
+   []
+  ],
+  [
+   "convert robot.usda out.glb --from usdz",
+   1,
+   "",
+   "ERR: import failed: ZIP missing End of Central Directory record\n",
+   []
+  ],
+  [
+   "convert robot.usdz out.glb --from usda",
+   1,
+   "",
+   "ERR: import failed: USDA invalid UTF-8: invalid utf-8 sequence of 1 bytes from index 15\n",
+   []
+  ]
+ ]
+}

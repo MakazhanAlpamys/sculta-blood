@@ -383,11 +383,11 @@ fn read_colors(d: GltfDoc, i: u64, count: u64) -> Vec<[f32; 4]> needs { Libm } f
 
 /// Linear light to display sRGB.
 fn to_srgb(x: f32) -> f32 needs { Libm } {
-    let c = x.max(0.0).min(1.0)
+    let c = unit32(x)
     if c <= 0.0031308 { c * 12.92 } else { 1.055 * Libm.powf(c, 1.0 / 2.4) - 0.055 }
 }
 
-fn to_display(c: [f32; 4]) -> [f32; 4] needs { Libm } { [to_srgb(c[0]), to_srgb(c[1]), to_srgb(c[2]), c[3].max(0.0).min(1.0)] }
+fn to_display(c: [f32; 4]) -> [f32; 4] needs { Libm } { [to_srgb(c[0]), to_srgb(c[1]), to_srgb(c[2]), unit32(c[3])] }
 
 /// The picture points of a primitive with V up, or none if the layout is unusual.
 fn read_picture_points(d: GltfDoc, i: u64, count: u64, map: PictureMap) -> Vec<[f32; 2]> fails { Fault } {

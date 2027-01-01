@@ -1,0 +1,136 @@
+{
+ "exit": 1,
+ "runs": [
+  [
+   "convert random0.usda -o a.glb,b.usda",
+   0,
+   "OK [ms] usda -> glb (cm -> cm, up z -> y) parts=3 V=61 F=100 WT=OPEN NM=1 B=2 size=[2.65,10000000000002.34,2.91] -> a.glb (7968 B)\n   usda -> usda (cm -> cm, up z -> y) parts=3 V=61 F=100 WT=OPEN NM=1 B=2 size=[2.65,10000000000002.34,2.91] -> b.usda (6704 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.usda"
+   ]
+  ],
+  [
+   "convert random1.usdz -o a.glb,b.usda",
+   0,
+   "OK [ms] usdz -> glb (cm -> cm, up y -> y) parts=4 V=78 F=117 WT=OPEN NM=0 B=7 size=[1.90,24.64,2.85] -> a.glb (8996 B)\n   usdz -> usda (cm -> cm, up y -> y) parts=4 V=78 F=117 WT=OPEN NM=0 B=7 size=[1.90,24.64,2.85] -> b.usda (8601 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.usda"
+   ]
+  ],
+  [
+   "convert random2.usda -o a.glb,b.usda",
+   1,
+   "",
+   "ERR: import failed: USDA face vertex index out of bounds\n",
+   []
+  ],
+  [
+   "convert random3.usda -o a.glb,b.usda",
+   0,
+   "OK [ms] usda -> glb (cm -> cm, up y -> y) parts=1 V=10 F=7 WT=ok NM=0 B=0 size=[1.81,1.27,1.90] -> a.glb (2128 B)\n   usda -> usda (cm -> cm, up y -> y) parts=1 V=10 F=7 WT=ok NM=0 B=0 size=[1.81,1.27,1.90] -> b.usda (1669 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.usda"
+   ]
+  ],
+  [
+   "convert random4.usdz -o a.glb,b.usda",
+   0,
+   "OK [ms] usdz -> glb (cm -> cm, up y -> y) parts=1 V=8 F=6 WT=ok NM=0 B=0 size=[0.12,2.31,0.71] -> a.glb (1668 B)\n   usdz -> usda (cm -> cm, up y -> y) parts=1 V=8 F=6 WT=ok NM=0 B=0 size=[0.12,2.31,0.71] -> b.usda (1557 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.usda"
+   ]
+  ],
+  [
+   "convert random5.usda -o a.glb,b.usda",
+   0,
+   "OK [ms] usda -> glb (cm -> cm, up y -> y) parts=1 V=8 F=12 WT=ok NM=0 B=0 size=[1.43,1.84,0.72] -> a.glb (1636 B)\n   usda -> usda (cm -> cm, up y -> y) parts=1 V=8 F=12 WT=ok NM=0 B=0 size=[1.43,1.84,0.72] -> b.usda (1609 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.usda"
+   ]
+  ],
+  [
+   "convert random6.usda -o a.glb,b.usda",
+   0,
+   "OK [ms] usda -> glb (m -> m, up z -> y) parts=6 V=86 F=113 WT=OPEN NM=0 B=7 size=[3.23,4.72,5.42] -> a.glb (11652 B)\n   usda -> usda (m -> m, up z -> y) parts=6 V=86 F=113 WT=OPEN NM=0 B=7 size=[3.23,4.72,5.42] -> b.usda (10745 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.usda"
+   ]
+  ],
+  [
+   "convert random7.usdz -o a.glb,b.usda",
+   1,
+   "",
+   "ERR: import failed: USDZ contains a binary Crate (.usdc) layer; convert it to ASCII first with `usdcat in.usdz -o out.usda`\n",
+   []
+  ],
+  [
+   "convert random8.usda -o a.glb,b.usda",
+   0,
+   "OK [ms] usda -> glb (cm -> cm, up y -> y) parts=4 V=40 F=48 WT=OPEN NM=1 B=2 size=[3.64,4.71,7.78] -> a.glb (6884 B)\n   usda -> usda (cm -> cm, up y -> y) parts=4 V=40 F=48 WT=OPEN NM=1 B=2 size=[3.64,4.71,7.78] -> b.usda (6251 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.usda"
+   ]
+  ],
+  [
+   "convert random9.usda -o a.glb,b.usda",
+   0,
+   "OK [ms] usda -> glb (cm -> cm, up z -> y) parts=4 V=50 F=52 WT=OPEN NM=0 B=4 size=[2.69,4.22,2.15] -> a.glb (7732 B)\n   usda -> usda (cm -> cm, up z -> y) parts=4 V=50 F=52 WT=OPEN NM=0 B=4 size=[2.69,4.22,2.15] -> b.usda (6631 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.usda"
+   ]
+  ],
+  [
+   "convert random10.usdz -o a.glb,b.usda",
+   1,
+   "",
+   "ERR: import failed: USDA contained no valid Mesh prims\n",
+   []
+  ],
+  [
+   "convert random11.usda -o a.glb,b.usda",
+   0,
+   "OK [ms] usda -> glb (cm -> cm, up y -> y) parts=6 V=96 F=149 WT=OPEN NM=3 B=13 size=[6.14,7.53,8.20] -> a.glb (11776 B)\n   usda -> usda (cm -> cm, up y -> y) parts=6 V=96 F=149 WT=OPEN NM=3 B=13 size=[6.14,7.53,8.20] -> b.usda (11537 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.usda"
+   ]
+  ],
+  [
+   "convert random12.usda -o a.glb,b.usda",
+   0,
+   "OK [ms] usda -> glb (cm -> cm, up y -> y) parts=5 V=46 F=52 WT=OPEN NM=0 B=4 size=[3.90,2.44,3.33] -> a.glb (8160 B)\n   usda -> usda (cm -> cm, up y -> y) parts=5 V=46 F=52 WT=OPEN NM=0 B=4 size=[3.90,2.44,3.33] -> b.usda (7484 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.usda"
+   ]
+  ],
+  [
+   "convert random13.usdz -o a.glb,b.usda",
+   0,
+   "OK [ms] usdz -> glb (cm -> cm, up y -> y) parts=6 V=110 F=174 WT=ok NM=0 B=0 size=[8.47,8.66,9.66] -> a.glb (12680 B)\n   usdz -> usda (cm -> cm, up y -> y) parts=6 V=110 F=174 WT=ok NM=0 B=0 size=[8.47,8.66,9.66] -> b.usda (12373 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.usda"
+   ]
+  ]
+ ]
+}

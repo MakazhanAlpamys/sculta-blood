@@ -4,7 +4,7 @@ const CONVERT_FROM: str = ".glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .us
 const CONVERT_TO: str = ".glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .vox, .dxf, .step, .stp, .svg, .png, .blend, .fbx"
 
 /// What `convert` can write so far.
-const WRITTEN_FORMATS: str = "glb gltf obj stl 3mf ply off dae amf x3d wrl vox dxf svg png"
+const WRITTEN_FORMATS: str = "glb gltf obj stl 3mf ply off usda usdz dae amf x3d wrl vox dxf svg png"
 
 /// What `sculta convert` was asked for.
 struct Conversion {
@@ -347,11 +347,13 @@ fn Converted.file(mut x: Converted, format: str, c: Conversion) -> std.bytes.Byt
         let all = x.scene.merged()?
         return if format == "dxf" { all.section_dxf(z)? } else { all.section_svg(z)? }
     }
-    if format is "dae" | "x3d" | "wrl" {
+    if format is "dae" | "x3d" | "wrl" | "usda" | "usdz" {
         let (names, meshes) = x.scene.named_meshes()?
         return match format {
             "dae" => write_dae(names, meshes, x.scene.state.unit, turns)?
             "x3d" => write_x3d(names, meshes, turns)?
+            "usda" => write_usda(names, meshes, x.scene.state.unit, turns)?
+            "usdz" => write_usdz(names, meshes, x.scene.state.unit, turns)?
             _ => write_wrl(names, meshes, turns)?
         }
     }

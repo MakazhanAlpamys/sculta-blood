@@ -1,0 +1,10 @@
+convert no_header.usda out.glb
+convert no_meshes.usda out.glb
+convert short_list.usda out.glb
+convert bad_corner.usda out.glb
+convert negative.usda out.glb
+convert deep.usda out.glb
+convert binary.usdz out.glb
+convert picture.usdz out.glb
+convert robot.usda out.glb --from usdz
+convert robot.usdz out.glb --from usda

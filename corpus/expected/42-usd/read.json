@@ -1,0 +1,77 @@
+{
+ "exit": 0,
+ "runs": [
+  [
+   "convert robot.usda out.glb",
+   0,
+   "OK [ms] usda -> glb (cm -> cm, up z -> y) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[5.02,8.11,17.61] -> out.glb (4924 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert robot.usda out.glb --json",
+   0,
+   "{\"boundary_edges\":0,\"bytes_written\":4924,\"elapsed_ms\":0,\"faces\":18,\"input\":\"robot.usda\",\"input_format\":\"usda\",\"non_manifold_edges\":0,\"ok\":true,\"output\":\"out.glb\",\"output_format\":\"glb\",\"part_names\":[\"Body\",\"Body_2\",\"Hand\"],\"parts\":3,\"size\":[5.019097822426848,8.109744802269656,17.60640646055102],\"source_unit\":\"cm\",\"source_up\":\"z\",\"target_unit\":\"cm\",\"target_up\":\"y\",\"tris\":36,\"verts\":24,\"warnings\":[],\"watertight\":true}\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert robot_y.usda out.obj",
+   0,
+   "OK [ms] usda -> obj (m -> m, up y -> z) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[5.02,17.61,8.11] -> out.obj (1873 B)\n",
+   "",
+   [
+    "out.obj"
+   ]
+  ],
+  [
+   "convert robot_y.usda out.obj --from-up z --json",
+   0,
+   "{\"boundary_edges\":0,\"bytes_written\":1847,\"elapsed_ms\":0,\"faces\":18,\"input\":\"robot_y.usda\",\"input_format\":\"usda\",\"non_manifold_edges\":0,\"ok\":true,\"output\":\"out.obj\",\"output_format\":\"obj\",\"part_names\":[\"Body\",\"Body_2\",\"Hand\"],\"parts\":3,\"size\":[5.019097822426848,8.109744802269656,17.60640646055102],\"source_unit\":\"m\",\"source_up\":\"z\",\"target_unit\":\"m\",\"target_up\":\"z\",\"tris\":36,\"verts\":24,\"warnings\":[],\"watertight\":true}\n",
+   "",
+   [
+    "out.obj"
+   ]
+  ],
+  [
+   "convert robot.usda out.obj --from-up y",
+   0,
+   "OK [ms] usda -> obj (cm -> cm, up y -> z) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[5.02,17.61,8.11] -> out.obj (1873 B)\n",
+   "",
+   [
+    "out.obj"
+   ]
+  ],
+  [
+   "convert robot.usdz out.stl --merge --to-unit mm",
+   0,
+   "OK [ms] usdz -> stl (cm -> mm, up z -> z) parts=1 V=24 F=18 WT=ok NM=0 B=0 size=[50.19,81.10,176.06] -> out.stl (1884 B)\n",
+   "",
+   [
+    "out.stl"
+   ]
+  ],
+  [
+   "convert nested.usda out.glb",
+   0,
+   "OK [ms] usda -> glb (cm -> cm, up y -> y) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[4.00,6.00,6.00] -> out.glb (2060 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert far_point.usdz out.obj",
+   0,
+   "OK [ms] usdz -> obj (m -> m, up y -> z) parts=1 V=12 F=20 WT=ok NM=0 B=0 size=[402165175635.13,232190172412.92,464380344823.92] -> out.obj (1646 B)\n",
+   "",
+   [
+    "out.obj"
+   ]
+  ]
+ ]
+}

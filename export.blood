@@ -222,13 +222,15 @@ fn Scene.named_meshes(s: Scene) -> (Vec<str>, Vec<Mesh>) fails { Fault } {
 }
 
 /// The meshes as a file of a format that keeps their names.
-fn named_file(ext: str, names: [str], meshes: [Mesh], unit: Unit) -> std.bytes.Bytes fails { Fault } {
+fn named_file(ext: str, names: [str], meshes: [Mesh], unit: Unit) -> std.bytes.Bytes needs { Libm } fails { Fault } {
     try {
         match ext {
             "dxf" => write_dxf(names, meshes)?
             "dae" => write_dae(names, meshes, unit, false)?
             "amf" => write_amf(names, meshes, unit)?
             "x3d" => write_x3d(names, meshes, true)?
+            "usda" => write_usda(names, meshes, unit, true)?
+            "usdz" => write_usdz(names, meshes, unit, true)?
             _ => write_wrl(names, meshes, true)?
         }
     } catch {
@@ -329,7 +331,7 @@ fn unknown_format(ext: str, whole_scene: bool) -> Fault {
 /// Why no file with this extension can be written. Upstream lists .pdf, but only draws it.
 fn refuse_format(ext: str, whole_scene: bool) -> Fault {
     if ext == "pdf" || !formats_of(whole_scene).contains(ext) { return fault("operation failed: ${unknown_format(ext, whole_scene).msg}") }
-    fault("operation failed: export to .$ext is not implemented in sculta-blood yet (only .glb, .gltf, .stl, .obj, .3mf, .ply, .off, .dae, .amf, .x3d, .wrl, .vox and .dxf)")
+    fault("operation failed: export to .$ext is not implemented in sculta-blood yet (only .glb, .gltf, .stl, .obj, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .vox and .dxf)")
 }
 
 /// Strict mode gives nothing away that a shifted Boolean went into.
@@ -392,7 +394,7 @@ fn Scene.file_for(mut s: Scene, path: str, part: Option<str>, whole_scene: bool)
             }
             "3mf" => s.threemf()?
             "vox" => s.merged()?.vox(USUAL_VOXELS) catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
-            "dxf" | "dae" | "amf" | "x3d" | "wrl" => {
+            "dxf" | "dae" | "amf" | "x3d" | "wrl" | "usda" | "usdz" => {
                 let (names, meshes) = s.named_meshes()?
                 named_file(ext, names, meshes, s.state.unit)?
             }
@@ -415,7 +417,7 @@ fn Scene.file_for(mut s: Scene, path: str, part: Option<str>, whole_scene: bool)
             write_threemf([name], [m.to_owned()], s.state.unit, false)
         }
         "vox" => s.meshes.at(id).vox(USUAL_VOXELS) catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
-        "dxf" | "dae" | "amf" | "x3d" | "wrl" => named_file(ext, [if ext == "dxf" { "sculta_mesh" } else { "mesh" }], [s.meshes.at(id).to_owned()], s.state.unit)?
+        "dxf" | "dae" | "amf" | "x3d" | "wrl" | "usda" | "usdz" => named_file(ext, [if ext == "dxf" { "sculta_mesh" } else { "mesh" }], [s.meshes.at(id).to_owned()], s.state.unit)?
         _ => fail refuse_format(ext, false)
     }
 }

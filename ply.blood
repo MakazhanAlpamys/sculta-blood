@@ -357,7 +357,7 @@ fn read_ply(bytes: [u8]) -> Mesh fails { Fault } {
     for (ring, color) in faces { c.add(ring, color) }
     if c.mesh.faces.is_empty() { fail fault("PLY contained no valid faces") }
     let m = move c.mesh
-    m.turn_outward_if_closed()
+    m.face_outward_if_closed()
     m
 }
 

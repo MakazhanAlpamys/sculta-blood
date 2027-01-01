@@ -130,7 +130,7 @@ fn ObjReader.close_part(mut r: ObjReader) {
     let m = std.mem.replace(mut r.mesh, Mesh.new())
     r.tags = r.mesh.tag_set(["imported"])
     if m.faces.is_empty() { return }
-    m.turn_outward_if_closed()
+    m.face_outward_if_closed()
     r.parts.done.push(LoadedPart { name: unique_name(.Some(own), "part", mut r.parts.names), group: "", mesh: move m })
 }
 

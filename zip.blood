@@ -11,7 +11,8 @@ struct ZipEntry {
 }
 
 /// An archive that stores its files as they are.
-fn write_zip(files: [ZipEntry]) -> std.bytes.Bytes {
+/// An archive of files as they are. Each one begins at a multiple of `step` bytes.
+fn write_zip(files: [ZipEntry], step: u64) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
     let central = std.bytes.Bytes.new()
     for f in files {
@@ -21,8 +22,16 @@ fn write_zip(files: [ZipEntry]) -> std.bytes.Bytes {
         out.push_u16_le(20)
         out.resize(out.len() + 8, 0)
         put_sizes(mut out, f, crc)
-        out.push_u16_le(0)
+        // A field of zeros fills the gap. Its own head takes four bytes.
+        let gap = (step - (out.len() + 2 + f.name.len()) % step) % step
+        if gap > 0 && gap < 4 { gap += step }
+        out.push_u16_le(gap.to_u16())
         out.push_str(f.name)
+        if gap > 0 {
+            out.push_u16_le(0x1986)
+            out.push_u16_le((gap - 4).to_u16())
+            out.resize(out.len() + gap - 4, 0)
+        }
         out.push_bytes(f.data)
         central.push_u32_le(CENTRAL_MARK)
         central.push_u16_le(20)

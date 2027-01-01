@@ -1,0 +1,9 @@
+convert robot.usda out.glb
+convert robot.usda out.glb --json
+convert robot_y.usda out.obj
+convert robot_y.usda out.obj --from-up z --json
+convert robot.usda out.obj --from-up y
+convert robot.usdz out.stl --merge --to-unit mm
+convert nested.usda out.glb
+# One point is so far away that the volume is a matter of rounding.
+convert far_point.usdz out.obj

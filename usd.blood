@@ -1,0 +1,354 @@
+namespace sculta
+
+const USD_NESTING: u64 = 64
+
+/// Put the shader of a mesh into the text of a USD file.
+fn Mesh.put_usd_look(m: Mesh, number: u64, mut out: std.bytes.Bytes) needs { Libm } {
+    let mat = if m.materials.is_empty() { Material { color: m.main_color() } } else { m.materials[0].clone() }
+    let light = [0.0f32, 0.0, 0.0, 0.0, 0.0, 0.0]
+    for k in 0..3 {
+        light[k] = to_linear(unit32(mat.color[k]))
+        light[k + 3] = to_linear(unit32(mat.emissive[k]))
+    }
+    out.push_str("        def Material \"Mat_$number\"\n        {\n            token outputs:surface.connect = </ScultaScene/Materials/Mat_$number/Shader.outputs:surface>\n")
+    out.push_str("            def Shader \"Shader\"\n            {\n                uniform token info:id = \"UsdPreviewSurface\"\n")
+    out.push_str("                color3f inputs:diffuseColor = (${color_text(light[0])}, ${color_text(light[1])}, ${color_text(light[2])})\n")
+    out.push_str("                color3f inputs:emissiveColor = (${color_text(light[3])}, ${color_text(light[4])}, ${color_text(light[5])})\n")
+    out.push_str("                float inputs:metallic = ${color_text(unit32(mat.metallic))}\n                float inputs:roughness = ${color_text(unit32(mat.roughness))}\n")
+    out.push_str("                float inputs:opacity = ${color_text(unit32(mat.color[3]))}\n                float inputs:ior = ${color_text(mat.ior)}\n")
+    out.push_str("                token outputs:surface\n            }\n        }\n")
+}
+
+/// A USD file of some meshes as text.
+fn write_usda(names: [str], meshes: [Mesh], unit: Unit, is_y_up: bool) -> std.bytes.Bytes needs { Libm } fails { Fault } {
+    let used = solid_ones(meshes, "USDA")?
+    let out = std.bytes.Bytes.new()
+    out.push_str("#usda 1.0\n(\n    defaultPrim = \"ScultaScene\"\n    doc = \"Exported by $MAKER\"\n    metersPerUnit = ${num(unit.meters())}\n")
+    out.push_str("    upAxis = \"${if is_y_up { "Y" } else { "Z" }}\"\n)\n\ndef Xform \"ScultaScene\"\n{\n    def Scope \"Materials\"\n    {\n")
+    for k in 0..used.len() { meshes[used[k]].put_usd_look(k, mut out) }
+    out.push_str("    }\n")
+    let taken = Set.new<str>()
+    for k in 0..used.len() {
+        let m = meshes[used[k]]
+        let c = m.main_color()
+        let name = unique_name(.Some(plain_word(names[used[k]])), "Mesh", mut taken)
+        out.push_str("    def Mesh \"$name\" (\n        prepend apiSchemas = [\"MaterialBindingAPI\"]\n    )\n    {\n        uniform token subdivisionScheme = \"none\"\n")
+        out.push_str("        rel material:binding = </ScultaScene/Materials/Mat_$k>\n")
+        out.push_str("        color3f[] primvars:displayColor = [(${color_text(to_linear(unit32(c[0])))}, ${color_text(to_linear(unit32(c[1])))}, ${color_text(to_linear(unit32(c[2])))})]\n")
+        out.push_str("        int[] faceVertexCounts = [")
+        for f in 0..m.faces.len() {
+            if f > 0 { out.push_str(", ") }
+            out.push_u64(m.corners(f).len())
+        }
+        out.push_str("]\n        int[] faceVertexIndices = [")
+        for i in 0..m.loops.len() {
+            if i > 0 { out.push_str(", ") }
+            out.push_u64(m.loops[i].to_u64())
+        }
+        out.push_str("]\n        point3f[] points = [")
+        for i in 0..m.verts.len() {
+            let p = if is_y_up { y_up(m.verts[i]) } else { m.verts[i] }
+            out.push_str("${if i > 0 { ", " } else { "" }}(${coordinate_text(p.x)}, ${coordinate_text(p.y)}, ${coordinate_text(p.z)})")
+        }
+        out.push_str("]\n    }\n")
+    }
+    out.push_str("}\n")
+    out
+}
+
+/// The same in an archive, where files begin at multiples of 64 bytes.
+fn write_usdz(names: [str], meshes: [Mesh], unit: Unit, is_y_up: bool) -> std.bytes.Bytes needs { Libm } fails { Fault } {
+    let text = write_usda(names, meshes, unit, is_y_up)?
+    write_zip([ZipEntry { name: "scene.usda", data: std.bytes.Bytes.into_vec(move text) }], 64)
+}
+
+/// A text without comments.
+fn without_comments(text: str) -> str {
+    let b = std.bytes.of_str(text)
+    let out = std.bytes.Bytes.with_capacity(b.len())
+    let is_text = false
+    let i: u64 = 0
+    let from: u64 = 0
+    while i < b.len() {
+        if is_text {
+            if b[i] == '\\' { i += 1 } else if b[i] == '"' { is_text = false }
+        } else if b[i] == '"' {
+            is_text = true
+        } else if b[i] == '#' {
+            out.push_bytes(b[from..i])
+            while i < b.len() && b[i] != '\n' { i += 1 }
+            from = i
+            continue
+        }
+        i += 1
+    }
+    out.push_bytes(b[std.num.min(from, b.len())..b.len()])
+    out.to_str() ?? ""
+}
+
+/// Where the bracket that opens at `at` is closed.
+fn closing_at(s: str, at: u64, open: u8, close: u8) -> Option<u64> {
+    let depth: u64 = 0
+    let is_text = false
+    let i = at
+    while i < s.len() {
+        let c = s.byte(i)
+        if is_text {
+            if c == '\\' { i += 1 } else if c == '"' { is_text = false }
+        } else if c == '"' {
+            is_text = true
+        } else if c == open {
+            depth += 1
+        } else if c == close {
+            depth -= 1
+            if depth == 0 { return .Some(i) }
+        }
+        i += 1
+    }
+    .None
+}
+
+/// Where the white space at a place ends.
+fn past_space(s: str, at: u64) -> u64 {
+    let i = at
+    while i < s.len() {
+        let next = std.text.decode_char(s, i)
+        if !std.text.is_whitespace(next.c) { break }
+        i += next.len
+    }
+    i
+}
+
+/// Where the next value of an attribute starts. `at` is where to look and goes past the name.
+fn usd_value(body: str, key: str, mut at: u64) -> Option<u64> {
+    loop {
+        let found = body.find_from(key, at) catch { NotFound => return .None }
+        at = found + key.len()
+        if found > 0 && !is_xml_space(body.byte(found - 1)) && !(body.byte(found - 1) is ':' | ';') { continue }
+        let sign = past_space(body, at)
+        if sign < body.len() && body.byte(sign) == '=' { return .Some(past_space(body, sign + 1)) }
+    }
+}
+
+/// What is in the brackets after an attribute.
+fn usd_list(body: str, key: str, open: u8, close: u8) -> Option<str> {
+    let at: u64 = 0
+    loop {
+        let from = usd_value(body, key, mut at) ?? return .None
+        if from >= body.len() || body.byte(from) != open { continue }
+        if closing_at(body, from, open, close) is .Some(end) { return .Some(body[from + 1..end].clone()) }
+    }
+}
+
+/// The number after an attribute.
+fn usd_number(body: str, key: str) -> Option<f64> {
+    let at: u64 = 0
+    loop {
+        let from = usd_value(body, key, mut at) ?? return .None
+        let end = from
+        while end < body.len() && !is_xml_space(body.byte(end)) && !(body.byte(end) is ';' | ',' | ')') { end += 1 }
+        if parse_real(body[from..end].clone()) is .Some(x) && x.is_finite() { return .Some(x) }
+    }
+}
+
+/// All numbers in a text, whatever is between them.
+fn loose_numbers(s: str) -> Vec<f64> {
+    let out = Vec.new<f64>()
+    let i: u64 = 0
+    while i < s.len() {
+        let from = i
+        while i < s.len() && (is_digit(s.byte(i)) || s.byte(i) is '.' | '-' | '+' | 'e' | 'E') { i += 1 }
+        if i > from && parse_real(s[from..i].clone()) is .Some(x) && x.is_finite() { out.push(x) }
+        i += 1
+    }
+    out
+}
+
+/// One step of the placement of a thing, such as `xformOp:translate:pivot`.
+fn usd_move(own: str, op: str) -> Option<Mat4> needs { Libm } {
+    if !op.starts_with("xformOp:") { return .None }
+    let kind = op.split(":")[1].clone()
+    if kind is "rotateX" | "rotateY" | "rotateZ" {
+        let axis = match kind {
+            "rotateX" => v3(1.0, 0.0, 0.0)
+            "rotateY" => v3(0.0, 1.0, 0.0)
+            _ => v3(0.0, 0.0, 1.0)
+        }
+        return .Some(Mat4.turning(axis, to_radians(usd_number(own, op) ?? return .None)))
+    }
+    if !(kind is "transform" | "translate" | "rotateXYZ" | "scale") { return .None }
+    let n = loose_numbers(usd_list(own, op, '(', ')') ?? return .None)
+    if kind == "transform" {
+        if n.len() != 16 { return .None }
+        // The rows of the file are columns here.
+        let out = MAT4_AT_REST
+        for i in 0..16 { out.r[i % 4][i / 4] = n[i] }
+        return .Some(out)
+    }
+    if n.len() < 3 { return .None }
+    if kind == "translate" { return .Some(Mat4.moving(n)) }
+    if kind == "scale" { return .Some(Mat4.scaling(n)) }
+    let x = Mat4.turning(v3(1.0, 0.0, 0.0), to_radians(n[0]))
+    let y = Mat4.turning(v3(0.0, 1.0, 0.0), to_radians(n[1]))
+    let z = Mat4.turning(v3(0.0, 0.0, 1.0), to_radians(n[2]))
+    .Some(z.times(y.times(x)))
+}
+
+const USD_MOVES: [str; 6] = ["translate", "rotateXYZ", "rotateZ", "rotateY", "rotateX", "scale"]
+
+/// Where a thing lies within the one around it.
+fn usd_place(own: str) -> Mat4 needs { Libm } {
+    let out = MAT4_AT_REST
+    if usd_list(own, "xformOpOrder", '[', ']') is .Some(order) {
+        let names = order.split("\"")
+        let i: u64 = 1
+        while i + 1 < names.len() {
+            if usd_move(own, bare(names[i])) is .Some(m) { out = out.times(m) }
+            i += 2
+        }
+        return out
+    }
+    if usd_move(own, "xformOp:transform") is .Some(m) { return m }
+    for name in USD_MOVES {
+        if usd_move(own, "xformOp:$name") is .Some(m) { out = out.times(m) }
+    }
+    out
+}
+
+/// A thing in a USD file.
+struct Prim {
+    kind: str
+    name: str
+    body: str
+}
+
+/// A text without the things inside it, and these things.
+fn split_prims(body: str) -> (str, Vec<Prim>) {
+    let own = ""
+    let prims = Vec.new<Prim>()
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < body.len() {
+        let is_start = body.byte(i) is 'd' | 'o' && (i == 0 || is_xml_space(body.byte(i - 1)) || body.byte(i - 1) == ';')
+        if !is_start || !(body[i..].starts_with("def ") || body[i..].starts_with("over ")) {
+            i += 1
+            continue
+        }
+        let open = body.find_from("{", i) ?? body.len()
+        let .Some(end) = closing_at(body, open, '{', '}') else {
+            i += 1
+            continue
+        }
+        let p = Prim { kind: "", name: "", body: body[open + 1..end].clone() }
+        // `def Mesh "name"`
+        let parts = bare(body[i..open].clone()).split("\"")
+        if parts.len() > 1 {
+            if parts.len() > 2 { p.name = parts[1].clone() }
+            let words = words_in(parts[0], false)
+            if words.len() > 1 { p.kind = words[1].clone() }
+        }
+        prims.push(p)
+        own.push(body[from..i])
+        i = end + 1
+        from = i
+    }
+    own.push(body[std.num.min(from, body.len())..])
+    (own, prims)
+}
+
+struct UsdReader {
+    up: UpAxis
+    parts: Vec<LoadedPart>
+    used: Set<str>
+    room: u64
+}
+
+/// Read things and what is inside them.
+fn UsdReader.prims(mut r: UsdReader, prims: [Prim], place: Mat4, depth: u64) needs { Libm } fails { Fault } {
+    if depth > USD_NESTING { fail fault("USDA prim hierarchy exceeds max nesting depth") }
+    for p in prims {
+        if p.kind is "Material" | "Shader" { continue }
+        let (own, inner) = split_prims(p.body)
+        let at = place.times(usd_place(own))
+        if p.kind != "Mesh" {
+            r.prims(inner, at, depth + 1)?
+            continue
+        }
+        r.add_mesh(p.name, own, at)?
+        for x in inner { r.prims([x.clone()], at, if x.kind == "Mesh" { depth + 1 } else { depth })? }
+    }
+}
+
+fn UsdReader.add_mesh(mut r: UsdReader, name: str, own: str, place: Mat4) needs { Libm } fails { Fault } {
+    let points = points_in(loose_numbers(usd_list(own, "points", '[', ']') ?? return))
+    let sizes = loose_numbers(usd_list(own, "faceVertexCounts", '[', ']') ?? return)
+    let corners = loose_numbers(usd_list(own, "faceVertexIndices", '[', ']') ?? return)
+    if points.len() > MAX_FACES * 3 { fail fault("USDA exceeds max vertex budget (${MAX_FACES * 3})") }
+    let paint = Option<Material>.None
+    let color = loose_numbers(usd_list(own, "primvars:displayColor", '[', ']') ?? "")
+    if color.len() >= 3 {
+        let shares = loose_numbers(usd_list(own, "primvars:displayOpacity", '[', ']') ?? "")
+        let alpha = if shares.is_empty() { 1.0f32 } else { unit32(shares[0].to_f32()) }
+        paint = .Some(Material { name: if name.is_empty() { "usd_mat" } else { name.clone() }, color: to_display([color[0].to_f32(), color[1].to_f32(), color[2].to_f32(), alpha]) })
+    }
+    let faces = Vec.new<Vec<u64>>()
+    let at: u64 = 0
+    for size in sizes {
+        let n = size.max(0.0).min(1e15).to_u64()
+        if size >= 3.0 {
+            if at + n > corners.len() { fail fault("USDA faceVertexIndices truncated") }
+            let face = Vec.with_capacity<u64>(n)
+            for x in corners.view_of()[at..at + n] {
+                if x < 0.0 { fail fault("USDA negative face vertex index") }
+                if x.min(1e15).to_u64() >= points.len() { fail fault("USDA face vertex index out of bounds") }
+                face.push(x.to_u64())
+            }
+            faces.push(move face)
+        }
+        at += n
+    }
+    let mesh = Polygons { points, faces, place, up: r.up, paint }.mesh("USDA", "", mut r.room)?
+    if !mesh.faces.is_empty() { r.parts.push(LoadedPart { name: unique_name(.Some(name.clone()), "part", mut r.used), group: "", mesh }) }
+}
+
+/// The meshes of a USD file that is text.
+fn read_usda(bytes: [u8]) -> FileParts needs { Libm } fails { Fault } {
+    let raw = xml_of(bytes, "USDA")?
+    let start: u64 = 0
+    let bom: [u8; 3] = [0xEF, 0xBB, 0xBF]
+    while bytes[start..bytes.len()].starts_with(bom) { start += 3 }
+    start = past_space(raw, start)
+    if !raw[start..].starts_with("#usda") { fail fault("USDA file must start with '#usda'") }
+    let text = without_comments(raw[start..].clone())
+    // Before the first thing there can be settings in brackets.
+    let unit = Unit.Centimeter
+    let is_y_up = true
+    let open = text.find("(") ?? text.len()
+    if open < (text.find("def ") ?? text.len()) && closing_at(text, open, '(', ')') is .Some(end) {
+        let head = text[open + 1..end].clone()
+        let sign = head.find_from("=", head.find("metersPerUnit") ?? head.len()) ?? head.len()
+        let n = loose_numbers(head[sign..].clone())
+        if !n.is_empty() && n[0] > 0.0 { unit = nearest_unit(n[0]) }
+        let axis = head.find("upAxis") ?? head.len()
+        let words = head[axis..].clone().split("\"")
+        if words.len() > 2 { is_y_up = !std.text.eq_ignore_ascii_case(words[1], "Z") }
+    }
+    let r = UsdReader { up: if is_y_up { .Y } else { .Z }, parts: [], used: Set.new(), room: MAX_FACES }
+    let (own, prims) = split_prims(text)
+    r.prims(prims, usd_place(own), 0)?
+    if r.parts.is_empty() { fail fault("USDA contained no valid Mesh prims") }
+    FileParts { parts: std.mem.take(mut r.parts), unit: .Some(unit), is_y_up: .Some(is_y_up) }
+}
+
+/// The meshes of a USD file in an archive.
+fn read_usdz(bytes: [u8]) -> FileParts needs { Libm } fails { Fault } {
+    if bytes.len() > MAX_IMPORT { fail fault("USDZ exceeds max size ($MAX_IMPORT bytes)") }
+    let is_binary = false
+    for f in read_zip(bytes, MAX_IMPORT * 2)? {
+        let name = std.text.ascii_lower_str(f.name)
+        if name.ends_with(".usda") { return read_usda(f.data)? }
+        if name.ends_with(".usdc") || name.ends_with(".usd") { is_binary = true }
+    }
+    if is_binary { fail fault("USDZ contains a binary Crate (.usdc) layer; convert it to ASCII first with `usdcat in.usdz -o out.usda`") }
+    fail fault("USDZ archive does not contain a .usda layer")
+}

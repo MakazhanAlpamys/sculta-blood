@@ -95,6 +95,38 @@ test "fields of a VRML node come in any order, and comments and texts may hold b
         assert(parts.len() == 1 && parts[0].name == "shape")
         let s = parts[0].mesh.stats()
         assert(s.watertight && s.bounds.min == v3(1.0, 2.0, 3.0) && s.bounds.max == v3(3.0, 4.0, 5.0))
-        assert(wrl_name("2 bolts") == "_2_bolts")
+        assert(plain_word("2 bolts") == "_2_bolts")
     }
+}
+
+test "a USD file keeps names, colours and places, also in an archive" {
+    provide { Libm } {
+        let (names, meshes) = two_boxes()
+        for ext in ["usda", "usdz"] {
+            let file = if ext == "usda" { write_usda(names, meshes, .Foot, true)? } else { write_usdz(names, meshes, .Foot, true)? }
+            let found = read_file_parts(file, ext, false)?
+            assert(found.unit == Option<Unit>.Some(Unit.Foot) && found.is_y_up == Option<bool>.Some(true))
+            assert(found.parts.len() == 2 && found.parts[0].name == "lid___box" && found.parts[1].name == "lid___box_2")
+            let c = found.parts[0].mesh.materials[0].color
+            assert((c[0] - 1.0).abs() < 1e-3 && (c[1] - 0.25).abs() < 1e-3)
+            assert(found.parts[1].mesh.stats().bounds.center().sub(v3(5.0, 0.0, meshes[1].bounds().center().z)).length() < 1e-9)
+        }
+    }
+}
+
+test "files in an archive can begin at round places" {
+    let a = ZipEntry { name: "a.txt", data: std.bytes.of_str("first") }
+    let b = ZipEntry { name: "b.txt", data: std.bytes.of_str("second") }
+    let file = write_zip([a, b], 64)
+    assert(file.view_of()[64..69] == std.bytes.of_str("first").view_of())
+    assert(file.view_of()[128..134] == std.bytes.of_str("second").view_of())
+    assert(read_zip(file, 1000)?.len() == 2)
+}
+
+test "attributes of a thing are not those of things inside it" {
+    let (own, prims) = split_prims("int a = 1; def Xform \"In\" { int a = 2 over \"Deep\" { } } int b = 3")
+    assert(prims.len() == 1 && prims[0].kind == "Xform" && prims[0].name == "In")
+    assert(usd_number(own, "a") == Option<f64>.Some(1.0) && usd_number(own, "b") == Option<f64>.Some(3.0))
+    assert(usd_number(prims[0].body, "a") == Option<f64>.Some(2.0))
+    assert(without_comments("a # b\n\"# c\" d#") == "a \n\"# c\" d")
 }

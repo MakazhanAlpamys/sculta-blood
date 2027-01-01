@@ -30,7 +30,7 @@ test "packed data with fixed and with its own codes is unpacked" {
 
 test "an archive gives back what was put into it" {
     let files = [ZipEntry { name: "a.txt", data: std.bytes.of_str("hello") }, ZipEntry { name: "b/c", data: [] }]
-    let bytes = write_zip(files)
+    let bytes = write_zip(files, 1)
     let back = read_zip(bytes.view_of(), 100) ?? []
     assert back.len() == 2 && back[0].name == "a.txt" && back[0].data == files[0].data && back[1].data.is_empty()
     assert (try read_zip(bytes.view_of(), 4)) is .Err(_)
