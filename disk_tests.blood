@@ -35,3 +35,13 @@ test "a closed disk" {
         assert failure_of("r = load_csv(\"t.csv\")", d) == "line 1: load_csv(): filesystem import disabled in sandboxed mode; upload 't.csv' in request assets"
     }
 }
+
+test "paths are read as Windows reads them" {
+    if !(std.path.host_flavor() is .Windows) { return }
+    for (given, want) in [
+        ("a/b.csv", "a/b.csv"), ("a\\b.csv. .", "a/b.csv"), ("a./b.csv ", "a/b.csv"), ("a../b", "a../b"), ("a/b/.", "a/b"), ("a/b/", "a/b/")
+        ("none/../b", "b"), ("../../b", "../../b"), ("a/../../b", "../b"), ("/a/../../b", "/b"), ("C:/a/../../b", "C:/b"), (".", "."), ("a/..", "."), ("", ""), ("...", "")
+        ("\\\\host\\share\\a.", "\\\\host\\share\\a.")
+    ] { assert native_path(given) == want }
+    assert without_end("a/b.obj/.") == "a/b.obj" && without_end("/") == "/"
+}

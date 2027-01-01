@@ -49,10 +49,19 @@ fn noise_at(x: f64, y: f64, z: f64, seed: u64) -> f64 {
         let far = d + u * (e - d)
         level[c] = near + v * (far - near)
     }
-    (0.5 + 0.5 * (level[0] + eased(fz) * (level[1] - level[0]))).max(0.0).min(1.0)
+    held_between(0.5 + 0.5 * (level[0] + eased(fz) * (level[1] - level[0])), 0.0, 1.0)
 }
 
-fn grid_floor(x: f64) -> i64 { x.floor().max(-9.223372036854775e18).min(9.223372036854775e18).to_i64() }
+/// The whole number below `x`, or the last one that fits.
+fn grid_floor(x: f64) -> i64 {
+    if x != x { return 0 }
+    if x >= 9.223372036854775808e18 { return std.i64.MAX }
+    if x < -9.223372036854775808e18 { return std.i64.MIN }
+    x.floor().to_i64()
+}
+
+/// Unlike `min` and `max` this keeps what is not a number.
+fn held_between(x: f64, lo: f64, hi: f64) -> f64 { if x < lo { lo } else if x > hi { hi } else { x } }
 
 /// Noise in several sizes on top of each other, from -1 to 1.
 fn layered_noise(p: V3, layers: u64, seed: u64) -> f64 {
@@ -67,7 +76,7 @@ fn layered_noise(p: V3, layers: u64, seed: u64) -> f64 {
         strength *= 0.5
         scale *= 2.0
     }
-    (sum / total).max(-1.0).min(1.0)
+    held_between(sum / total, -1.0, 1.0)
 }
 
 fn unit_part(bits: u64) -> f64 { (bits >> 11).to_f64() * (1.0 / 9007199254740992.0) }

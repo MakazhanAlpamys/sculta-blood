@@ -28,8 +28,11 @@ fn existing(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.resolve(path)?
 }
 
+/// Whether only some folders may be read.
+fn Disk.is_limited(d: Disk) -> bool { d.folder is .Some(_) || !d.roots.is_empty() }
+
 /// A path for the file system.
-fn Disk.real(d: Disk, path: str) -> str { if d.start is .Some(dir) { std.path.anchor_in(std.path.host_flavor(), dir, path) } else { path.clone() } }
+fn Disk.real(d: Disk, path: str) -> str { native_path(if d.start is .Some(dir) { std.path.anchor_in(std.path.host_flavor(), dir, path) } else { path.clone() }) }
 
 /// Where a file is, once it is sure that it may be read.
 fn Disk.find(d: Disk, path: str) -> str needs { std.sys.Fs } fails { Fault } {
@@ -40,7 +43,7 @@ fn Disk.find(d: Disk, path: str) -> str needs { std.sys.Fs } fails { Fault } {
         }
         fail fault("filesystem import disabled in sandboxed mode; upload '$path' in request assets")
     }
-    if d.folder is .None && d.roots.is_empty() { return d.real(path) }
+    if !d.is_limited() { return d.real(path) }
     let full = existing(d.real(path)) catch { std.sys.IoError { kind, .. } => fail fault("cannot resolve import path '$path': ${failure_text(kind, d.real(path))}") }
     if d.folder is .Some(dir) {
         let root = existing(dir) catch { std.sys.IoError { kind, .. } => fail fault("invalid filesystem import root '$dir': ${failure_text(kind, dir)}") }
@@ -54,8 +57,8 @@ fn Disk.find(d: Disk, path: str) -> str needs { std.sys.Fs } fails { Fault } {
 /// The bytes of a file that a script asks for.
 fn Disk.read(d: Disk, path: str) -> Vec<u8> needs { std.sys.Fs } fails { Fault } {
     let at = d.find(path)?
-    let shown = if d.folder is .None && d.roots.is_empty() { path.clone() } else { long_path(at) }
-    let bytes = std.sys.Fs.read(at) catch { std.sys.IoError { kind, .. } => fail fault("cannot read '$shown': ${failure_text(kind, at)}") }
+    let shown = if d.is_limited() { long_path(at) } else { path.clone() }
+    let bytes = read_file(at) catch { std.sys.IoError { kind, .. } => fail fault("cannot read '$shown': ${failure_text(kind, at)}") }
     if bytes.len() > d.max_bytes { fail fault("file '$shown' exceeds max size (${d.max_bytes} bytes)") }
     bytes
 }
@@ -67,7 +70,7 @@ fn Disk.read_script(d: Disk, path: str, dir: Option<str>) -> (str, str) needs { 
     let at = d.find(near)?
     let info = std.sys.Fs.stat(at) catch { std.sys.IoError { kind, .. } => fail fault("cannot read include '$path': ${failure_text(kind, at)}") }
     if info.len > MAX_INCLUDE { fail fault("include '$path' exceeds maximum size ($MAX_INCLUDE bytes)") }
-    let bytes = std.sys.Fs.read(at) catch { std.sys.IoError { kind, .. } => fail fault("cannot read include '$path': ${failure_text(kind, at)}") }
+    let bytes = read_file(at) catch { std.sys.IoError { kind, .. } => fail fault("cannot read include '$path': ${failure_text(kind, at)}") }
     let text = std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => fail fault("cannot read include '$path': stream did not contain valid UTF-8") }
     (text, std.sys.Fs.resolve(at) ?? at)
 }

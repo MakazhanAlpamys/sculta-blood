@@ -1,0 +1,2 @@
+r = load_csv("../47-edges/../47-edges/t.csv")
+a = box(len(r) + 1, 1, 1)

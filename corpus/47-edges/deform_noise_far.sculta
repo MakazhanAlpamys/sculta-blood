@@ -1,0 +1,2 @@
+a = box(1, 1, 1) | deform("noise", amount=0.2, scale=3e18)
+b = box(1, 1, 1) | deform("noise", amount=0.2, scale=1e20, octaves=2)

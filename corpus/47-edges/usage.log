@@ -1,0 +1,4 @@
+{"usage":{"output_tokens":18446744073709551615}}
+{"usage":{"output_tokens":1}}
+{"usage":{"input_tokens":18446744073709551615,"cache_read_input_tokens":18446744073709551615}}
+{"usage":{"input_tokens":7,"cache_read_input_tokens":7}}

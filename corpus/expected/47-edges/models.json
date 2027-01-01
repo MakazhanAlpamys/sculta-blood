@@ -1,0 +1,151 @@
+{
+ "exit": 1,
+ "runs": [
+  [
+   "convert no_volume.dae v_in.obj --to-up y -u in",
+   0,
+   "OK [ms] dae -> obj (m -> in, up z -> y) parts=1 V=8 F=12 WT=ok NM=0 B=0 size=[78.74,39.37,118.11] -> v_in.obj (689 B)\n",
+   "",
+   [
+    "v_in.obj"
+   ]
+  ],
+  [
+   "convert no_volume.dae z_in.stl -u in",
+   0,
+   "OK [ms] dae -> stl (m -> in, up z -> z) parts=1 V=8 F=12 WT=ok NM=0 B=0 size=[78.74,39.37,118.11] -> z_in.stl (684 B)\n",
+   "",
+   [
+    "z_in.stl"
+   ]
+  ],
+  [
+   "convert no_volume.dae v_ft.obj --to-up y -u ft",
+   0,
+   "OK [ms] dae -> obj (m -> ft, up z -> y) parts=1 V=8 F=12 WT=ok NM=0 B=0 size=[6.56,3.28,9.84] -> v_ft.obj (669 B)\n",
+   "",
+   [
+    "v_ft.obj"
+   ]
+  ],
+  [
+   "convert no_volume.dae z_ft.stl -u ft",
+   0,
+   "OK [ms] dae -> stl (m -> ft, up z -> z) parts=1 V=8 F=12 WT=ok NM=0 B=0 size=[6.56,3.28,9.84] -> z_ft.stl (684 B)\n",
+   "",
+   [
+    "z_ft.stl"
+   ]
+  ],
+  [
+   "convert no_volume.dae v_cm.obj --to-up y -u cm",
+   0,
+   "OK [ms] dae -> obj (m -> cm, up z -> y) parts=1 V=8 F=12 WT=ok NM=0 B=0 size=[200.00,100.00,300.00] -> v_cm.obj (693 B)\n",
+   "",
+   [
+    "v_cm.obj"
+   ]
+  ],
+  [
+   "convert no_volume.dae z_cm.stl -u cm",
+   0,
+   "OK [ms] dae -> stl (m -> cm, up z -> z) parts=1 V=8 F=12 WT=ok NM=0 B=0 size=[200.00,100.00,300.00] -> z_cm.stl (684 B)\n",
+   "",
+   [
+    "z_cm.stl"
+   ]
+  ],
+  [
+   "convert no_volume.dae v_m.obj --to-up y -u m",
+   0,
+   "OK [ms] dae -> obj (m -> m, up z -> y) parts=1 V=8 F=12 WT=ok NM=0 B=0 size=[2.00,1.00,3.00] -> v_m.obj (661 B)\n",
+   "",
+   [
+    "v_m.obj"
+   ]
+  ],
+  [
+   "convert no_volume.dae z_m.stl -u m",
+   0,
+   "OK [ms] dae -> stl (m -> m, up z -> z) parts=1 V=8 F=12 WT=ok NM=0 B=0 size=[2.00,1.00,3.00] -> z_m.stl (684 B)\n",
+   "",
+   [
+    "z_m.stl"
+   ]
+  ],
+  [
+   "convert huge_1e78.obj huge_1e78_out.obj",
+   0,
+   "OK [ms] obj -> obj (m -> m, up z -> z) parts=1 V=3 F=1 WT=OPEN NM=0 B=3 size=[1000000000000000008493621433689702976148869924598760615894999102702796905906176.00,1000000000000000008493621433689702976148869924598760615894999102702796905906176.00,0.00] -> huge_1e78_out.obj (356 B)\n",
+   "",
+   [
+    "huge_1e78_out.obj"
+   ]
+  ],
+  [
+   "inspect huge_1e78.obj --json",
+   0,
+   "{\"elapsed_ms\":0,\"features\":{\"bbox_max\":[1e+78,1e+78,0.0],\"bbox_min\":[0.0,0.0,0.0],\"center\":[5e+77,5e+77,0.0],\"cylinders\":[],\"planes\":[],\"size\":[1e+78,1e+78,0.0],\"surface_area\":-0.0,\"symmetry\":[false,false,false],\"wall_thickness\":null},\"invariants\":{\"bbox_max\":[1e+78,1e+78,0.0],\"bbox_min\":[0.0,0.0,0.0],\"boundary_edges\":3,\"components\":1,\"consistent_winding\":true,\"degenerate_faces\":0,\"edges\":3,\"euler\":1,\"faces\":1,\"genus\":0,\"nan_verts\":0,\"non_manifold_edges\":0,\"non_manifold_verts\":0,\"signed_volume\":0.0,\"size\":[1e+78,1e+78,0.0],\"surface_area\":null,\"tags\":{\"imported\":1},\"tris\":1,\"verts\":3,\"volume\":0.0,\"watertight\":false},\"ok\":true,\"part\":\"huge_1e78\",\"text\":\"OK [ms]\\n- huge_1e78: V=3 F=1 WT=BAD NM=0 B=3 g=0 vol=0.000 bbox=[0.00,0.00,0.00]..[1000000000000000008493621433689702976148869924598760615894999102702796905906176.00,1000000000000000008493621433689702976148869924598760615894999102702796905906176.00,0.00] size=[1000000000000000008493621433689702976148869924598760615894999102702796905906176.00,1000000000000000008493621433689702976148869924598760615894999102702796905906176.00,0.00]\\n  tags: imported(1)\\nfeatures(huge_1e78): size=[1000000000000000008493621433689702976148869924598760615894999102702796905906176.000,1000000000000000008493621433689702976148869924598760615894999102702796905906176.000,0.000] center=[500000000000000004246810716844851488074434962299380307947499551351398452953088.000,500000000000000004246810716844851488074434962299380307947499551351398452953088.000,0.000] sym=none\",\"unit\":\"m\"}\n",
+   "",
+   []
+  ],
+  [
+   "convert huge_1e160.obj huge_1e160_out.obj",
+   0,
+   "OK [ms] obj -> obj (m -> m, up z -> z) parts=1 V=3 F=1 WT=OPEN NM=0 B=3 size=[10000000000000000065284077450682265568456642148886267118448844545520511777838181142510337509988867035816342470187175785193750117648543530356184548650438281396224.00,10000000000000000065284077450682265568456642148886267118448844545520511777838181142510337509988867035816342470187175785193750117648543530356184548650438281396224.00,0.00] -> huge_1e160_out.obj (520 B)\n",
+   "",
+   [
+    "huge_1e160_out.obj"
+   ]
+  ],
+  [
+   "inspect huge_1e160.obj --json",
+   0,
+   "{\"elapsed_ms\":0,\"features\":{\"bbox_max\":[0.0,0.0,0.0],\"bbox_min\":[0.0,0.0,0.0],\"center\":[0.0,0.0,0.0],\"cylinders\":[],\"planes\":[],\"size\":[0.0,0.0,0.0],\"surface_area\":0.0,\"symmetry\":[false,false,false],\"wall_thickness\":null},\"invariants\":{\"bbox_max\":[1e+160,1e+160,0.0],\"bbox_min\":[0.0,0.0,0.0],\"boundary_edges\":3,\"components\":1,\"consistent_winding\":true,\"degenerate_faces\":0,\"edges\":3,\"euler\":1,\"faces\":1,\"genus\":0,\"nan_verts\":0,\"non_manifold_edges\":0,\"non_manifold_verts\":0,\"signed_volume\":null,\"size\":[1e+160,1e+160,0.0],\"surface_area\":null,\"tags\":{\"imported\":1},\"tris\":1,\"verts\":3,\"volume\":null,\"watertight\":false},\"ok\":true,\"part\":\"huge_1e160\",\"text\":\"OK [ms]\\n- huge_1e160: V=3 F=1 WT=BAD NM=0 B=3 g=0 vol=NaN bbox=[0.00,0.00,0.00]..[10000000000000000065284077450682265568456642148886267118448844545520511777838181142510337509988867035816342470187175785193750117648543530356184548650438281396224.00,10000000000000000065284077450682265568456642148886267118448844545520511777838181142510337509988867035816342470187175785193750117648543530356184548650438281396224.00,0.00] size=[10000000000000000065284077450682265568456642148886267118448844545520511777838181142510337509988867035816342470187175785193750117648543530356184548650438281396224.00,10000000000000000065284077450682265568456642148886267118448844545520511777838181142510337509988867035816342470187175785193750117648543530356184548650438281396224.00,0.00]\\n  tags: imported(1)\\nfeatures(huge_1e160): size=[0.000,0.000,0.000] center=[0.000,0.000,0.000] sym=none\",\"unit\":\"m\"}\n",
+   "",
+   []
+  ],
+  [
+   "inspect tiny.obj --json",
+   0,
+   "{\"elapsed_ms\":0,\"features\":{\"bbox_max\":[1e-162,1e-162,1.0],\"bbox_min\":[0.0,0.0,0.0],\"center\":[5e-163,5e-163,0.5],\"cylinders\":[],\"planes\":[],\"size\":[1e-162,1e-162,1.0],\"surface_area\":0.0,\"symmetry\":[true,true,true],\"wall_thickness\":null},\"invariants\":{\"bbox_max\":[1e-162,1e-162,1.0],\"bbox_min\":[0.0,0.0,0.0],\"boundary_edges\":4,\"components\":1,\"consistent_winding\":false,\"degenerate_faces\":2,\"edges\":5,\"euler\":1,\"faces\":2,\"genus\":0,\"nan_verts\":0,\"non_manifold_edges\":0,\"non_manifold_verts\":0,\"signed_volume\":0.0,\"size\":[1e-162,1e-162,1.0],\"surface_area\":0.0,\"tags\":{\"imported\":2},\"tris\":2,\"verts\":4,\"volume\":0.0,\"watertight\":false},\"ok\":true,\"part\":\"tiny\",\"text\":\"OK [ms]\\n- tiny: V=4 F=2 WT=BAD NM=0 B=4 CW=BAD g=0 vol=0.000 bbox=[0.00,0.00,0.00]..[0.00,0.00,1.00] size=[0.00,0.00,1.00]\\n  tags: imported(2)\\nfeatures(tiny): size=[0.000,0.000,1.000] center=[0.000,0.000,0.500] sym=XYZ\",\"unit\":\"m\"}\n",
+   "",
+   []
+  ],
+  [
+   "inspect tiny.obj",
+   0,
+   "OK [ms]\n- tiny: V=4 F=2 WT=BAD NM=0 B=4 CW=BAD g=0 vol=0.000 bbox=[0.00,0.00,0.00]..[0.00,0.00,1.00] size=[0.00,0.00,1.00]\n  tags: imported(2)\nfeatures(tiny): size=[0.000,0.000,1.000] center=[0.000,0.000,0.500] sym=XYZ\n",
+   "",
+   []
+  ],
+  [
+   "inspect far_flat.obj --json",
+   0,
+   "{\"elapsed_ms\":0,\"features\":{\"bbox_max\":[1e+308,1.0,1.0],\"bbox_min\":[1e+308,-1.0,-1.0],\"center\":[null,0.0,0.0],\"cylinders\":[],\"planes\":[{\"area\":4.0,\"bbox_max\":[1e+308,1.0,1.0],\"bbox_min\":[1e+308,-1.0,-1.0],\"centroid\":[null,0.0,0.0],\"face_count\":1,\"normal\":[1.0,0.0,0.0],\"offset\":null,\"orientation\":\"+x\",\"span\":[0.0,2.0,2.0]}],\"size\":[0.0,2.0,2.0],\"surface_area\":4.0,\"symmetry\":[false,true,true],\"wall_thickness\":null},\"invariants\":{\"bbox_max\":[1e+308,1.0,1.0],\"bbox_min\":[1e+308,-1.0,-1.0],\"boundary_edges\":4,\"components\":1,\"consistent_winding\":true,\"degenerate_faces\":0,\"edges\":4,\"euler\":1,\"faces\":1,\"genus\":0,\"nan_verts\":0,\"non_manifold_edges\":0,\"non_manifold_verts\":0,\"signed_volume\":null,\"size\":[0.0,2.0,2.0],\"surface_area\":4.0,\"tags\":{\"imported\":1},\"tris\":2,\"verts\":4,\"volume\":null,\"watertight\":false},\"ok\":true,\"part\":\"far_flat\",\"text\":\"OK [ms]\\n- far_flat: V=4 F=1 WT=BAD NM=0 B=4 g=0 vol=inf bbox=[100000000000000001097906362944045541740492309677311846336810682903157585404911491537163328978494688899061249669721172515611590283743140088328307009198146046031271664502933027185697489699588559043338384466165001178426897626212945177628091195786707458122783970171784415105291802893207873272974885715430223118336.00,-1.00,-1.00]..[100000000000000001097906362944045541740492309677311846336810682903157585404911491537163328978494688899061249669721172515611590283743140088328307009198146046031271664502933027185697489699588559043338384466165001178426897626212945177628091195786707458122783970171784415105291802893207873272974885715430223118336.00,1.00,1.00] size=[0.00,2.00,2.00]\\n  tags: imported(1)\\nfeatures(far_flat): size=[0.000,2.000,2.000] center=[inf,0.000,0.000] sym=YZ\\n  planes(1):\\n    +x @ x=inf area=4.000 center=[inf,0.000,0.000] span=[0.000,2.000,2.000]\",\"unit\":\"m\"}\n",
+   "",
+   []
+  ],
+  [
+   "inspect no_volume.dae --json",
+   0,
+   "{\"elapsed_ms\":0,\"features\":{\"bbox_max\":[7.0,1.0,3.0],\"bbox_min\":[5.0,0.0,0.0],\"center\":[6.0,0.5,1.5],\"cylinders\":[],\"planes\":[{\"area\":6.708203932499369,\"bbox_max\":[7.0,1.0,3.0],\"bbox_min\":[5.0,0.0,0.0],\"centroid\":[6.0,0.5,1.5],\"face_count\":2,\"normal\":[-0.4472135954999579,-0.8944271909999159,0.0],\"offset\":-3.1304951684997055,\"orientation\":\"oblique\",\"span\":[2.0,1.0,3.0]},{\"area\":6.708203932499369,\"bbox_max\":[7.0,1.0,3.0],\"bbox_min\":[5.0,0.0,0.0],\"centroid\":[6.0,0.5,1.5],\"face_count\":2,\"normal\":[0.4472135954999579,-0.8944271909999159,0.0],\"offset\":2.23606797749979,\"orientation\":\"oblique\",\"span\":[2.0,1.0,3.0]},{\"area\":6.0,\"bbox_max\":[7.0,0.0,3.0],\"bbox_min\":[5.0,0.0,0.0],\"centroid\":[6.0,0.0,1.5],\"face_count\":2,\"normal\":[0.0,1.0,0.0],\"offset\":0.0,\"orientation\":\"+y\",\"span\":[2.0,0.0,3.0]},{\"area\":6.0,\"bbox_max\":[7.0,1.0,3.0],\"bbox_min\":[5.0,1.0,0.0],\"centroid\":[6.0,1.0,1.5],\"face_count\":2,\"normal\":[0.0,1.0,0.0],\"offset\":1.0,\"orientation\":\"+y\",\"span\":[2.0,0.0,3.0]},{\"area\":1.0,\"bbox_max\":[7.0,1.0,0.0],\"bbox_min\":[5.0,0.0,0.0],\"centroid\":[5.666666666666667,0.3333333333333333,0.0],\"face_count\":1,\"normal\":[0.0,0.0,1.0],\"offset\":0.0,\"orientation\":\"+z\",\"span\":[2.0,1.0,0.0]},{\"area\":1.0,\"bbox_max\":[7.0,1.0,3.0],\"bbox_min\":[5.0,0.0,3.0],\"centroid\":[5.666666666666667,0.6666666666666666,3.0],\"face_count\":1,\"normal\":[0.0,0.0,1.0],\"offset\":3.0,\"orientation\":\"+z\",\"span\":[2.0,1.0,0.0]},{\"area\":1.0,\"bbox_max\":[7.0,1.0,3.0],\"bbox_min\":[5.0,0.0,3.0],\"centroid\":[5.666666666666667,0.3333333333333333,3.0],\"face_count\":1,\"normal\":[0.0,0.0,-1.0],\"offset\":-3.0,\"orientation\":\"-z\",\"span\":[2.0,1.0,0.0]},{\"area\":1.0,\"bbox_max\":[7.0,1.0,0.0],\"bbox_min\":[5.0,0.0,0.0],\"centroid\":[5.666666666666667,0.6666666666666666,0.0],\"face_count\":1,\"normal\":[0.0,0.0,-1.0],\"offset\":0.0,\"orientation\":\"-z\",\"span\":[2.0,1.0,0.0]}],\"size\":[2.0,1.0,3.0],\"surface_area\":29.416407864998746,\"symmetry\":[true,true,true],\"wall_thickness\":{\"median\":0.37267799624996495,\"min\":0.33333333333333354,\"p01\":0.33333333333333354,\"samples\":5}},\"invariants\":{\"bbox_max\":[7.0,1.0,3.0],\"bbox_min\":[5.0,0.0,0.0],\"boundary_edges\":0,\"components\":1,\"consistent_winding\":true,\"degenerate_faces\":0,\"edges\":18,\"euler\":2,\"faces\":12,\"genus\":0,\"nan_verts\":0,\"non_manifold_edges\":0,\"non_manifold_verts\":0,\"signed_volume\":0.0,\"size\":[2.0,1.0,3.0],\"surface_area\":29.416407864998746,\"tags\":{\"imported\":12},\"tris\":12,\"verts\":8,\"volume\":0.0,\"watertight\":true},\"ok\":true,\"part\":\"no_volume\",\"text\":\"OK [ms]\\n- no_volume: V=8 F=12 WT=ok NM=0 B=0 g=0 vol=0.000 bbox=[5.00,0.00,0.00]..[7.00,1.00,3.00] size=[2.00,1.00,3.00]\\n  tags: imported(12)\\nfeatures(no_volume): size=[2.000,1.000,3.000] center=[6.000,0.500,1.500] sym=XYZ wall_min=0.333 wall_p01=0.333 wall_med=0.373\\n  planes(8) (top 6 of 8):\\n    oblique @ n=[-0.45,-0.89,0.00] d=-3.130 area=6.708 center=[6.000,0.500,1.500] span=[2.000,1.000,3.000]\\n    oblique @ n=[0.45,-0.89,0.00] d=2.236 area=6.708 center=[6.000,0.500,1.500] span=[2.000,1.000,3.000]\\n    +y @ y=0.000 area=6.000 center=[6.000,0.000,1.500] span=[2.000,0.000,3.000]\\n    +y @ y=1.000 area=6.000 center=[6.000,1.000,1.500] span=[2.000,0.000,3.000]\\n    +z @ z=0.000 area=1.000 center=[5.667,0.333,0.000] span=[2.000,1.000,0.000]\\n    +z @ z=3.000 area=1.000 center=[5.667,0.667,3.000] span=[2.000,1.000,0.000]\",\"unit\":\"m\"}\n",
+   "",
+   []
+  ],
+  [
+   "inspect tiny.obj/.",
+   0,
+   "OK [ms]\n- tiny: V=4 F=2 WT=BAD NM=0 B=4 CW=BAD g=0 vol=0.000 bbox=[0.00,0.00,0.00]..[0.00,0.00,1.00] size=[0.00,0.00,1.00]\n  tags: imported(2)\nfeatures(tiny): size=[0.000,0.000,1.000] center=[0.000,0.000,0.500] sym=XYZ\n",
+   "",
+   []
+  ],
+  [
+   "convert no_volume.dae. out.obj",
+   1,
+   "",
+   "ERR: unsupported format '.' (import: .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .fbx, .vox, .dxf, .svg, .blend; export: .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .vox, .dxf, .step, .stp, .svg, .png, .blend, .fbx)\n",
+   []
+  ]
+ ]
+}

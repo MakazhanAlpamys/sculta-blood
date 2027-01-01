@@ -1,0 +1,32 @@
+ledger one.log
+ledger one.log --json
+ledger one.log --schema-tokens 9223372036854775807
+ledger one.log --json --schema-tokens 9223372036854775807
+ledger one.log --schema-tokens 18446744073709551615 --skill-file skill.md
+ledger one.log --json --schema-tokens 18446744073709551615 --skill-file skill.md
+ledger one.log --vision-tokens-per-image 9223372036854775807
+ledger one.log --json --vision-tokens-per-image 9223372036854775807
+ledger one.log --transcript usage.log
+ledger one.log --json --transcript usage.log
+ledger pictures.log
+ledger pictures.log --json
+ledger pictures.log --schema-tokens 9223372036854775807
+ledger pictures.log --json --schema-tokens 9223372036854775807
+ledger pictures.log --schema-tokens 18446744073709551615 --skill-file skill.md
+ledger pictures.log --json --schema-tokens 18446744073709551615 --skill-file skill.md
+ledger pictures.log --vision-tokens-per-image 9223372036854775807
+ledger pictures.log --json --vision-tokens-per-image 9223372036854775807
+ledger pictures.log --transcript usage.log
+ledger pictures.log --json --transcript usage.log
+ledger three.log
+ledger three.log --json
+ledger three.log --schema-tokens 9223372036854775807
+ledger three.log --json --schema-tokens 9223372036854775807
+ledger three.log --schema-tokens 18446744073709551615 --skill-file skill.md
+ledger three.log --json --schema-tokens 18446744073709551615 --skill-file skill.md
+ledger three.log --vision-tokens-per-image 9223372036854775807
+ledger three.log --json --vision-tokens-per-image 9223372036854775807
+ledger three.log --transcript usage.log
+ledger three.log --json --transcript usage.log
+ledger one.log --skill-file -
+ledger one.log --transcript - --json

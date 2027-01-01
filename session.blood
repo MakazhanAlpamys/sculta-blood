@@ -3,8 +3,8 @@ namespace sculta
 /// Everything an evaluation can change except the meshes, which nothing overwrites.
 struct Savepoint {
     state: State
-    checkpoints: Map<str, State>
-    undo: Vec<State>
+    checkpoints: Map<str, u32>
+    undo: Vec<u32>
     revision: u64
 }
 
@@ -33,18 +33,22 @@ fn has_same_numbers(a: Map<str, f64>, b: Map<str, f64>) -> bool {
     true
 }
 
+/// Whether the settings of a scene are others than before, and whether its numbers are.
+fn State.settings_changed(s: State, old: State) -> (bool, bool) {
+    (s.unit != old.unit || s.pivot != old.pivot || s.smooth_deg != old.smooth_deg, !has_same_numbers(s.scalars, old.scalars))
+}
+
 /// Make a finished evaluation one step for `undo`, however many steps it took itself.
 fn Scene.commit(mut s: Scene, move p: Savepoint) {
     let left = s.undo.len()
     let popped = p.undo.len() - std.num.min(p.undo.len(), left)
     // A script that ran `undo` changed something only if it went on from there.
-    let from = if left < p.undo.len() { p.undo[left].clone() } else { p.state.clone() }
-    let is_reset = s.state.unit != from.unit || s.state.pivot != from.pivot || s.state.smooth_deg != from.smooth_deg
-    let is_edited = s.revision - p.revision > popped || is_reset || !has_same_numbers(s.state.scalars, from.scalars)
+    let (is_reset, has_numbers) = if left < p.undo.len() { s.state.settings_changed(s.past.states[p.undo[left].to_u64()]) } else { s.state.settings_changed(p.state) }
+    let is_edited = s.revision - p.revision > popped || is_reset || has_numbers
     if s.revision > p.revision || is_reset { s.revision = p.revision + 1 }
     if !is_edited { return }
     s.undo = move p.undo
-    s.undo.push(move p.state)
+    s.undo.push(s.past.add(move p.state))
     if s.undo.len() > MAX_UNDO { let _ = s.undo.remove(0) ?? return }
 }
 
@@ -96,7 +100,10 @@ fn Scene.why_not(mut s: Scene, src: str, deadline: u64) -> Option<str> needs { L
     let tol = s.chord_tol
     let is_capped = s.chord_capped
     let ridges = s.ridges.clone()
+    // A correction must not read files that the script itself did not get to.
+    let had_disk = std.mem.replace(mut s.disk.is_open, false)
     let done = try s.run(src, .Pipe)
+    s.disk.is_open = had_disk
     s.restore(move saved)
     s.ridges = move ridges
     s.chord_tol = tol
@@ -111,20 +118,58 @@ fn Scene.latest_tag(s: Scene) -> str fails { Fault } {
     tags[tags.len() - 1].clone()
 }
 
-/// Free the meshes that no state of the scene uses any more.
+/// Free the states and meshes that the scene does not use any more.
 fn Scene.sweep(mut s: Scene) {
-    let is_used = Vec.filled<bool>(s.meshes.items.len(), false)
-    s.state.mark_meshes(mut is_used)
-    for x in s.undo { x.mark_meshes(mut is_used) }
+    let is_used = Vec.filled<bool>(s.past.states.len(), false)
+    for at in s.undo { is_used[at.to_u64()] = true }
     for tag in s.checkpoints.keys_view() {
-        if s.checkpoints.get_view(tag) is .Some(x) { x.mark_meshes(mut is_used) }
+        if s.checkpoints.lookup(tag) is .Some(at) { is_used[at.to_u64()] = true }
     }
-    s.meshes.free.clear()
+    s.past.free.clear()
     for i in 0..is_used.len() {
+        if is_used[i] { continue }
+        s.past.states[i] = State.new()
+        s.past.free.push(i.to_u32())
+    }
+    s.sweep_from(0, Vec.filled<bool>(s.meshes.items.len(), false))
+}
+
+/// Free the meshes from `first` on that are not in `is_used` and that no state of the scene uses.
+fn Scene.sweep_from(mut s: Scene, first: u64, move is_used: Vec<bool>) {
+    s.state.mark_meshes(mut is_used)
+    for x in s.past.states { x.mark_meshes(mut is_used) }
+    s.meshes.free = s.meshes.free.filter { id => id.to_u64() < first }
+    for i in first..is_used.len() {
         if is_used[i] { continue }
         s.meshes.items[i] = Mesh.new()
         s.meshes.named[i] = false
         s.meshes.free.push(i.to_u32())
+    }
+    s.meshes.fresh = 0
+}
+
+/// After so many bytes of new meshes a script gives back those that it has replaced.
+const FRESH_BYTES: u64 = 16_777_216
+
+/// Free what the statements so far have left behind. The meshes from before the script stay, as the
+/// scene goes back to them after an error.
+fn Eval.tidy(mut e: Eval) {
+    if e.scene.meshes.fresh < FRESH_BYTES { return }
+    let is_used = Vec.filled<bool>(e.scene.meshes.items.len(), false)
+    for name in e.vars.keys_view() {
+        if e.vars.get_view(name) is .Some(v) { v.mark_meshes(mut is_used) }
+    }
+    for x in e.locals { x.val.mark_meshes(mut is_used) }
+    e.scene.sweep_from(e.first_mesh, move is_used)
+}
+
+fn Val.mark_meshes(v: Val, mut is_used: Vec<bool>) {
+    match v {
+        .Mesh(id) => { is_used[id.to_u64()] = true }
+        .List(xs) => {
+            for x in xs { x.mark_meshes(mut is_used) }
+        }
+        _ => {}
     }
 }
 

@@ -1,0 +1,194 @@
+{
+ "exit": 1,
+ "runs": [
+  [
+   "eval path_00.scr",
+   0,
+   "OK [ms] parts=1\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=3.000 bbox=[-1.50,-0.50,-0.50]..[1.50,0.50,0.50] size=[3.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +a (vol=3.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval path_00.scr --allow-import-dir .",
+   0,
+   "OK [ms] parts=1\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=3.000 bbox=[-1.50,-0.50,-0.50]..[1.50,0.50,0.50] size=[3.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +a (vol=3.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval path_01.scr",
+   0,
+   "OK [ms] parts=1\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=3.000 bbox=[-1.50,-0.50,-0.50]..[1.50,0.50,0.50] size=[3.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +a (vol=3.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval path_01.scr --allow-import-dir .",
+   0,
+   "OK [ms] parts=1\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=3.000 bbox=[-1.50,-0.50,-0.50]..[1.50,0.50,0.50] size=[3.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +a (vol=3.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval path_02.scr",
+   0,
+   "OK [ms] parts=1\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=3.000 bbox=[-1.50,-0.50,-0.50]..[1.50,0.50,0.50] size=[3.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +a (vol=3.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval path_02.scr --allow-import-dir .",
+   0,
+   "OK [ms] parts=1\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=3.000 bbox=[-1.50,-0.50,-0.50]..[1.50,0.50,0.50] size=[3.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +a (vol=3.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval path_03.scr",
+   0,
+   "OK [ms] parts=1\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=3.000 bbox=[-1.50,-0.50,-0.50]..[1.50,0.50,0.50] size=[3.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +a (vol=3.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval path_03.scr --allow-import-dir .",
+   0,
+   "OK [ms] parts=1\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=3.000 bbox=[-1.50,-0.50,-0.50]..[1.50,0.50,0.50] size=[3.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +a (vol=3.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval path_04.scr",
+   0,
+   "OK [ms] parts=1\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=3.000 bbox=[-1.50,-0.50,-0.50]..[1.50,0.50,0.50] size=[3.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +a (vol=3.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval path_04.scr --allow-import-dir .",
+   0,
+   "OK [ms] parts=1\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=3.000 bbox=[-1.50,-0.50,-0.50]..[1.50,0.50,0.50] size=[3.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +a (vol=3.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval path_05.scr",
+   0,
+   "OK [ms] parts=1\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=3.000 bbox=[-1.50,-0.50,-0.50]..[1.50,0.50,0.50] size=[3.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +a (vol=3.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval path_05.scr --allow-import-dir .",
+   0,
+   "OK [ms] parts=1\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=3.000 bbox=[-1.50,-0.50,-0.50]..[1.50,0.50,0.50] size=[3.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +a (vol=3.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval path_06.scr",
+   0,
+   "OK [ms] parts=1\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=3.000 bbox=[-1.50,-0.50,-0.50]..[1.50,0.50,0.50] size=[3.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +a (vol=3.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval path_06.scr --allow-import-dir .",
+   0,
+   "OK [ms] parts=1\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=3.000 bbox=[-1.50,-0.50,-0.50]..[1.50,0.50,0.50] size=[3.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +a (vol=3.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval path_07.scr",
+   0,
+   "OK [ms] parts=1\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=3.000 bbox=[-1.50,-0.50,-0.50]..[1.50,0.50,0.50] size=[3.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +a (vol=3.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval path_07.scr --allow-import-dir .",
+   0,
+   "OK [ms] parts=1\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=3.000 bbox=[-1.50,-0.50,-0.50]..[1.50,0.50,0.50] size=[3.00,1.00,1.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +a (vol=3.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval path_08.scr",
+   1,
+   "",
+   "ERR: line 1: load_csv(): cannot read '../47-edges/../47-edges/t.csv': The system cannot find the path specified. (os error 3)\n",
+   []
+  ],
+  [
+   "eval path_08.scr --allow-import-dir .",
+   1,
+   "",
+   "ERR: line 1: load_csv(): cannot resolve import path '../47-edges/../47-edges/t.csv': The system cannot find the path specified. (os error 3)\n",
+   []
+  ],
+  [
+   "eval path_09.scr",
+   1,
+   "",
+   "ERR: line 1: load_csv(): cannot read '': The system cannot find the path specified. (os error 3)\n",
+   []
+  ],
+  [
+   "eval path_09.scr --allow-import-dir .",
+   1,
+   "",
+   "ERR: line 1: load_csv(): cannot resolve import path '': The system cannot find the path specified. (os error 3)\n",
+   []
+  ],
+  [
+   "eval path_10.scr",
+   1,
+   "",
+   "ERR: line 1: load_csv(): cannot read '...': The system cannot find the path specified. (os error 3)\n",
+   []
+  ],
+  [
+   "eval path_11.scr",
+   1,
+   "",
+   "ERR: line 1: load_csv(): cannot read 't.csv/': The directory name is invalid. (os error 267)\n",
+   []
+  ],
+  [
+   "eval path_11.scr --allow-import-dir .",
+   1,
+   "",
+   "ERR: line 1: load_csv(): cannot resolve import path 't.csv/': The directory name is invalid. (os error 267)\n",
+   []
+  ],
+  [
+   "eval path_12.scr",
+   1,
+   "",
+   "ERR: line 1: load_csv(): cannot read '..': Access is denied. (os error 5)\n",
+   []
+  ],
+  [
+   "eval path_13.scr",
+   1,
+   "",
+   "ERR: line 1: load_csv(): cannot read '.': Access is denied. (os error 5)\n",
+   []
+  ],
+  [
+   "eval inc.scr",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6.000 bbox=[-0.50,-1.00,-1.50]..[0.50,1.00,1.50] size=[1.00,2.00,3.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6.000)\n",
+   "",
+   []
+  ],
+  [
+   "eval inc.scr --fs-root .",
+   0,
+   "OK [ms] parts=1\n- b: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=6.000 bbox=[-0.50,-1.00,-1.50]..[0.50,1.00,1.50] size=[1.00,2.00,3.00]\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\ndiff: +b (vol=6.000)\n",
+   "",
+   []
+  ]
+ ]
+}

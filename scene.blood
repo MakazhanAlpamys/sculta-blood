@@ -54,9 +54,12 @@ pub struct Meshes {
     apart: Vec<bool>
     /// Places that nothing refers to any more.
     free: Vec<u32>
+    /// About how many bytes of meshes came since the last time that unused ones were freed.
+    fresh: u64 = 0
 }
 
 pub fn Meshes.put(mut s: Meshes, move m: Mesh) -> u32 {
+    s.fresh += m.weight()
     if s.free.len() > 0 {
         let id = s.free[s.free.len() - 1]
         s.free.truncate(s.free.len() - 1)
@@ -143,11 +146,32 @@ pub struct State {
     lamps: Vec<Lamp>
 }
 
+/// States that a scene can go back to. They do not change, so others refer to them by number.
+pub struct Past {
+    states: Vec<State>
+    /// Places that nothing refers to any more.
+    free: Vec<u32>
+}
+
+fn Past.add(mut p: Past, move s: State) -> u32 {
+    let last = p.free.len()
+    if last > 0 {
+        let at = p.free[last - 1]
+        p.free.truncate(last - 1)
+        p.states[at.to_u64()] = move s
+        return at
+    }
+    p.states.push(move s)
+    (p.states.len() - 1).to_u32()
+}
+
 pub struct Scene {
     pub state: State
     pub meshes: Meshes
-    pub checkpoints: Map<str, State>
-    pub undo: Vec<State>
+    /// The states to go back to: under a name, and before the last evaluations. Numbers in `past`.
+    pub checkpoints: Map<str, u32>
+    pub undo: Vec<u32>
+    past: Past
     pub strict: bool
     pub warnings: Vec<str>
     pub notes: Vec<str>
@@ -174,8 +198,8 @@ pub struct Scene {
 const MAX_FACES: u64 = 200_000
 pub const MAX_STATEMENTS: u64 = 4096
 
-pub fn Scene.new() -> Scene {
-    let state = State {
+fn State.new() -> State {
+    State {
         parts: []
         sets: []
         order: []
@@ -192,10 +216,14 @@ pub fn Scene.new() -> Scene {
         cameras: []
         lamps: []
     }
+}
+
+pub fn Scene.new() -> Scene {
     Scene {
-        state
+        state: State.new()
         meshes: Meshes { items: [], named: [], apart: [], free: [] }
         checkpoints: Map.new()
+        past: Past { states: [], free: [] }
         undo: []
         strict: true
         warnings: []
@@ -232,11 +260,13 @@ fn Scene.forget_messages(mut s: Scene) {
 
 /// Where `name` is in the sorted parts, or where it would go.
 fn Scene.slot(s: Scene, name: str) -> (u64, bool) {
-    for i in 0..s.state.parts.len() {
-        if s.state.parts[i].name == name { return (i, true) }
-        if s.state.parts[i].name > name { return (i, false) }
+    let lo: u64 = 0
+    let hi = s.state.parts.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if s.state.parts[mid].name < name { lo = mid + 1 } else { hi = mid }
     }
-    (s.state.parts.len(), false)
+    (lo, lo < s.state.parts.len() && s.state.parts[lo].name == name)
 }
 
 pub fn Scene.find(s: Scene, name: str) -> Option<u32> {
@@ -424,7 +454,7 @@ pub fn Scene.checkpoint(mut s: Scene, tag: str) {
         let oldest = s.checkpoints.keys_view()[0].clone()
         let _ = s.checkpoints.shift_remove(oldest)
     }
-    s.checkpoints.insert(tag.clone(), s.state.clone())
+    s.checkpoints.insert(tag.clone(), s.past.add(s.state.clone()))
 }
 
 pub fn Scene.rollback(mut s: Scene, tag: str) fails { Fault } {
@@ -433,7 +463,8 @@ pub fn Scene.rollback(mut s: Scene, tag: str) fails { Fault } {
         tags.sort()
         fail fault("unknown checkpoint '$tag'${if tags.is_empty() { "" } else { " (existing checkpoints: ${std.text.join(tags, ", ")})" }}")
     }
-    s.undo.push(std.mem.replace(mut s.state, move saved))
+    let now = std.mem.replace(mut s.state, s.past.states[saved.to_u64()].clone())
+    s.undo.push(s.past.add(move now))
     s.revision += 1
     s.forget_messages()
 }
@@ -441,7 +472,7 @@ pub fn Scene.rollback(mut s: Scene, tag: str) fails { Fault } {
 /// Return to the state before the last evaluation. Answers whether there was one.
 pub fn Scene.undo_last(mut s: Scene) -> bool {
     let saved = s.undo.pop() catch { NotFound => return false }
-    s.state = move saved
+    s.state = s.past.states[saved.to_u64()].clone()
     s.revision += 1
     s.forget_messages()
     true

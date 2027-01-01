@@ -1,0 +1,27 @@
+eval path_00.scr
+eval path_00.scr --allow-import-dir .
+eval path_01.scr
+eval path_01.scr --allow-import-dir .
+eval path_02.scr
+eval path_02.scr --allow-import-dir .
+eval path_03.scr
+eval path_03.scr --allow-import-dir .
+eval path_04.scr
+eval path_04.scr --allow-import-dir .
+eval path_05.scr
+eval path_05.scr --allow-import-dir .
+eval path_06.scr
+eval path_06.scr --allow-import-dir .
+eval path_07.scr
+eval path_07.scr --allow-import-dir .
+eval path_08.scr
+eval path_08.scr --allow-import-dir .
+eval path_09.scr
+eval path_09.scr --allow-import-dir .
+eval path_10.scr
+eval path_11.scr
+eval path_11.scr --allow-import-dir .
+eval path_12.scr
+eval path_13.scr
+eval inc.scr
+eval inc.scr --fs-root .

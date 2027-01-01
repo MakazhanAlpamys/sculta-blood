@@ -349,5 +349,5 @@ fn spec_text(args: [str]) -> str fails { Misuse } {
         i += 1
     }
     if topic is .Some(name) { return spec_topic(name) catch { Fault { msg, .. } => fail Misuse { why: msg } } }
-    if is_grammar { SPEC_GBNF } else if dialect == .Compact { SPEC_COMPACT } else { SPEC }
+    if is_grammar { "$SPEC_GBNF\n" } else if dialect == .Compact { SPEC_COMPACT } else { SPEC }
 }

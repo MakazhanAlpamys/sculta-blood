@@ -1,0 +1,2 @@
+r = load_csv("t.csv ")
+a = box(len(r) + 1, 1, 1)

@@ -208,6 +208,8 @@ Speed (wall time in ms, best of 3 to 5 runs, upstream uses several threads):
 | `lint`, 400 copies that overlap | 15 | 29 |
 | `lint --report-disjoint`, 4096 pairs | 8 | 7 |
 | session: 50 small edits next to a plate with 81 holes | 46 | 71 |
+| session: 20 calls in a scene with 2000 parts | 131 | 103 |
+| boolean with 500 touching cylinders that fails after all retries | 13058 | 21712 |
 | session: 20 changed plates with 81 holes | 694 | 1206 |
 | session: 9 previews | 119 | 184 |
 | session: 20,000 pings | 51 | 65 |
@@ -323,7 +325,21 @@ Done, with corpus folder and kind of `fuzz.py`:
 - `lint` looks for the distance of two parts in two trees at once (`Block.gap_sq`), and only as far as it matters, as upstream
   does. With parts inside each other this is up to 40 times as fast as before.
 
+- A last hunt (`47-edges`): 19 testers, each with one area of phase 6, compared about 80,000 inputs of their own. Found and
+  fixed: the order in which two wrong arguments are reported, `noise` beyond 2^63, group of a part without a name, leftovers of
+  slivers in STEP files, parts of no volume that turn inside out when `convert` turns them, corrections that read files, sums
+  beyond 2^64 in `ledger`, paths such as `none/../a.csv` and `a.csv.` (`native_path`), and the following.
+- A script gives back replaced meshes after every 16 MB (`Eval.tidy`): 1200 booleans on one part took 916 MB, now 36.
+- States for `undo` and checkpoints are kept once and referred to by number (`Past`). Before, every call copied all of them.
+- Trap: `f(if c { a.cloud } else { other })` copies the whole struct. One in a loop (`agreed_splits`) made booleans that
+  fail on 500 touching tools 5 times as slow. Write `if c { f(a.cloud) } else { f(other) }`.
+
 Known differences of phase 6:
+- `map_surface(...)` that is not behind a `|` never ends in upstream. We say what is missing.
+- Paths: names with a stream (`a.csv::$DATA`, `x:y.stl`), devices (`NUL`) and `C:name` are refused or read otherwise. With
+  `--root` we also refuse to write names that end with a dot.
+- Triangles with sides above 1e77 have no area in 64 bits: the sign of zeros in the normals of a GLB, and how many corners
+  share one, can differ. A `.dxf` with an outline of such a size can fail with another message.
 - Booleans of parts that are 1e13 times as large as their thinnest side or as the tool: one program may refuse the result as
   lost where the other returns it (4 of 400 scripts made for this case). Coordinates have no digits left there.
 - The sign of a zero in the bounding box of `--json`, where some vertices have 0 and others -0 (8 of 6000 mirrored parts that

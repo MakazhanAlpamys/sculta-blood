@@ -29,8 +29,8 @@ fn Scene.warn_of_loss(mut s: Scene, lost: [str], ctx: str) { if lost.len() > 0 {
 /// The bytes of a model and where it is.
 fn Disk.read_model(d: Disk, path: str) -> (Vec<u8>, str) needs { std.sys.Fs } fails { Fault } {
     let at = d.find(path)?
-    let shown = if d.folder is .None && d.roots.is_empty() { path.clone() } else { long_path(at) }
-    let bytes = std.sys.Fs.read(at) catch { std.sys.IoError { kind, .. } => fail fault("read $shown: ${failure_text(kind, at)}") }
+    let shown = if d.is_limited() { long_path(at) } else { path.clone() }
+    let bytes = read_file(at) catch { std.sys.IoError { kind, .. } => fail fault("read $shown: ${failure_text(kind, at)}") }
     (bytes, at)
 }
 
@@ -73,11 +73,15 @@ fn Scene.read_gltf(mut s: Scene, doc: GltfDoc, wishes: GltfWishes) -> LoadedScen
     LoadedScene { parts, frames: walk.frames ?? Map.new(), lost: g.lost.clone() }
 }
 
+/// The extension that tells the format, in small letters.
+fn model_extension(path: str) -> str { std.text.ascii_lower_str(std.path.extension_in(std.path.host_flavor(), without_end(path)) ?? "") }
+
 /// A model file as one mesh. Only glTF and 3MF are brought into the unit of the scene; the numbers of other files are taken as they are.
 fn Scene.load_mesh(mut s: Scene, path: str, y_up: Option<bool>, ctx: str) -> Mesh needs { Libm, std.sys.Fs } fails { Fault } {
     let flavor = std.path.host_flavor()
-    let ext = std.text.ascii_lower_str(std.path.extension_in(flavor, path) ?? "")
     let (bytes, at) = s.disk.read_model(path)?
+    let ext = model_extension(path)
+    if !(ext is "glb" | "gltf" | "3mf") && s.disk.is_limited() { ext = model_extension(at) }
     match ext {
         "glb" | "gltf" => {
             let doc = if ext == "glb" { GltfDoc.read_glb(bytes, s.disk.max_bytes)? } else { GltfDoc.read_json(bytes, std.path.parent_in(flavor, at) ?? "", s.disk.max_bytes)? }

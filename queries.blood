@@ -53,7 +53,10 @@ fn Eval.scatter(mut e: Eval, a: Args) -> Vec<Val> needs { Libm } fails { Fault }
     if count > MAX_BATCH { fail fault("$ctx: scatter count $count exceeds limit ($MAX_BATCH)") }
     let seed = seed_arg(a.num_or(2, ["seed"], 0.0)?, "seed", ctx)?.max(0.0).to_u64()
     let pick = FaceSel.All
-    if a.arg(3, ["faces", "tag"]) is .Some(f) { pick = FaceSel.parse(f.as_text(ctx)?) catch { Fault { msg, .. } => fail fault("$ctx: $msg") } }
+    if a.arg(3, ["faces", "tag"]) is .Some(f) {
+        let words = f.as_text(ctx)?
+        pick = FaceSel.parse(words) catch { Fault { msg, .. } => fail fault("$ctx: $msg") }
+    }
     let points = e.scene.meshes.at(id).scattered(count, seed, pick) catch { BadShape { why } => fail shape_fault(ctx, why) }
     points.map({ p => Val.of_point(p) })
 }

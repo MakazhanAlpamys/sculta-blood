@@ -189,11 +189,11 @@ fn Eval.change(mut e: Eval, op: str, id: u32, a: Args, op_id: u32, line: u64) ->
         }
         "align" => {
             let .Some(v) = a.arg(0, ["axis"]) else { fail fault("$ctx: missing axis") }
-            let axis = axis_index(v.as_text(ctx)?, "align", ctx)?
+            let word = axis_word(v, ctx)?
             let mode = if a.arg(1, ["mode"]) is .Some(t) { t.as_text(ctx)? } else { "min" }
             let to = a.num_or(2, ["val", "to"], 0.0)?
             let m = e.scene.meshes.take(id)
-            m.align(axis, mode, to, ctx)?
+            m.align(word, mode, to, ctx)?
             m
         }
         "on" | "place_on" => {
@@ -273,8 +273,9 @@ fn Eval.change(mut e: Eval, op: str, id: u32, a: Args, op_id: u32, line: u64) ->
         }
         "mirror" => {
             let .Some(v) = a.pos_first(0, ["axis"]) else { fail fault("$ctx: missing axis") }
+            let word = axis_word(v, ctx)?
             let joins = a.flag_or(1, ["union"], true)?
-            let axis = axis_index(v.as_text(ctx)?, "mirror", ctx)?
+            let axis = axis_index(word, "mirror", ctx)?
             let m = e.scene.meshes.take(id)
             let half = m.clone()
             half.scale(v3(if axis == 0 { -1.0 } else { 1.0 }, if axis == 1 { -1.0 } else { 1.0 }, if axis == 2 { -1.0 } else { 1.0 }))
@@ -421,8 +422,14 @@ fn Args.copies(a: Args, op: str) -> u64 fails { Fault } {
 }
 
 /// 0, 1 or 2 for the axis that a word starts with.
-fn axis_index(word: str, op: str, ctx: str) -> u8 fails { Fault } {
+fn axis_word(v: Val, ctx: str) -> str fails { Fault } {
+    let word = v.as_text(ctx)?
     if word.is_empty() { fail fault("$ctx: invalid axis '' (use x, y, z)") }
+    word
+}
+
+/// The number of the axis that a word from `axis_word` begins with.
+fn axis_index(word: str, op: str, ctx: str) -> u8 fails { Fault } {
     match std.text.ascii_lower_str(chars_of(word)[0]) {
         "x" => 0
         "y" => 1
@@ -432,9 +439,10 @@ fn axis_index(word: str, op: str, ctx: str) -> u8 fails { Fault } {
 }
 
 /// Move one side or the middle of the box around a mesh to `to`.
-fn Mesh.align(mut m: Mesh, axis: u8, mode: str, to: f64, ctx: str) fails { Fault } {
+fn Mesh.align(mut m: Mesh, word: str, mode: str, to: f64, ctx: str) fails { Fault } {
     let b = m.bounds()
     if !b.is_valid() { return }
+    let axis = axis_index(word, "align", ctx)?
     let lo = b.min.on(axis)
     let hi = b.max.on(axis)
     let from = match std.text.ascii_lower_str(mode) {

@@ -3,19 +3,27 @@ namespace sculta
 /// Why an operation on a file failed, in the words of the system.
 fn failure_text(kind: std.sys.IoKind, path: str) -> str needs { std.sys.Fs } {
     let is_windows = std.path.host_flavor() is .Windows
+    if is_windows && path.len() > 1 && is_separator(path.byte(path.len() - 1)) && is_file(path[0..path.len() - 1]) { return "The directory name is invalid. (os error 267)" }
     match kind {
         .NotFound => {
             if !is_windows { return "No such file or directory (os error 2)" }
             let folder = std.path.parent_in(std.path.host_flavor(), path) ?? ""
-            let has_folder = folder.is_empty() || is_folder(folder)
+            let has_folder = !path.is_empty() && (folder.is_empty() || is_folder(folder))
             if has_folder { "The system cannot find the file specified. (os error 2)" } else { "The system cannot find the path specified. (os error 3)" }
         }
         .NotDir => if is_windows { "The system cannot find the path specified. (os error 3)" } else { "Not a directory (os error 20)" }
+        .IsDir if is_windows && is_separator(path.byte(path.len() - 1)) => "The system cannot find the path specified. (os error 3)"
+        .Invalid if is_windows => "The system cannot find the path specified. (os error 3)"
         .IsDir => if is_windows { "Access is denied. (os error 5)" } else { "Is a directory (os error 21)" }
         .Denied => if is_windows { "Access is denied. (os error 5)" } else { "Permission denied (os error 13)" }
         .Exists => if is_windows { "Cannot create a file when that file already exists. (os error 183)" } else { "File exists (os error 17)" }
         _ => kind.message()
     }
+}
+
+fn is_file(path: str) -> bool needs { std.sys.Fs } {
+    let st = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => return false }
+    st.kind == .File
 }
 
 /// Much faster than `std.sys.Fs.write` for large files.
@@ -38,3 +46,53 @@ fn append_line(path: str, line: str) needs { std.sys.Fs } fails { std.sys.IoErro
 fn make_folder_of(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     if std.path.parent_view_in(std.path.host_flavor(), path) is .Some(folder) && !folder.is_empty() { std.sys.Fs.make_dir_all(folder.to_owned())? }
 }
+
+fn is_separator(b: u8) -> bool { b == '/' || b == '\\' }
+
+/// A path without `/` and `/.` at the end.
+fn without_end(path: str) -> str {
+    let end = path.len()
+    while end > 1 && (is_separator(path.byte(end - 1)) || (path.byte(end - 1) == '.' && is_separator(path.byte(end - 2)))) { end -= 1 }
+    path[0..end].clone()
+}
+
+/// A path as Windows reads it: `..` takes back the name before it, whether that exists or not, and
+/// dots and spaces at the end do not count. Other systems get the path as it is.
+fn native_path(path: str) -> str {
+    let n = path.len()
+    if !(std.path.host_flavor() is .Windows) || n == 0 || (n > 1 && is_separator(path.byte(0)) && is_separator(path.byte(1))) { return path.clone() }
+    let names = Vec.new<str>()
+    let is_here = false
+    let from: u64 = 0
+    while from <= n {
+        let end = from
+        while end < n && !is_separator(path.byte(end)) { end += 1 }
+        let name = path[from..end]
+        let is_last = end == n
+        from = end + 1
+        if name.is_empty() || name == "." {
+            is_here = true
+            continue
+        }
+        if name == ".." {
+            is_here = true
+            let last = if names.is_empty() { if is_separator(path.byte(0)) { "/" } else { ".." } } else { names[names.len() - 1].clone() }
+            if last == ".." { names.push("..") } else if last != "/" && !(names.len() == 1 && last.ends_with(":")) { let _ = names.pop() ?? "" }
+            continue
+        }
+        let keep = name.len()
+        if is_last {
+            while keep > 0 && (name.byte(keep - 1) == '.' || name.byte(keep - 1) == ' ') { keep -= 1 }
+        } else if name.ends_with(".") && !name.ends_with("..") {
+            keep -= 1
+        }
+        if keep > 0 { names.push(name[0..keep].clone()) }
+    }
+    let out = if is_separator(path.byte(0)) { "/" } else { "" }
+    out.push(std.text.join(names, "/"))
+    if names.len() == 1 && names[0].ends_with(":") || (is_separator(path.byte(n - 1)) && !names.is_empty()) { out.push("/") }
+    if out.is_empty() && is_here { "." } else { out }
+}
+
+/// The contents of a file, whose path may be written in any way that the system takes.
+fn read_file(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.read(native_path(path))? }

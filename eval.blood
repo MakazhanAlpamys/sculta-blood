@@ -68,6 +68,8 @@ pub struct Eval {
     group: Option<(str, Option<Pivot>)>
     /// The last statement was `name = selector`: its line, the name and the selector.
     selector_only: Option<(u64, str, str)>
+    /// The meshes before this one were there before the script.
+    first_mesh: u64 = 0
 }
 
 /// What messages call the result of the current statement.
@@ -175,6 +177,7 @@ fn Eval.scan(e: Eval, at: u64, stops: fn(Tok) -> bool) -> u64 {
 /// Run a script. The parts and messages stay in `e.scene`.
 pub fn Eval.run(mut e: Eval, src: str) needs { Libm, std.sys.Fs } fails { Fault } {
     e.pos = e.toks.len()
+    e.first_mesh = e.scene.meshes.items.len()
     tokenize(src, mut e.names, mut e.toks)?
     e.run_statements()?
     e.check_selector_only()?
@@ -196,6 +199,7 @@ fn Eval.run_statements(mut e: Eval) needs { Libm, std.sys.Fs } fails { Fault } {
             fail fault("script exceeds maximum statement limit ($MAX_STATEMENTS). Use list comprehensions, at=[...], inst(), or split across multiple eval calls")
         }
         e.statement()?
+        if e.including.is_empty() { e.tidy() }
         if !(e.peek() is .Newline | .Eof) {
             fail e.stray("after end of statement (one statement per line, or separate with ';')")
         }
@@ -230,6 +234,8 @@ fn Eval.statement(mut e: Eval) needs { Libm, std.sys.Fs } fails { Fault } {
     let v = e.expr()?
     if v is .Mesh(id) {
         if e.scene.last_part() is .None {
+            // `| group(...)` counts only for a part with a name.
+            e.group = .None
             e.store("result", id, line)?
         } else {
             e.refuse_discarded(start, line)?

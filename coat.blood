@@ -34,7 +34,8 @@ fn Eval.call_lambda(mut e: Eval, l: Lambda, args: [Val], line: u64) -> Val needs
 /// Which faces `faces=` or `tag=` picks; all without them.
 fn Mesh.marked_faces(m: Mesh, v: Option<view Val>, ctx: str) -> Vec<bool> needs { Libm } fails { Fault } {
     let .Some(given) = v else { return Vec.filled<bool>(m.faces.len(), true) }
-    let pick = FaceSel.parse(given.as_text(ctx)?) catch { Fault { msg, .. } => fail fault("$ctx: $msg") }
+    let words = given.as_text(ctx)?
+    let pick = FaceSel.parse(words) catch { Fault { msg, .. } => fail fault("$ctx: $msg") }
     let b = m.bounds()
     let out = Vec.with_capacity<bool>(m.faces.len())
     for f in 0..m.faces.len() { out.push(m.picks(f, pick, b)) }
@@ -352,7 +353,10 @@ fn Eval.dye(mut e: Eval, a: Args) -> Dye fails { Fault } {
     c.ambient = a.key32("ambient", 0.35)?
     if a.key(["steps"]) is .Some(v) { c.steps = count_of(v.as_num(ctx)?, ctx)? }
     c.ao = a.key32("ao", 0.0)?
-    if a.key(["faces"]) is .Some(v) { let _ = FaceSel.parse(v.as_text(ctx)?) catch { Fault { msg, .. } => fail fault("$ctx: $msg") } }
+    if a.key(["faces"]) is .Some(v) {
+        let words = v.as_text(ctx)?
+        let _ = FaceSel.parse(words) catch { Fault { msg, .. } => fail fault("$ctx: $msg") }
+    }
     c.multiplies = a.flag_key("multiply", false)?
     if !(c.ambient >= 0.0 && c.ambient <= 1.0) { fail fault("$ctx: vcolor: ambient must be in [0, 1] (got ${num32(c.ambient)})") }
     if !(c.ao >= 0.0 && c.ao <= 1.0) { fail fault("$ctx: vcolor: ao must be in [0, 1] (got ${num32(c.ao)})") }

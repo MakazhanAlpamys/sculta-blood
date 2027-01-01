@@ -1,0 +1,1 @@
+a = box(2) + sphere(0.8) | mat("t", color=(1, 0, 0))

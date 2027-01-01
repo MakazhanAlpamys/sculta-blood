@@ -92,3 +92,32 @@ test "two trees give the same distance as all pairs" {
         assert gaps_of("a = sphere(1)\nb = sphere(1) | move(1, 0, 0)") == (0.0, 0.0)
     }
 }
+
+test "a script gives back the meshes that it has replaced" {
+    provide { std.sys.MemFs, Libm } {
+        let src = "a = sphere(9, segs=96, rings=48)\nkept = [box(1, 1, 1), sphere(1)]\n"
+        for _ in 0..90 { src.push("a = a | move(1, 0, 0)\n") }
+        src.push("b = kept[1] | add(box(1, 1, 3))\n")
+        let s = scene_of(src)
+        let weight: u64 = 0
+        for m in s.meshes.items { weight += m.weight() }
+        assert s.state.parts.len() == 2 && weight < 2 * FRESH_BYTES
+        // Later meshes take the places of those that are gone.
+        assert s.meshes.items.len() < 80
+    }
+}
+
+test "states to go back to are kept once" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, Libm } {
+        let v = new_server()
+        for i in 0..70 { let _ = used(mut v, "eval", "{\"code\":\"x = $i\"}") }
+        assert v.scene.undo.len() == MAX_UNDO
+        let most = v.scene.past.states.len()
+        let _ = used(mut v, "tx", "{\"action\":\"checkpoint\",\"tag\":\"t\"}")
+        for _ in 0..9 { let _ = used(mut v, "tx", "{\"action\":\"undo\"}") }
+        assert v.scene.undo.len() == MAX_UNDO - 9 && v.scene.past.states.len() <= most + 1
+        assert v.scene.state.scalars.lookup("x") == .Some(60.0)
+        let _ = used(mut v, "tx", "{\"action\":\"rollback\",\"tag\":\"t\"}")
+        assert v.scene.state.scalars.lookup("x") == .Some(69.0)
+    }
+}

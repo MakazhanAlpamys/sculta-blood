@@ -305,7 +305,8 @@ fn Shell.agreed_splits(m: Shell, j: Joints, r: Reach, old_ends: [u32], is_new: [
             continue
         }
         let t = m.tris[f]
-        let cut = m.find_split(t, [true, true, true], j, if is_new[f] { j.ends } else { late_cloud }, r, Set.new(), mut probe)
+        // An `if` inside of the call would copy the whole cloud.
+        let cut = if is_new[f] { m.find_split(t, [true, true, true], j, j.ends, r, Set.new(), mut probe) } else { m.find_split(t, [true, true, true], j, late_cloud, r, Set.new(), mut probe) }
         if cut is .Some(c) {
             let u = t[c.side]
             let v = t[NEXT[c.side]]
@@ -366,6 +367,7 @@ fn Shell.conform(mut m: Shell, seam: Seam) -> bool {
         for v in 0..is_end.len() {
             if is_end[v] { ends.push(v.to_u32()) }
         }
+        ends.sort_by { a, b => order_key(m.at(a).x).cmp(order_key(m.at(b).x)) }
         let did_split = false
         for f in 0..m.tris.len() {
             let t = m.tris[f]
@@ -383,7 +385,8 @@ fn Shell.conform(mut m: Shell, seam: Seam) -> bool {
     changed
 }
 
-/// Split side `i` of triangle `f` at the vertices in `ends` that lie on it up to rounding.
+/// Split side `i` of triangle `f` at the vertices in `ends` that lie on it up to rounding. They are
+/// sorted by x.
 fn Shell.split_exact(mut m: Shell, f: u64, i: u64, ends: [u32]) -> bool {
     let t = m.tris[f]
     let c = t[PREV[i]]
@@ -392,9 +395,20 @@ fn Shell.split_exact(mut m: Shell, f: u64, i: u64, ends: [u32]) -> bool {
     let len_sq = ab.len_sq()
     if len_sq <= 0.0 { return false }
     let hits: Vec<(f64, u32)> = []
-    for v in ends {
+    let slack = 1e-8 * len_sq.sqrt() + 1e-12 * (a.x.abs() + ab.x.abs())
+    let least = a.x + ab.x.min(0.0) - slack
+    let most = a.x + ab.x.max(0.0) + slack
+    let from: u64 = 0
+    let to = ends.len()
+    while from < to {
+        let mid = (from + to) / 2
+        if m.at(ends[mid]).x < least { from = mid + 1 } else { to = mid }
+    }
+    for k in from..ends.len() {
+        let v = ends[k]
         if v == t[0] || v == t[1] || v == t[2] { continue }
         let q = m.at(v)
+        if q.x > most { break }
         let s = q.sub(a).dot(ab) / len_sq
         if s <= 1e-9 || s >= 1.0 - 1e-9 { continue }
         if q.sub(a.add(ab.mul(s))).len_sq() <= 1e-18 * len_sq { hits.push((s, v)) }

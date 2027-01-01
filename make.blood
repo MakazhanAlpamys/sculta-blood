@@ -247,8 +247,8 @@ fn make_outlines(loops: [Vec<P2>], holes: [Vec<P2>], z0: f64, z1: f64, op: u32) 
 
 fn extrude_call(a: Args, op: u32) -> Mesh needs { Libm } fails { Fault } {
     let .Some(v) = a.arg(0, ["points", "pts"]) else { fail fault("${a.ctx}: missing points") }
-    let e = extent_of(a, 1)?
-    e.extruded(v.as_region(a.ctx)?, op, a.ctx)?
+    let outlines = v.as_region(a.ctx)?
+    extent_of(a, 1)?.extruded(outlines, op, a.ctx)?
 }
 
 /// Where an extrusion starts and ends.

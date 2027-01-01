@@ -46,7 +46,7 @@ fn Scene.read_named(mut s: Scene, path: str, y_up: Option<bool>) -> Vec<LoadedPa
         if parts is .Ok(found) { return found }
     }
     if ext == "obj" || word_in(PARTED_FILES, ext) {
-        let bytes = std.sys.Fs.read(path) catch { std.sys.IoError { kind, .. } => fail fault("read $path: ${failure_text(kind, path)}") }
+        let bytes = read_file(path) catch { std.sys.IoError { kind, .. } => fail fault("read $path: ${failure_text(kind, path)}") }
         if ext == "obj" { return read_obj_parts(bytes, y_up)? }
         let found = read_file_parts(bytes, ext, y_up ?? true)?
         let parts = std.mem.take(mut found.parts)

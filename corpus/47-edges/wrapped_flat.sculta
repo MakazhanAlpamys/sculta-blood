@@ -1,0 +1,1 @@
+a = box(0.3, 0.3, 0.3) | map_surface(sphere(2, segs=12), mode="wrap", span=1e-8)

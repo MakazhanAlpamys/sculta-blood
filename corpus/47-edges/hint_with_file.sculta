@@ -1,0 +1,2 @@
+a = box(2) + sphere(0.8)
+r = load_csv("t.csv")

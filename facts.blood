@@ -117,7 +117,9 @@ fn Block.is_mirrored(mut h: Block, m: Mesh, facts: Faces, axis: u64, tol: f64) -
         i += step
         if !p.is_finite() { continue }
         tried += 1
-        if h.is_near(shift.add(p.scaled(flip)), tol) { continue }
+        let q = shift.add(p.scaled(flip))
+        // Triangles that are too small or too large to measure still have corners.
+        if h.is_near(q, tol) || m.verts.any({ v => v.sub(q).len_sq() <= tol * tol }) { continue }
         missed += 1
         if missed > most { return false }
     }
@@ -132,7 +134,7 @@ fn Block.is_mirrored(mut h: Block, m: Mesh, facts: Faces, axis: u64, tol: f64) -
     while i < m.faces.len() {
         let f = i
         i += step
-        if !facts.is_valid[f] || facts.area[f] <= 1e-10 { continue }
+        if !facts.is_valid[f] || facts.area[f] <= 1e-10 || !facts.middle[f].is_finite() { continue }
         tried += 1
         if h.is_near(shift.add(facts.middle[f].scaled(flip)), tol) { continue }
         missed += 1
@@ -263,7 +265,8 @@ fn Mesh.features(m: Mesh) -> Facts needs { Libm } {
     let diag = box.size().length()
     if !diag.is_finite() || diag <= 1e-12 { return out }
     out.box = box
-    let total: f64 = 0.0
+    // Without any area it stays -0, as in upstream.
+    let total: f64 = -0.0
     for a in facts.area {
         if a.is_finite() { total += a }
     }

@@ -149,7 +149,7 @@ fn Mesh.spare_normal(m: Mesh, f: u64, t: Tri, to: Space) -> [f32; 3] {
     let c = m.corners(f)
     let a = m.at(c[t.a.to_u64()])
     let n = m.at(c[t.b.to_u64()]).sub(a).cross(m.at(c[t.c.to_u64()]).sub(a)).normalized()
-    unit_f32(to.turn32(if n.len_sq() > 1e-18 { n } else { m.normal(f) })) ?? to.turn32(Z_AXIS)
+    unit_f32(to.turn32(if n.len_sq() > 1e-18 { n } else { m.normal(f) })) ?? (if to.is_y_up { [0.0, 1.0, 0.0] } else { [0.0, 0.0, 1.0] })
 }
 
 /// The vertex of the pack that equals `x`, among those at its place. A new one gets its picture point

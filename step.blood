@@ -170,11 +170,15 @@ fn StepText.curve(mut s: StepText, c: Curve, from_id: u64, from: V3, to: V3) -> 
 
 fn StepText.edge(mut s: StepText, from: u64, to: u64, curve: u64) -> u64 { s.link("EDGE_CURVE('',", [from, to, curve], ",.T.)") }
 
+fn StepText.sides(mut s: StepText, edges: [(u64, bool)]) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    for (id, is_forward) in edges { out.push(s.link("ORIENTED_EDGE('',*,*,", [id], if is_forward { ",.T.)" } else { ",.F.)" })) }
+    out
+}
+
 /// A loop of edges, each with whether it is followed forward, as the border of a face.
 fn StepText.bound(mut s: StepText, edges: [(u64, bool)], is_outer: bool) -> u64 {
-    let sides = Vec.new<u64>()
-    for (id, is_forward) in edges { sides.push(s.link("ORIENTED_EDGE('',*,*,", [id], if is_forward { ",.T.)" } else { ",.F.)" })) }
-    let ring = s.link("EDGE_LOOP('',(", sides, "))")
+    let ring = s.link("EDGE_LOOP('',(", s.sides(edges), "))")
     s.link(if is_outer { "FACE_OUTER_BOUND(''," } else { "FACE_BOUND(''," }, [ring], ",.T.)")
 }
 

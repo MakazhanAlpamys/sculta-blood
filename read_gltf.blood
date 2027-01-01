@@ -136,7 +136,7 @@ fn read_uri(uri: str, dir: Option<str>, max_bytes: u64) -> Vec<u8> needs { std.s
         fail fault("glTF external URI '$uri' must be a safe relative path")
     }
     let path = if folder.is_empty() { uri.clone() } else { std.path.anchor_in(flavor, folder, uri) }
-    let bytes = std.sys.Fs.read(path) catch { std.sys.IoError { kind, .. } => fail fault("read glTF buffer '$path': ${failure_text(kind, path)}") }
+    let bytes = read_file(path) catch { std.sys.IoError { kind, .. } => fail fault("read glTF buffer '$path': ${failure_text(kind, path)}") }
     if bytes.len() > max_bytes { fail fault("glTF external buffer '$uri' exceeds max import size ($max_bytes bytes)") }
     bytes
 }

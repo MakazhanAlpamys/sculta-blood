@@ -1,6 +1,6 @@
 namespace sculta
 
-fn account(journal: str) -> str needs { std.sys.Fs, std.sys.Stdio } {
+fn account(journal: str) -> str needs { std.sys.Fs } {
     let o = LedgerOptions { json: false, schema: 0, skills: [], transcripts: [], per_picture: .None, file: "-" }
     let l = Ledger.of(journal, o) catch { Fault { msg, .. } => return msg }
     l.text()

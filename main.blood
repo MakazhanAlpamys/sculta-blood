@@ -8,12 +8,16 @@ fn read_script(file: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Fau
 
 /// Read a file, or the standard input for `-`. The message of a failure is only the reason.
 fn read_text_of(file: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
-    let bytes = if file == "-" {
-        std.sys.Stdio.read_all_bytes(std.u64.MAX) catch { std.sys.IoError { kind, .. } => fail fault(kind.message()) }
-    } else {
-        std.bytes.Bytes.from_vec(std.sys.Fs.read(file) catch { std.sys.IoError { kind, .. } => fail fault(failure_text(kind, file)) })
-    }
-    bytes.to_str() catch { std.Malformed { .. } => fail fault("stream did not contain valid UTF-8") }
+    if file != "-" { return text_in(file)? }
+    let bytes = std.sys.Stdio.read_all_bytes(std.u64.MAX) catch { std.sys.IoError { kind, .. } => fail fault(kind.message()) }
+    bytes.to_str() catch { std.Malformed { .. } => fail fault(NOT_TEXT) }
+}
+
+const NOT_TEXT: str = "stream did not contain valid UTF-8"
+
+fn text_in(file: str) -> str needs { std.sys.Fs } fails { Fault } {
+    let bytes = std.bytes.Bytes.from_vec(read_file(file) catch { std.sys.IoError { kind, .. } => fail fault(failure_text(kind, file)) })
+    bytes.to_str() catch { std.Malformed { .. } => fail fault(NOT_TEXT) }
 }
 
 fn unreadable(file: str, why: str) -> Fault { fault(if file == "-" { "stdin read failed: $why" } else { "cannot read '$file': $why" }) }
@@ -79,7 +83,7 @@ fn make_drawing(mut s: Scene, o: Options, path: str) -> std.bytes.Bytes needs { 
 /// Draw what the camera in the file `camera` sees.
 fn draw_from_camera(mut s: Scene, camera: str, path: str, whole_scene: bool) needs { std.sys.Fs, Libm } fails { Fault } {
     let m = s.seen(.None, whole_scene) catch { Fault { msg, .. } => fail fault("render failed: $msg") }
-    let bytes = std.sys.Fs.read(camera) catch { std.sys.IoError { kind, .. } => fail fault("render failed: read $camera: ${failure_text(kind, camera)}") }
+    let bytes = read_file(camera) catch { std.sys.IoError { kind, .. } => fail fault("render failed: read $camera: ${failure_text(kind, camera)}") }
     let cam = read_camera(bytes) catch { Fault { msg, .. } => fail fault("render failed: camera $camera: $msg") }
     let c = Subject.of(move m, .Shaded).picture(cam) catch { Fault { msg, .. } => fail fault("render failed: $msg") }
     write_preview(c.png(), path)?

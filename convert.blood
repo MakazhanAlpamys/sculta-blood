@@ -182,7 +182,8 @@ fn parse_conversion(args: [str]) -> Conversion fails { Misuse } {
 }
 
 /// The name of a file without folders and extension.
-fn file_stem(path: str) -> str {
+fn file_stem(given: str) -> str {
+    let path = without_end(given)
     let name = path.clone()
     for i in 0..path.len() {
         if path.byte(i) is '/' | '\\' { name = path[i + 1..].clone() }
@@ -205,7 +206,7 @@ fn Conversion.read_file(c: Conversion, mut s: Scene, format: str, mut warnings: 
     }
     if format == "blend" { fail fault("import failed: reading .$format files: not implemented in sculta-blood yet") }
     let path = c.input
-    let bytes = std.sys.Fs.read(path) catch { std.sys.IoError { kind, .. } => fail fault("I/O error on '$path': ${failure_text(kind, path)}") }
+    let bytes = read_file(path) catch { std.sys.IoError { kind, .. } => fail fault("I/O error on '$path': ${failure_text(kind, path)}") }
     let y_up = c.from_y_up ?? has_y_up(format)
     if format is "glb" | "gltf" {
         let made = s.read_either(bytes, format, std.path.parent_in(std.path.host_flavor(), path) ?? "", c) catch { Fault { msg, .. } => fail fault("import failed: $msg") }
@@ -267,7 +268,7 @@ fn Mesh.raise(mut m: Mesh) { for v in mut m.verts { v = y_up(v) } }
 /// Run a script and answer its parts and copies where they stand, and its unit.
 fn Conversion.run_script(c: Conversion, mut s: Scene) -> Vec<LoadedPart> needs { Libm, std.sys.Fs } fails { Fault } {
     let path = c.input
-    let bytes = std.sys.Fs.read(path) catch { std.sys.IoError { kind, .. } => fail fault("I/O error on '$path': ${failure_text(kind, path)}") }
+    let bytes = read_file(path) catch { std.sys.IoError { kind, .. } => fail fault("I/O error on '$path': ${failure_text(kind, path)}") }
     let src = std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => fail fault("I/O error on '$path': stream did not contain valid UTF-8") }
     if c.from_unit is .Some(u) { s.state.unit = u }
     let _ = s.eval_as(src, c.dialect) catch { Fault { msg, .. } => fail fault("import failed: $msg") }
@@ -284,8 +285,8 @@ fn Conversion.load(c: Conversion) -> Converted needs { Libm, std.sys.Fs, std.sys
     source.strict = false
     source.max_faces = usual_max_faces()
     source.disk.max_bytes = usual_max_bytes()
-    let is_script = (c.from ?? extension_of(c.input)) == "sculta"
-    let format = if is_script { "sculta" } else { (c.from ?? format_named(extension_of(c.input))?).clone() }
+    let is_script = (c.from ?? extension_of(without_end(c.input))) == "sculta"
+    let format = if is_script { "sculta" } else { (c.from ?? format_named(extension_of(without_end(c.input)))?).clone() }
     let warnings = Vec.new<str>()
     let (parts, own, y_up) = if is_script {
         let found = c.run_script(mut source)?
@@ -362,7 +363,10 @@ fn Converted.file(mut x: Converted, format: str, c: Conversion) -> std.bytes.Byt
         for i in 0..s.state.parts.len() {
             let m = s.meshes.at(s.state.parts[i].mesh).to_owned()
             m.raise()
-            s.state.parts[i].mesh = s.meshes.put(move m)
+            // A mesh with next to no volume can come out on the other side now.
+            let (id, stats) = s.admit(s.state.parts[i].name, s.meshes.put(move m), "part")?
+            s.state.parts[i].mesh = id
+            s.state.parts[i].stats = stats
         }
     }
     match format {

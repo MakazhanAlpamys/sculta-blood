@@ -1,0 +1,1 @@
+a = box(1 + noise(1e40), 1 + noise(0, 1e40), 1)

@@ -44,7 +44,15 @@ fn Mesh.put_obj(m: Mesh, mut out: std.bytes.Bytes, mut done: ObjCounts) needs { 
     let uv_count = m.put_obj_uvs(mut out, mut spots)
     let seen = Map.new<(i64, i64, i64), u64>()
     let ids = Vec.with_capacity<u64>(m.loops.len())
-    for n in m.corner_normals() {
+    let face_of = m.corner_faces()
+    let normals = m.corner_normals()
+    for c in 0..normals.len() {
+        let n = normals[c]
+        // Sizes above 1e154 have no usable squares.
+        if !(n.len_sq() > 1e-18 && n.is_finite()) {
+            n = m.normal(face_of[c].to_u64())
+            if !(n.len_sq() > 1e-18) { n = Z_AXIS }
+        }
         let key = ((n.x * 1e5).round().to_i64(), (n.y * 1e5).round().to_i64(), (n.z * 1e5).round().to_i64())
         if seen.lookup(key) is .Some(id) {
             ids.push(id)

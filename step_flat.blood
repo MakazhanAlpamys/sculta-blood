@@ -247,7 +247,11 @@ fn StepText.flat_face(mut s: StepText, m: Mesh, points: [u64], c: [u32], edges: 
         let next = c[(i + 1) % c.len()]
         if c[i] != next && edges.find(c[i], next) is .Some(id) { sides.push((id, c[i] < next)) }
     }
-    if sides.len() < 3 { return .None }
+    if sides.len() < 3 {
+        // Upstream notices this after it has written them, and nothing refers to them.
+        let _ = s.sides(sides)
+        return .None
+    }
     let bound = s.bound(sides, true)
     let axis = s.triple("DIRECTION", n)
     let ref_dir = s.triple("DIRECTION", toward)

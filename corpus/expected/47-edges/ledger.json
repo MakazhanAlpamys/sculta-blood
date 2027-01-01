@@ -1,0 +1,229 @@
+{
+ "exit": 1,
+ "runs": [
+  [
+   "ledger one.log",
+   0,
+   "TOKEN LEDGER | calls=1 errors=0 retries=0 lint_fixes=0 images=0 strict_verified=PASS\nTOTAL: direct=902 tok | est_cumulative=1802 tok (cached_90pct=992 tok) | largest=skill_docs (99.8%)\n  skill_docs                 900 tok ( 99.8%)\n  script_source                1 tok (  0.1%)\n  retries_after_errors         0 tok (  0.0%)\n  diagnostics_renders          1 tok (  0.1%)\n  exports                      0 tok (  0.0%)\ntools: eval=1\n",
+   "",
+   []
+  ],
+  [
+   "ledger one.log --json",
+   0,
+   "{\"buckets\":{\"diagnostics_renders\":1,\"exports\":0,\"retries_after_errors\":0,\"script_source\":1,\"skill_docs\":900},\"cached_prefix_replay_tokens\":900,\"cumulative_tokens_per_verified_result\":1802,\"error_taxonomy\":{},\"errors\":0,\"estimated_cached_effective_tokens\":992,\"estimated_cumulative_tokens\":1802,\"inline_images\":0,\"largest_bucket\":\"skill_docs\",\"largest_bucket_pct\":99.8,\"lint_fix_turns\":0,\"records\":1,\"retries\":0,\"servers\":[\"sculta-mcp\"],\"skill_files\":[],\"stale_export_end\":false,\"stale_render_end\":false,\"strict_verified\":true,\"token_estimator\":\"utf8_bytes_div_4_plus_png_area_750\",\"tokens_per_verified_result\":902,\"tool_counts\":{\"eval\":1},\"total_direct_tokens\":902}\n",
+   "",
+   []
+  ],
+  [
+   "ledger one.log --schema-tokens 9223372036854775807",
+   0,
+   "TOKEN LEDGER | calls=1 errors=0 retries=0 lint_fixes=0 images=0 strict_verified=PASS\nTOTAL: direct=9223372036854775809 tok | est_cumulative=0 tok (cached_90pct=10145709240540253390 tok) | largest=skill_docs (100.0%)\n  skill_docs             9223372036854775807 tok (100.0%)\n  script_source                1 tok (  0.0%)\n  retries_after_errors         0 tok (  0.0%)\n  diagnostics_renders          1 tok (  0.0%)\n  exports                      0 tok (  0.0%)\ntools: eval=1\n",
+   "",
+   []
+  ],
+  [
+   "ledger one.log --json --schema-tokens 9223372036854775807",
+   0,
+   "{\"buckets\":{\"diagnostics_renders\":1,\"exports\":0,\"retries_after_errors\":0,\"script_source\":1,\"skill_docs\":9223372036854775807},\"cached_prefix_replay_tokens\":9223372036854775807,\"cumulative_tokens_per_verified_result\":0,\"error_taxonomy\":{},\"errors\":0,\"estimated_cached_effective_tokens\":10145709240540253390,\"estimated_cumulative_tokens\":0,\"inline_images\":0,\"largest_bucket\":\"skill_docs\",\"largest_bucket_pct\":100.0,\"lint_fix_turns\":0,\"records\":1,\"retries\":0,\"servers\":[\"sculta-mcp\"],\"skill_files\":[],\"stale_export_end\":false,\"stale_render_end\":false,\"strict_verified\":true,\"token_estimator\":\"utf8_bytes_div_4_plus_png_area_750\",\"tokens_per_verified_result\":9223372036854775809,\"tool_counts\":{\"eval\":1},\"total_direct_tokens\":9223372036854775809}\n",
+   "",
+   []
+  ],
+  [
+   "ledger one.log --schema-tokens 18446744073709551615 --skill-file skill.md",
+   0,
+   "TOKEN LEDGER | calls=1 errors=0 retries=0 lint_fixes=0 images=0 strict_verified=PASS\nTOTAL: direct=28 tok | est_cumulative=54 tok (cached_90pct=31 tok) | largest=skill_docs (92.9%)\n  skill_docs                  26 tok ( 92.9%)\n  script_source                1 tok (  3.6%)\n  retries_after_errors         0 tok (  0.0%)\n  diagnostics_renders          1 tok (  3.6%)\n  exports                      0 tok (  0.0%)\nskill_files: skill.md (27 tok)\ntools: eval=1\n",
+   "",
+   []
+  ],
+  [
+   "ledger one.log --json --schema-tokens 18446744073709551615 --skill-file skill.md",
+   0,
+   "{\"buckets\":{\"diagnostics_renders\":1,\"exports\":0,\"retries_after_errors\":0,\"script_source\":1,\"skill_docs\":26},\"cached_prefix_replay_tokens\":26,\"cumulative_tokens_per_verified_result\":54,\"error_taxonomy\":{},\"errors\":0,\"estimated_cached_effective_tokens\":31,\"estimated_cumulative_tokens\":54,\"inline_images\":0,\"largest_bucket\":\"skill_docs\",\"largest_bucket_pct\":92.9,\"lint_fix_turns\":0,\"records\":1,\"retries\":0,\"servers\":[\"sculta-mcp\"],\"skill_files\":[{\"bytes\":108,\"path\":\"skill.md\",\"tokens\":27}],\"stale_export_end\":false,\"stale_render_end\":false,\"strict_verified\":true,\"token_estimator\":\"utf8_bytes_div_4_plus_png_area_750\",\"tokens_per_verified_result\":28,\"tool_counts\":{\"eval\":1},\"total_direct_tokens\":28}\n",
+   "",
+   []
+  ],
+  [
+   "ledger one.log --vision-tokens-per-image 9223372036854775807",
+   0,
+   "TOKEN LEDGER | calls=1 errors=0 retries=0 lint_fixes=0 images=0 strict_verified=PASS\nTOTAL: direct=902 tok | est_cumulative=1802 tok (cached_90pct=992 tok) | largest=skill_docs (99.8%)\n  skill_docs                 900 tok ( 99.8%)\n  script_source                1 tok (  0.1%)\n  retries_after_errors         0 tok (  0.0%)\n  diagnostics_renders          1 tok (  0.1%)\n  exports                      0 tok (  0.0%)\ntools: eval=1\n",
+   "",
+   []
+  ],
+  [
+   "ledger one.log --json --vision-tokens-per-image 9223372036854775807",
+   0,
+   "{\"buckets\":{\"diagnostics_renders\":1,\"exports\":0,\"retries_after_errors\":0,\"script_source\":1,\"skill_docs\":900},\"cached_prefix_replay_tokens\":900,\"cumulative_tokens_per_verified_result\":1802,\"error_taxonomy\":{},\"errors\":0,\"estimated_cached_effective_tokens\":992,\"estimated_cumulative_tokens\":1802,\"inline_images\":0,\"largest_bucket\":\"skill_docs\",\"largest_bucket_pct\":99.8,\"lint_fix_turns\":0,\"records\":1,\"retries\":0,\"servers\":[\"sculta-mcp\"],\"skill_files\":[],\"stale_export_end\":false,\"stale_render_end\":false,\"strict_verified\":true,\"token_estimator\":\"utf8_bytes_div_4_plus_png_area_750\",\"tokens_per_verified_result\":902,\"tool_counts\":{\"eval\":1},\"total_direct_tokens\":902}\n",
+   "",
+   []
+  ],
+  [
+   "ledger one.log --transcript usage.log",
+   0,
+   "TOKEN LEDGER | calls=1 errors=0 retries=0 lint_fixes=0 images=0 strict_verified=PASS\nTOTAL: direct=902 tok | est_cumulative=1802 tok (cached_90pct=992 tok) | largest=skill_docs (99.8%)\n  skill_docs                 900 tok ( 99.8%)\n  script_source                1 tok (  0.1%)\n  retries_after_errors         0 tok (  0.0%)\n  diagnostics_renders          1 tok (  0.1%)\n  exports                      0 tok (  0.0%)\nhost_transcript: turns=4 api_prompt=6 api_comp=0 api_cached=6 doc_reads=0 (0 tok)\ntools: eval=1\n",
+   "",
+   []
+  ],
+  [
+   "ledger one.log --json --transcript usage.log",
+   0,
+   "{\"buckets\":{\"diagnostics_renders\":1,\"exports\":0,\"retries_after_errors\":0,\"script_source\":1,\"skill_docs\":900},\"cached_prefix_replay_tokens\":900,\"cumulative_tokens_per_verified_result\":1802,\"error_taxonomy\":{},\"errors\":0,\"estimated_cached_effective_tokens\":992,\"estimated_cumulative_tokens\":1802,\"host_transcript\":{\"api_cached_tokens\":6,\"api_completion_tokens\":0,\"api_prompt_tokens\":6,\"doc_read_calls\":0,\"doc_read_tokens\":0,\"turns\":4},\"inline_images\":0,\"largest_bucket\":\"skill_docs\",\"largest_bucket_pct\":99.8,\"lint_fix_turns\":0,\"records\":1,\"retries\":0,\"servers\":[\"sculta-mcp\"],\"skill_files\":[],\"stale_export_end\":false,\"stale_render_end\":false,\"strict_verified\":true,\"token_estimator\":\"utf8_bytes_div_4_plus_png_area_750\",\"tokens_per_verified_result\":902,\"tool_counts\":{\"eval\":1},\"total_direct_tokens\":902}\n",
+   "",
+   []
+  ],
+  [
+   "ledger pictures.log",
+   0,
+   "TOKEN LEDGER | calls=2 errors=0 retries=0 lint_fixes=0 images=59999999999999999 strict_verified=PASS\nTOTAL: direct=900 tok | est_cumulative=2700 tok (cached_90pct=1080 tok) | largest=diagnostics_renders (2049638230412172544.0%)\n  skill_docs                 900 tok (100.0%)\n  script_source                2 tok (  0.2%)\n  retries_after_errors         0 tok (  0.0%)\n  diagnostics_renders    18446744073709551614 tok (2049638230412172288.0%)\n  exports                      0 tok (  0.0%)\ntools: eval=2\n",
+   "",
+   []
+  ],
+  [
+   "ledger pictures.log --json",
+   0,
+   "{\"buckets\":{\"diagnostics_renders\":18446744073709551614,\"exports\":0,\"retries_after_errors\":0,\"script_source\":2,\"skill_docs\":900},\"cached_prefix_replay_tokens\":1800,\"cumulative_tokens_per_verified_result\":2700,\"error_taxonomy\":{},\"errors\":0,\"estimated_cached_effective_tokens\":1080,\"estimated_cumulative_tokens\":2700,\"inline_images\":59999999999999999,\"largest_bucket\":\"diagnostics_renders\",\"largest_bucket_pct\":2.0496382304121725e+18,\"lint_fix_turns\":0,\"records\":2,\"retries\":0,\"servers\":[\"sculta-mcp\"],\"skill_files\":[],\"stale_export_end\":false,\"stale_render_end\":false,\"strict_verified\":true,\"token_estimator\":\"utf8_bytes_div_4_plus_png_area_750\",\"tokens_per_verified_result\":900,\"tool_counts\":{\"eval\":2},\"total_direct_tokens\":900}\n",
+   "",
+   []
+  ],
+  [
+   "ledger pictures.log --schema-tokens 9223372036854775807",
+   0,
+   "TOKEN LEDGER | calls=2 errors=0 retries=0 lint_fixes=0 images=59999999999999999 strict_verified=PASS\nTOTAL: direct=9223372036854775807 tok | est_cumulative=9223372036854775805 tok (cached_90pct=11068046444225730969 tok) | largest=diagnostics_renders (200.0%)\n  skill_docs             9223372036854775807 tok (100.0%)\n  script_source                2 tok (  0.0%)\n  retries_after_errors         0 tok (  0.0%)\n  diagnostics_renders    18446744073709551614 tok (200.0%)\n  exports                      0 tok (  0.0%)\ntools: eval=2\n",
+   "",
+   []
+  ],
+  [
+   "ledger pictures.log --json --schema-tokens 9223372036854775807",
+   0,
+   "{\"buckets\":{\"diagnostics_renders\":18446744073709551614,\"exports\":0,\"retries_after_errors\":0,\"script_source\":2,\"skill_docs\":9223372036854775807},\"cached_prefix_replay_tokens\":18446744073709551614,\"cumulative_tokens_per_verified_result\":9223372036854775805,\"error_taxonomy\":{},\"errors\":0,\"estimated_cached_effective_tokens\":11068046444225730969,\"estimated_cumulative_tokens\":9223372036854775805,\"inline_images\":59999999999999999,\"largest_bucket\":\"diagnostics_renders\",\"largest_bucket_pct\":200.0,\"lint_fix_turns\":0,\"records\":2,\"retries\":0,\"servers\":[\"sculta-mcp\"],\"skill_files\":[],\"stale_export_end\":false,\"stale_render_end\":false,\"strict_verified\":true,\"token_estimator\":\"utf8_bytes_div_4_plus_png_area_750\",\"tokens_per_verified_result\":9223372036854775807,\"tool_counts\":{\"eval\":2},\"total_direct_tokens\":9223372036854775807}\n",
+   "",
+   []
+  ],
+  [
+   "ledger pictures.log --schema-tokens 18446744073709551615 --skill-file skill.md",
+   0,
+   "TOKEN LEDGER | calls=2 errors=0 retries=0 lint_fixes=0 images=59999999999999999 strict_verified=PASS\nTOTAL: direct=26 tok | est_cumulative=78 tok (cached_90pct=32 tok) | largest=diagnostics_renders (70949015668113670144.0%)\n  skill_docs                  26 tok (100.0%)\n  script_source                2 tok (  7.7%)\n  retries_after_errors         0 tok (  0.0%)\n  diagnostics_renders    18446744073709551614 tok (70949015668113661952.0%)\n  exports                      0 tok (  0.0%)\nskill_files: skill.md (27 tok)\ntools: eval=2\n",
+   "",
+   []
+  ],
+  [
+   "ledger pictures.log --json --schema-tokens 18446744073709551615 --skill-file skill.md",
+   0,
+   "{\"buckets\":{\"diagnostics_renders\":18446744073709551614,\"exports\":0,\"retries_after_errors\":0,\"script_source\":2,\"skill_docs\":26},\"cached_prefix_replay_tokens\":52,\"cumulative_tokens_per_verified_result\":78,\"error_taxonomy\":{},\"errors\":0,\"estimated_cached_effective_tokens\":32,\"estimated_cumulative_tokens\":78,\"inline_images\":59999999999999999,\"largest_bucket\":\"diagnostics_renders\",\"largest_bucket_pct\":7.094901566811367e+19,\"lint_fix_turns\":0,\"records\":2,\"retries\":0,\"servers\":[\"sculta-mcp\"],\"skill_files\":[{\"bytes\":108,\"path\":\"skill.md\",\"tokens\":27}],\"stale_export_end\":false,\"stale_render_end\":false,\"strict_verified\":true,\"token_estimator\":\"utf8_bytes_div_4_plus_png_area_750\",\"tokens_per_verified_result\":26,\"tool_counts\":{\"eval\":2},\"total_direct_tokens\":26}\n",
+   "",
+   []
+  ],
+  [
+   "ledger pictures.log --vision-tokens-per-image 9223372036854775807",
+   0,
+   "TOKEN LEDGER | calls=2 errors=0 retries=0 lint_fixes=0 images=59999999999999999 strict_verified=PASS\nTOTAL: direct=900 tok | est_cumulative=2700 tok (cached_90pct=1080 tok) | largest=diagnostics_renders (2049638230412172544.0%)\n  skill_docs                 900 tok (100.0%)\n  script_source                2 tok (  0.2%)\n  retries_after_errors         0 tok (  0.0%)\n  diagnostics_renders    18446744073709551614 tok (2049638230412172288.0%)\n  exports                      0 tok (  0.0%)\ntools: eval=2\n",
+   "",
+   []
+  ],
+  [
+   "ledger pictures.log --json --vision-tokens-per-image 9223372036854775807",
+   0,
+   "{\"buckets\":{\"diagnostics_renders\":18446744073709551614,\"exports\":0,\"retries_after_errors\":0,\"script_source\":2,\"skill_docs\":900},\"cached_prefix_replay_tokens\":1800,\"cumulative_tokens_per_verified_result\":2700,\"error_taxonomy\":{},\"errors\":0,\"estimated_cached_effective_tokens\":1080,\"estimated_cumulative_tokens\":2700,\"inline_images\":59999999999999999,\"largest_bucket\":\"diagnostics_renders\",\"largest_bucket_pct\":2.0496382304121725e+18,\"lint_fix_turns\":0,\"records\":2,\"retries\":0,\"servers\":[\"sculta-mcp\"],\"skill_files\":[],\"stale_export_end\":false,\"stale_render_end\":false,\"strict_verified\":true,\"token_estimator\":\"utf8_bytes_div_4_plus_png_area_750\",\"tokens_per_verified_result\":900,\"tool_counts\":{\"eval\":2},\"total_direct_tokens\":900}\n",
+   "",
+   []
+  ],
+  [
+   "ledger pictures.log --transcript usage.log",
+   0,
+   "TOKEN LEDGER | calls=2 errors=0 retries=0 lint_fixes=0 images=59999999999999999 strict_verified=PASS\nTOTAL: direct=900 tok | est_cumulative=2700 tok (cached_90pct=1080 tok) | largest=diagnostics_renders (2049638230412172544.0%)\n  skill_docs                 900 tok (100.0%)\n  script_source                2 tok (  0.2%)\n  retries_after_errors         0 tok (  0.0%)\n  diagnostics_renders    18446744073709551614 tok (2049638230412172288.0%)\n  exports                      0 tok (  0.0%)\nhost_transcript: turns=4 api_prompt=6 api_comp=0 api_cached=6 doc_reads=0 (0 tok)\ntools: eval=2\n",
+   "",
+   []
+  ],
+  [
+   "ledger pictures.log --json --transcript usage.log",
+   0,
+   "{\"buckets\":{\"diagnostics_renders\":18446744073709551614,\"exports\":0,\"retries_after_errors\":0,\"script_source\":2,\"skill_docs\":900},\"cached_prefix_replay_tokens\":1800,\"cumulative_tokens_per_verified_result\":2700,\"error_taxonomy\":{},\"errors\":0,\"estimated_cached_effective_tokens\":1080,\"estimated_cumulative_tokens\":2700,\"host_transcript\":{\"api_cached_tokens\":6,\"api_completion_tokens\":0,\"api_prompt_tokens\":6,\"doc_read_calls\":0,\"doc_read_tokens\":0,\"turns\":4},\"inline_images\":59999999999999999,\"largest_bucket\":\"diagnostics_renders\",\"largest_bucket_pct\":2.0496382304121725e+18,\"lint_fix_turns\":0,\"records\":2,\"retries\":0,\"servers\":[\"sculta-mcp\"],\"skill_files\":[],\"stale_export_end\":false,\"stale_render_end\":false,\"strict_verified\":true,\"token_estimator\":\"utf8_bytes_div_4_plus_png_area_750\",\"tokens_per_verified_result\":900,\"tool_counts\":{\"eval\":2},\"total_direct_tokens\":900}\n",
+   "",
+   []
+  ],
+  [
+   "ledger three.log",
+   0,
+   "TOKEN LEDGER | calls=2 errors=1 retries=0 lint_fixes=0 images=6 strict_verified=PASS\nTOTAL: direct=1952 tok | est_cumulative=5853 tok (cached_90pct=2238 tok) | largest=diagnostics_renders (53.8%)\n  skill_docs                 900 tok ( 46.1%)\n  script_source                1 tok (  0.1%)\n  retries_after_errors         1 tok (  0.1%)\n  diagnostics_renders       1050 tok ( 53.8%)\n  exports                      0 tok (  0.0%)\nerror_taxonomy: export_error=1\ntools: eval=1 export=1\n",
+   "",
+   []
+  ],
+  [
+   "ledger three.log --json",
+   0,
+   "{\"buckets\":{\"diagnostics_renders\":1050,\"exports\":0,\"retries_after_errors\":1,\"script_source\":1,\"skill_docs\":900},\"cached_prefix_replay_tokens\":2851,\"cumulative_tokens_per_verified_result\":5853,\"error_taxonomy\":{\"export_error\":1},\"errors\":1,\"estimated_cached_effective_tokens\":2238,\"estimated_cumulative_tokens\":5853,\"inline_images\":6,\"largest_bucket\":\"diagnostics_renders\",\"largest_bucket_pct\":53.8,\"lint_fix_turns\":0,\"records\":2,\"retries\":0,\"servers\":[\"sculta-mcp\"],\"skill_files\":[],\"stale_export_end\":false,\"stale_render_end\":false,\"strict_verified\":true,\"token_estimator\":\"utf8_bytes_div_4_plus_png_area_750\",\"tokens_per_verified_result\":1952,\"tool_counts\":{\"eval\":1,\"export\":1},\"total_direct_tokens\":1952}\n",
+   "",
+   []
+  ],
+  [
+   "ledger three.log --schema-tokens 9223372036854775807",
+   0,
+   "TOKEN LEDGER | calls=2 errors=1 retries=0 lint_fixes=0 images=6 strict_verified=PASS\nTOTAL: direct=9223372036854776859 tok | est_cumulative=9223372036854778958 tok (cached_90pct=9223372036854776964 tok) | largest=skill_docs (100.0%)\n  skill_docs             9223372036854775807 tok (100.0%)\n  script_source                1 tok (  0.0%)\n  retries_after_errors         1 tok (  0.0%)\n  diagnostics_renders       1050 tok (  0.0%)\n  exports                      0 tok (  0.0%)\nerror_taxonomy: export_error=1\ntools: eval=1 export=1\n",
+   "",
+   []
+  ],
+  [
+   "ledger three.log --json --schema-tokens 9223372036854775807",
+   0,
+   "{\"buckets\":{\"diagnostics_renders\":1050,\"exports\":0,\"retries_after_errors\":1,\"script_source\":1,\"skill_docs\":9223372036854775807},\"cached_prefix_replay_tokens\":1049,\"cumulative_tokens_per_verified_result\":9223372036854778958,\"error_taxonomy\":{\"export_error\":1},\"errors\":1,\"estimated_cached_effective_tokens\":9223372036854776964,\"estimated_cumulative_tokens\":9223372036854778958,\"inline_images\":6,\"largest_bucket\":\"skill_docs\",\"largest_bucket_pct\":100.0,\"lint_fix_turns\":0,\"records\":2,\"retries\":0,\"servers\":[\"sculta-mcp\"],\"skill_files\":[],\"stale_export_end\":false,\"stale_render_end\":false,\"strict_verified\":true,\"token_estimator\":\"utf8_bytes_div_4_plus_png_area_750\",\"tokens_per_verified_result\":9223372036854776859,\"tool_counts\":{\"eval\":1,\"export\":1},\"total_direct_tokens\":9223372036854776859}\n",
+   "",
+   []
+  ],
+  [
+   "ledger three.log --schema-tokens 18446744073709551615 --skill-file skill.md",
+   0,
+   "TOKEN LEDGER | calls=2 errors=1 retries=0 lint_fixes=0 images=6 strict_verified=PASS\nTOTAL: direct=1078 tok | est_cumulative=3231 tok (cached_90pct=1189 tok) | largest=diagnostics_renders (97.4%)\n  skill_docs                  26 tok (  2.4%)\n  script_source                1 tok (  0.1%)\n  retries_after_errors         1 tok (  0.1%)\n  diagnostics_renders       1050 tok ( 97.4%)\n  exports                      0 tok (  0.0%)\nerror_taxonomy: export_error=1\nskill_files: skill.md (27 tok)\ntools: eval=1 export=1\n",
+   "",
+   []
+  ],
+  [
+   "ledger three.log --json --schema-tokens 18446744073709551615 --skill-file skill.md",
+   0,
+   "{\"buckets\":{\"diagnostics_renders\":1050,\"exports\":0,\"retries_after_errors\":1,\"script_source\":1,\"skill_docs\":26},\"cached_prefix_replay_tokens\":1103,\"cumulative_tokens_per_verified_result\":3231,\"error_taxonomy\":{\"export_error\":1},\"errors\":1,\"estimated_cached_effective_tokens\":1189,\"estimated_cumulative_tokens\":3231,\"inline_images\":6,\"largest_bucket\":\"diagnostics_renders\",\"largest_bucket_pct\":97.4,\"lint_fix_turns\":0,\"records\":2,\"retries\":0,\"servers\":[\"sculta-mcp\"],\"skill_files\":[{\"bytes\":108,\"path\":\"skill.md\",\"tokens\":27}],\"stale_export_end\":false,\"stale_render_end\":false,\"strict_verified\":true,\"token_estimator\":\"utf8_bytes_div_4_plus_png_area_750\",\"tokens_per_verified_result\":1078,\"tool_counts\":{\"eval\":1,\"export\":1},\"total_direct_tokens\":1078}\n",
+   "",
+   []
+  ],
+  [
+   "ledger three.log --vision-tokens-per-image 9223372036854775807",
+   0,
+   "TOKEN LEDGER | calls=2 errors=1 retries=0 lint_fixes=0 images=6 strict_verified=PASS\nTOTAL: direct=901 tok | est_cumulative=2700 tok (cached_90pct=1081 tok) | largest=diagnostics_renders (2047363382209716992.0%)\n  skill_docs                 900 tok ( 99.9%)\n  script_source                1 tok (  0.1%)\n  retries_after_errors         1 tok (  0.1%)\n  diagnostics_renders    18446744073709551615 tok (2047363382209717248.0%)\n  exports                      0 tok (  0.0%)\nerror_taxonomy: export_error=1\ntools: eval=1 export=1\n",
+   "",
+   []
+  ],
+  [
+   "ledger three.log --json --vision-tokens-per-image 9223372036854775807",
+   0,
+   "{\"buckets\":{\"diagnostics_renders\":18446744073709551615,\"exports\":0,\"retries_after_errors\":1,\"script_source\":1,\"skill_docs\":900},\"cached_prefix_replay_tokens\":1800,\"cumulative_tokens_per_verified_result\":2700,\"error_taxonomy\":{\"export_error\":1},\"errors\":1,\"estimated_cached_effective_tokens\":1081,\"estimated_cumulative_tokens\":2700,\"inline_images\":6,\"largest_bucket\":\"diagnostics_renders\",\"largest_bucket_pct\":2.047363382209717e+18,\"lint_fix_turns\":0,\"records\":2,\"retries\":0,\"servers\":[\"sculta-mcp\"],\"skill_files\":[],\"stale_export_end\":false,\"stale_render_end\":false,\"strict_verified\":true,\"token_estimator\":\"utf8_bytes_div_4_plus_png_area_750\",\"tokens_per_verified_result\":901,\"tool_counts\":{\"eval\":1,\"export\":1},\"total_direct_tokens\":901}\n",
+   "",
+   []
+  ],
+  [
+   "ledger three.log --transcript usage.log",
+   0,
+   "TOKEN LEDGER | calls=2 errors=1 retries=0 lint_fixes=0 images=6 strict_verified=PASS\nTOTAL: direct=1952 tok | est_cumulative=5853 tok (cached_90pct=2238 tok) | largest=diagnostics_renders (53.8%)\n  skill_docs                 900 tok ( 46.1%)\n  script_source                1 tok (  0.1%)\n  retries_after_errors         1 tok (  0.1%)\n  diagnostics_renders       1050 tok ( 53.8%)\n  exports                      0 tok (  0.0%)\nerror_taxonomy: export_error=1\nhost_transcript: turns=4 api_prompt=6 api_comp=0 api_cached=6 doc_reads=0 (0 tok)\ntools: eval=1 export=1\n",
+   "",
+   []
+  ],
+  [
+   "ledger three.log --json --transcript usage.log",
+   0,
+   "{\"buckets\":{\"diagnostics_renders\":1050,\"exports\":0,\"retries_after_errors\":1,\"script_source\":1,\"skill_docs\":900},\"cached_prefix_replay_tokens\":2851,\"cumulative_tokens_per_verified_result\":5853,\"error_taxonomy\":{\"export_error\":1},\"errors\":1,\"estimated_cached_effective_tokens\":2238,\"estimated_cumulative_tokens\":5853,\"host_transcript\":{\"api_cached_tokens\":6,\"api_completion_tokens\":0,\"api_prompt_tokens\":6,\"doc_read_calls\":0,\"doc_read_tokens\":0,\"turns\":4},\"inline_images\":6,\"largest_bucket\":\"diagnostics_renders\",\"largest_bucket_pct\":53.8,\"lint_fix_turns\":0,\"records\":2,\"retries\":0,\"servers\":[\"sculta-mcp\"],\"skill_files\":[],\"stale_export_end\":false,\"stale_render_end\":false,\"strict_verified\":true,\"token_estimator\":\"utf8_bytes_div_4_plus_png_area_750\",\"tokens_per_verified_result\":1952,\"tool_counts\":{\"eval\":1,\"export\":1},\"total_direct_tokens\":1952}\n",
+   "",
+   []
+  ],
+  [
+   "ledger one.log --skill-file -",
+   1,
+   "",
+   "ERR: cannot read skill file '-': The system cannot find the file specified. (os error 2)\n",
+   []
+  ],
+  [
+   "ledger one.log --transcript - --json",
+   1,
+   "{\"error\":\"cannot read transcript '-': The system cannot find the file specified. (os error 2)\",\"ok\":false}\n",
+   "",
+   []
+  ]
+ ]
+}

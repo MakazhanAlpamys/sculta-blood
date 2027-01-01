@@ -1,0 +1,18 @@
+convert no_volume.dae v_in.obj --to-up y -u in
+convert no_volume.dae z_in.stl -u in
+convert no_volume.dae v_ft.obj --to-up y -u ft
+convert no_volume.dae z_ft.stl -u ft
+convert no_volume.dae v_cm.obj --to-up y -u cm
+convert no_volume.dae z_cm.stl -u cm
+convert no_volume.dae v_m.obj --to-up y -u m
+convert no_volume.dae z_m.stl -u m
+convert huge_1e78.obj huge_1e78_out.obj
+inspect huge_1e78.obj --json
+convert huge_1e160.obj huge_1e160_out.obj
+inspect huge_1e160.obj --json
+inspect tiny.obj --json
+inspect tiny.obj
+inspect far_flat.obj --json
+inspect no_volume.dae --json
+inspect tiny.obj/.
+convert no_volume.dae. out.obj
