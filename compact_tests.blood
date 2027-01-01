@@ -1,7 +1,7 @@
 namespace sculta
 
 /// The volume of a part of a compact script, or what is wrong with the script.
-fn compact_volume(src: str, part: str) -> Result<f64, str> needs { Libm, std.sys.Fs } {
+fn compact_volume(src: str, part: str) -> Result<f64, str> needs { Engine, std.sys.Fs } {
     let s = Scene.new()
     let _ = s.eval_as(src, .Compact) catch { Fault { msg, .. } => return .Err(msg) }
     let .Some(id) = s.find(part) else { return .Err("no such part") }
@@ -9,7 +9,7 @@ fn compact_volume(src: str, part: str) -> Result<f64, str> needs { Libm, std.sys
 }
 
 test "both dialects make the same meshes" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         let pairs: [(str, str); 3] = [
             ("new a cyl 0.5 2 24 x @ 1 2 3", "a = cyl(0.5, 2, segs=24, axis=x) | move(1, 2, 3)")
             ("box a 4 3 1\nsub a cyl 0.4 2 @ -1 0 0, 1 0 0", "a = box(4, 3, 1) | cut(cyl(0.4, 2) | move(-1, 0, 0)) | cut(cyl(0.4, 2) | move(1, 0, 0))")
@@ -26,14 +26,14 @@ test "both dialects make the same meshes" {
 }
 
 test "ratios and products are numbers, and comments are not" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         let v = compact_volume("new a box 1/2 2*3 1e0 # new a box 9 9 9", "a").ok().unwrap_or(0.0)
         assert((v - 3.0).abs() < 1e-12)
     }
 }
 
 test "a part that is used up is gone" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         let src = "new a box 2 2 2\nnew b box 1 1 4\nsub a b"
         assert((compact_volume(src, "a").ok().unwrap_or(0.0) - 6.0).abs() < 1e-9)
         assert(compact_volume(src, "b").is_err())
@@ -41,7 +41,7 @@ test "a part that is used up is gone" {
 }
 
 test "mistakes name their line" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         let cases: [(str, str); 4] = [
             ("\nnew a box 1 1", "line 2: box requires sx sy sz")
             ("new a box 1 1 1\nmov a 1 2 3 4", "line 2: mov: unexpected trailing token '4' (usage: mov ID dx dy dz)")

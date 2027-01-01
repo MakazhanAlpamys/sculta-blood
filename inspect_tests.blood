@@ -16,7 +16,7 @@ test "the command line of inspect" {
 }
 
 test "facts of a plate with a hole as JSON" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         let e = Eval.new()
         let _ = e.scene.eval("a = box(4, 3, 1) | cut(cyl(0.5, 2, segs=32))")?
         let f = e.scene.meshes.at(e.scene.find("a") ?? 0).features().json()

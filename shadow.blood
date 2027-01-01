@@ -104,7 +104,7 @@ fn Canvas.ground_shadow(mut c: Canvas, s: Subject, f: Framing, pane: Pane) {
     for y in r.y0..r.y1 {
         let v = (f.y - (y.to_f64() + 0.5)) * inv_scale + f.mid_v - floor * up.z
         for x in r.x0..r.x1 {
-            let i = y.to_u64() * c.width + x.to_u64()
+            let i = c.index(x, y)
             if c.depth[i] <= BEHIND { continue }
             let u = (x.to_f64() + 0.5 - f.x) * inv_scale + f.mid_u - floor * right.z
             // The point on the ground that is seen here.

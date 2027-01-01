@@ -89,7 +89,7 @@ fn Scene.sets_text(s: Scene) -> str {
 }
 
 /// Store a set of copies of mesh `id`, in place of an older set with that name.
-fn Scene.put_instances(mut s: Scene, name: str, id: u32, move places: Vec<Placement>, group: str) needs { Libm } fails { Fault } {
+fn Scene.put_instances(mut s: Scene, name: str, id: u32, move places: Vec<Placement>, group: str) needs { Engine } fails { Fault } {
     let faces = s.meshes.at(id).faces.len()
     if faces > s.max_faces {
         fail fault("operation failed: instance prototype '$name' has $faces faces, exceeding safety budget (${s.max_faces}). Lower prototype segs/subsurf levels or decimate() before inst()")
@@ -159,7 +159,7 @@ fn Args.word(a: Args, i: u64, keys: [str]) -> u32 {
 }
 
 /// `inst(part, at=, rot=, scale=, group=, name=)`; answers how many instances there are.
-fn Eval.add_instances(mut e: Eval, a: Args) -> f64 needs { Libm } fails { Fault } {
+fn Eval.add_instances(mut e: Eval, a: Args) -> f64 needs { Engine } fails { Fault } {
     let ctx = a.ctx
     let .Some(proto) = a.arg(0, ["part", "mesh", "proto"]) else { fail fault("$ctx: missing prototype mesh") }
     let mesh = proto.as_mesh(ctx)?

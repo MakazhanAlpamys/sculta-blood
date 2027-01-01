@@ -379,7 +379,7 @@ fn Scene.seen(mut s: Scene, part: Option<str>, whole_scene: bool) -> Mesh fails 
 }
 
 /// A preview of the whole scene, or else of one object as `Scene.single` finds it.
-fn Scene.preview(mut s: Scene, shot: Shot, part: Option<str>, whole_scene: bool) -> std.bytes.Bytes needs { Libm } fails { Fault } {
+fn Scene.preview(mut s: Scene, shot: Shot, part: Option<str>, whole_scene: bool) -> std.bytes.Bytes needs { Engine } fails { Fault } {
     s.require_exact()?
     if whole_scene {
         let all = s.merged()?

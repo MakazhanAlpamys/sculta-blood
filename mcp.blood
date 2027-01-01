@@ -154,7 +154,7 @@ fn Frames.next(mut r: Frames) -> Incoming needs { std.sys.Stdio } {
 }
 
 /// Answer messages until the input ends.
-fn Server.serve(mut v: Server) needs { std.sys.Fs, std.sys.Stdio, Libm } {
+fn Server.serve(mut v: Server) needs { std.sys.Fs, std.sys.Stdio, Engine } {
     let input = Frames.new()
     loop {
         let reply: Option<str> = match input.next() {
@@ -179,7 +179,7 @@ fn rpc_error(move id: Json, code: i64, message: str) -> str {
 }
 
 /// The answer to one message; none for an empty line or a notification.
-fn Server.reply_to(mut v: Server, line: str) -> Option<str> needs { std.sys.Fs, std.sys.Stdio, Libm } {
+fn Server.reply_to(mut v: Server, line: str) -> Option<str> needs { std.sys.Fs, std.sys.Stdio, Engine } {
     if bare(line).is_empty() { return .None }
     let message = parse_json(bare(line)) catch { Fault { msg, .. } => return .Some(rpc_error(.Null, PARSE_ERROR, "parse error: $msg")) }
     let .Some(asked) = message.get("id") else { return .None }
@@ -210,7 +210,7 @@ fn about_server() -> Json {
 }
 
 /// Run the tool that `params` name.
-fn Server.call(mut v: Server, params: Json) -> Json needs { std.sys.Fs, std.sys.Stdio, Libm } {
+fn Server.call(mut v: Server, params: Json) -> Json needs { std.sys.Fs, std.sys.Stdio, Engine } {
     let tool = params.text_at("name") ?? ""
     let args = if params.get("arguments") is .Some(given) { given.to_owned() } else { json_object([]) }
     let start = std.perf.now_ns()

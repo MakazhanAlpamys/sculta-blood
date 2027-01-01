@@ -1,7 +1,7 @@
 namespace sculta
 
 /// Hollow a solid. `open_top` takes the flat top away.
-pub fn Mesh.hollowed(m: Mesh, t: f64, open_top: bool, op: u32) -> Mesh needs { Libm } fails { Fault } {
+pub fn Mesh.hollowed(m: Mesh, t: f64, open_top: bool, op: u32) -> Mesh needs { Engine } fails { Fault } {
     if !t.is_finite() || t <= 1e-9 { fail fault("shell thickness must be positive") }
     let size = m.bounds().size()
     if (size.x - 2.0 * t) / size.x.max(1e-9) <= 0.01 || (size.y - 2.0 * t) / size.y.max(1e-9) <= 0.01 { fail fault("shell thickness exceeds part dimensions") }
@@ -118,7 +118,7 @@ fn Mesh.wall_moves(m: Mesh, faces: [u32], t: f64) -> Vec<V3> needs { Libm } {
 
 /// Give a surface a thickness. `side` is -1 to grow inward, 0 for both ways and 1 for outward.
 /// `open_top` first takes the flat top away.
-pub fn Mesh.thickened(m: Mesh, t: f64, side: f64, open_top: bool, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+pub fn Mesh.thickened(m: Mesh, t: f64, side: f64, open_top: bool, op: u32) -> Mesh needs { Engine } fails { BadShape } {
     if t.abs() < 1e-9 { fail BadShape { why: "solidify thickness must be non-zero" } }
     if m.faces.is_empty() || m.verts.is_empty() { fail BadShape { why: "solidify: empty mesh" } }
     let b = m.bounds()
@@ -241,7 +241,7 @@ fn Mesh.is_end_face(m: Mesh, f: u64, b: Bounds, top: bool) -> bool {
 
 /// Thicken a solid with flat ends: move its walls sideways only, and close the cavity with flat
 /// ends at the right height. `None` when that does not give a sound solid.
-fn Mesh.thickened_between_ends(m: Mesh, kept: [u32], moves: [V3], t: f64, out_by: f64, in_by: f64, open_top: bool, op: u32) -> Option<Mesh> needs { Libm } {
+fn Mesh.thickened_between_ends(m: Mesh, kept: [u32], moves: [V3], t: f64, out_by: f64, in_by: f64, open_top: bool, op: u32) -> Option<Mesh> needs { Engine } {
     let b = m.bounds()
     let tol = (1e-4 * b.size().z).max(1e-9)
     let wall = t * -in_by

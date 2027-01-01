@@ -1,6 +1,6 @@
 namespace sculta
 
-fn step_of(src: str) -> str needs { Libm, std.sys.Fs } { exported(src, "a.step", true).into_str_lossy() }
+fn step_of(src: str) -> str needs { Engine, std.sys.Fs } { exported(src, "a.step", true).into_str_lossy() }
 
 /// Every entity refers only to entities of the file, and every edge is walked once in each direction.
 fn check_step(text: str) {
@@ -21,7 +21,7 @@ fn check_step(text: str) {
 }
 
 test "a cylinder in a STEP file has three faces and two circles" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         let text = step_of("a = cyl(1, 2)")
         check_step(text)
         assert times_in(text, "=ADVANCED_FACE(") == 3
@@ -33,7 +33,7 @@ test "a cylinder in a STEP file has three faces and two circles" {
 }
 
 test "a whole sphere and a whole torus are cut into faces" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         for (src, faces) in [("a = sphere(1)", 2u64), ("a = torus(1, 0.25)", 4)] {
             let text = step_of(src)
             check_step(text)
@@ -43,7 +43,7 @@ test "a whole sphere and a whole torus are cut into faces" {
 }
 
 test "two pipes of one size meet in ellipses and of two sizes in splines" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         let same = step_of("a = cyl(0.5, 4) | add(cyl(0.5, 4) | rot(90, 0, 0))")
         let other = step_of("a = cyl(0.5, 4) | add(cyl(0.3, 4) | rot(90, 0, 0))")
         check_step(same)
@@ -54,7 +54,7 @@ test "two pipes of one size meet in ellipses and of two sizes in splines" {
 }
 
 test "what has no exact surface is written face by face" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         let text = step_of("a = box(1, 1, 1) | subsurf(1)")
         check_step(text)
         assert times_in(text, "=ADVANCED_FACE(") == times_in(text, "=PLANE(")
@@ -63,7 +63,7 @@ test "what has no exact surface is written face by face" {
 }
 
 test "a hollow is a void of the solid around it" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         let text = step_of("a = box(3, 3, 3) | cut(box(1, 1, 1))")
         check_step(text)
         assert times_in(text, "=BREP_WITH_VOIDS(") == 1
@@ -72,7 +72,7 @@ test "a hollow is a void of the solid around it" {
 }
 
 test "groups become products and equal colours share a style" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         let text = step_of("a = box(1, 1, 1) | mat(\"m\", color=(1, 0, 0)) | group(\"g/h\")\nb = box(1, 1, 1) | mat(\"m\", color=(1, 0, 0)) | group(\"g\")")
         check_step(text)
         assert times_in(text, "=PRODUCT(") == 5

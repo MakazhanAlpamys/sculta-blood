@@ -2,7 +2,8 @@ namespace sculta
 
 /// The C runtime's transcendental functions. Upstream is Rust built for MSVC, which calls exactly
 /// these; Blood's own `std.f64.sin` differs in the last bit for about 2% of arguments.
-pub extern service Libm {
+/// They keep no state, so several threads may call them.
+pub shareable extern service Libm {
     fn sin(x: f64) -> f64 = "sin"
     fn cos(x: f64) -> f64 = "cos"
     fn tan(x: f64) -> f64 = "tan"

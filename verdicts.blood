@@ -28,7 +28,7 @@ fn closest_on(p: V3, a: V3, b: V3, c: V3) -> V3 {
 
 /// The ratio of the size of `m` to the thinnest dimension of `probe` if some point on the surface
 /// of `probe` is clearly inside `m`, or clearly outside when `inside` is off.
-fn Mesh.clear_sample(m: Mesh, probe: Mesh, inside: bool) -> Option<f64> needs { Libm } {
+fn Mesh.clear_sample(m: Mesh, probe: Mesh, inside: bool) -> Option<f64> needs { Engine } {
     let bm = m.bounds()
     let bp = probe.bounds()
     if !bm.is_valid() || !bp.is_valid() || m.signed_volume() == 0.0 || probe.signed_volume() == 0.0 { return .None }
@@ -81,7 +81,7 @@ fn Operand.is_clearly(o: Operand, p: V3, inside: bool, mut stack: Vec<u32>, mut 
 }
 
 /// Why `m` cannot be the true result of `a op b`, or `None` when nothing speaks against it.
-fn lost_result(a: Mesh, b: Mesh, op: BoolOp, m: Mesh) -> Option<str> needs { Libm } {
+fn lost_result(a: Mesh, b: Mesh, op: BoolOp, m: Mesh) -> Option<str> needs { Engine } {
     if a.faces.is_empty() || b.faces.is_empty() { return .None }
     if m.faces.is_empty() {
         if op == .Difference && b.clear_sample(a, false) is .Some(_) {

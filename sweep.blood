@@ -158,7 +158,7 @@ fn tidy_path(points: [V3], r: f64, closed: bool) -> (Vec<V3>, bool) fails { BadS
 fn tube_section(r: f64, segs: u64) -> Vec<P2> needs { Libm } { circle(segs).map({ a => P2 { x: r * a.1, y: r * a.0 } }) }
 
 /// A round tube along a path of straight segments.
-pub fn make_tube(points: [V3], r: f64, segs_in: u64, closed_in: bool, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+pub fn make_tube(points: [V3], r: f64, segs_in: u64, closed_in: bool, op: u32) -> Mesh needs { Engine } fails { BadShape } {
     let (path, closed) = tidy_path(points, r, closed_in)?
     let needed: u64 = if closed { 3 } else { 2 }
     if path.len() < needed { fail BadShape { why: "tube: path needs at least $needed distinct points (got ${path.len()})" } }
@@ -193,7 +193,7 @@ pub fn make_tube(points: [V3], r: f64, segs_in: u64, closed_in: bool, op: u32) -
 }
 
 /// A tube along an arc of an ellipse in the XZ plane, between two angles in degrees.
-pub fn make_arc_tube(center: V3, rx: f64, rz: f64, start: f64, end: f64, r: f64, arc_segs: u64, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+pub fn make_arc_tube(center: V3, rx: f64, rz: f64, start: f64, end: f64, r: f64, arc_segs: u64, op: u32) -> Mesh needs { Engine } fails { BadShape } {
     if !r.is_finite() || r <= 1e-9 { fail BadShape { why: "arc_tube requires r > 0 (got ${num(r)})" } }
     if !rx.is_finite() || !rz.is_finite() || (rx.abs() <= 1e-9 && rz.abs() <= 1e-9) { fail BadShape { why: "arc_tube requires non-zero rx or rz (got rx=${num(rx)}, rz=${num(rz)})" } }
     if !(end - start).is_finite() || (end - start).abs() <= 1e-6 { fail BadShape { why: "arc_tube requires non-zero angular span" } }

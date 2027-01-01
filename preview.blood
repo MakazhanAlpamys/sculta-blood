@@ -611,7 +611,7 @@ fn views_for(name: str, size: V3, pixels: u64) -> Vec<View> fails { Fault } {
 }
 
 /// The half of the mesh behind its centre, as `view` sees it. The whole mesh when it cannot be cut.
-fn Mesh.halved_for(m: Mesh, view: str) -> Mesh needs { Libm } {
+fn Mesh.halved_for(m: Mesh, view: str) -> Mesh needs { Engine } {
     let dir = match view {
         "back" | "b" => Y_AXIS
         "right" | "r" => X_AXIS
@@ -629,7 +629,7 @@ fn Mesh.halved_for(m: Mesh, view: str) -> Mesh needs { Libm } {
 fn preview_size(n: u64) -> u64 { std.num.clamp(n, 128, 2048) }
 
 /// Draw a preview of the mesh.
-fn Mesh.picture(m: Mesh, shot: Shot) -> Canvas needs { Libm } fails { Fault } {
+fn Mesh.picture(m: Mesh, shot: Shot) -> Canvas needs { Engine } fails { Fault } {
     let view = std.text.ascii_lower_str(shot.view)
     let mesh = if shot.look == .Section { m.halved_for(view) } else { m.clone() }
     let size = mesh.bounds().size()
@@ -638,14 +638,20 @@ fn Mesh.picture(m: Mesh, shot: Shot) -> Canvas needs { Libm } fails { Fault } {
     if mesh.faces.is_empty() || mesh.verts.is_empty() { fail fault("cannot render empty mesh") }
     let s = Subject.of(move mesh, shot.look)
     let k: u64 = if shot.is_fine { 2 } else { 1 }
-    let c = Canvas.new(pixels * k, pixels * k)
+    let side = pixels * k
     let framings = Vec.new<Framing>()
-    for v in views {
-        let f = Framing.of(s.mesh.verts, v.lens, v.pane, shot.look)
+    for v in views { framings.push(Framing.of(s.mesh.verts, v.lens, v.pane, shot.look)) }
+    let numbers = Vec.new<u64>()
+    for i in 0..views.len() { numbers.push(i) }
+    // Every view gets a thread, and a canvas of its own.
+    let parts = std.tasks.par_map_dynamic(numbers, share_of(views.len(), s.mesh.loops.len() + side * side / 8)) { i =>
+        let p = views[i].pane
         let n = k.to_i64()
-        c.draw(s, f.enlarged(k.to_f64()), Pane { x0: v.pane.x0 * n, y0: v.pane.y0 * n, x1: v.pane.x1 * n, y1: v.pane.y1 * n }, v.label == "ISO")
-        framings.push(f)
+        let part = Canvas.for_pane(Pane { x0: p.x0 * n, y0: p.y0 * n, x1: p.x1 * n, y1: p.y1 * n }, side)
+        part.draw(s, framings[i].enlarged(k.to_f64()), part.all(), views[i].label == "ISO")
+        part
     }
+    let c = if parts.len() > 1 { Canvas.of_parts(parts, side, side, shot.look == .Scale) } else { parts.pop() ?? Canvas.new(side, side) }
     if shot.is_fine { c.halve() }
     let suffix = match shot.look {
         .Shaded => ""

@@ -47,7 +47,7 @@ fn Mesh.point_along(mut m: Mesh, axis: Option<view Val>, ctx: str) needs { Libm 
 }
 
 /// A new mesh from a call such as `box(1, 2, 3, at=...)`.
-fn Eval.primitive(mut e: Eval, name: str, a: Args, line: u64) -> Mesh needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.primitive(mut e: Eval, name: str, a: Args, line: u64) -> Mesh needs { Engine, std.sys.Fs } fails { Fault } {
     let op = e.scene.next_op()
     let ctx = a.ctx
     let m = match name {
@@ -174,7 +174,7 @@ fn Eval.primitive(mut e: Eval, name: str, a: Args, line: u64) -> Mesh needs { Li
 }
 
 /// Turn and place a new mesh as `rot=`, `at=` and `z0=` say.
-fn Eval.settled(mut e: Eval, name: str, move m: Mesh, a: Args, op: u32) -> Mesh needs { Libm } fails { Fault } {
+fn Eval.settled(mut e: Eval, name: str, move m: Mesh, a: Args, op: u32) -> Mesh needs { Engine } fails { Fault } {
     let ctx = a.ctx
     if a.key(["rot", "rotate"]) is .Some(v) {
         let r = v.as_point(ctx)?
@@ -190,7 +190,7 @@ fn Eval.settled(mut e: Eval, name: str, move m: Mesh, a: Args, op: u32) -> Mesh 
 }
 
 /// The mesh at every point of `at=`, joined where the copies touch.
-fn Eval.placed(mut e: Eval, move m: Mesh, at: [V3], a: Args, op: u32) -> Mesh needs { Libm } fails { Fault } {
+fn Eval.placed(mut e: Eval, move m: Mesh, at: [V3], a: Args, op: u32) -> Mesh needs { Engine } fails { Fault } {
     let ctx = a.ctx
     if at.len() > MAX_BATCH {
         let key = if a.has("at") { "at" } else { "center" }

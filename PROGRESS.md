@@ -143,7 +143,8 @@ How the code is laid out:
   `shadow` the shadow on the ground in the view "ISO"; `ruler` mode `scale`; `png` the file.
 - Colours and depths are `f32`. The order in which they are added up along a row (four lanes at a time, then the rest from
   its own start) shows in the last bit, so `canvas` keeps it.
-- Upstream draws the four views on four threads and skips hidden areas early. We do neither.
+- Every view is drawn by a thread on a canvas of its own pixels (`Canvas.for_pane`), and `Canvas.of_parts` puts them
+  together. Upstream also skips hidden areas early; we do not.
 - A cut keeps the smoothing ranges of the uncut mesh although its faces have other numbers (`Mesh.full_spans`). That is
   upstream's behaviour and shows in sections of scenes with different `smooth()` angles.
 
@@ -357,5 +358,5 @@ leaves them in shows in answers: the closest points of `clearance` and the numbe
 ## Notes on upstream
 - `docs/upstream-boolean-map.md`: call map of `boolean.rs`, made by a small model. Check a line before relying on it.
 - `corpus/expected` compares exact counts of vertices, edges, faces, triangles and tags. The boolean kernel therefore has to be ported step by step, not only be correct.
-- Upstream's buffer pools and threads only save time. We leave them out. Its certificates (what is known about a
+- Upstream's buffer pools only save time. We leave them out. Its certificates (what is known about a
   mesh) can change an answer, so `Mesh.is_clear` follows them.

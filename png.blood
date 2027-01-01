@@ -12,13 +12,23 @@ fn push_chunk(mut out: std.bytes.Bytes, name: str, data: [u8]) {
 /// are zero over most of a preview.
 fn Canvas.png(c: Canvas) -> std.bytes.Bytes {
     let row = c.width * 3
-    let raw = Vec.with_capacity<u8>((row + 1) * c.height)
+    let raw = Vec.filled<u8>((row + 1) * c.height, 0)
     let rgb = c.rgb.view_of()
     for y in 0..c.height {
-        raw.push(1)
-        let line = rgb[y * row..(y + 1) * row]
-        for i in 0..3 { raw.push(line[i]) }
-        for i in 3..row { raw.push(line[i].wrapping_sub(line[i - 3])) }
+        let from = y * row
+        let to = from + y + 1
+        raw[to - 1] = 1
+        for i in 0..3 { raw[to + i] = rgb[from + i] }
+        let i: u64 = 3
+        while i + 16 <= row {
+            let left = std.simd.u8x16.load_slice(rgb, from + i - 3)
+            std.simd.u8x16.store_slice(std.simd.u8x16.wrapping_sub(std.simd.u8x16.load_slice(rgb, from + i), left), mut raw, to + i)
+            i += 16
+        }
+        while i < row {
+            raw[to + i] = rgb[from + i].wrapping_sub(rgb[from + i - 3])
+            i += 1
+        }
     }
     let out = std.bytes.Bytes.new()
     out.push_bytes([0x89, 'P', 'N', 'G', 13, 10, 26, 10])

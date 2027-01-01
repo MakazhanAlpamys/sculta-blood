@@ -1,6 +1,6 @@
 namespace sculta
 
-fn unwrapped(src: str) -> Mesh needs { Libm, std.sys.Fs } {
+fn unwrapped(src: str) -> Mesh needs { Engine, std.sys.Fs } {
     let s = Scene.new()
     let _ = s.eval(src) catch { Fault { .. } => return Mesh.new() }
     let .Some(id) = s.find("a") else { return Mesh.new() }
@@ -24,7 +24,7 @@ fn picture_area(m: Mesh) -> (f64, bool) {
 }
 
 test "unwrapped faces lie on the picture and none is mirrored" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         for src in ["a = box(2, 3, 1) | unwrap()", "a = cyl(1, 2) | uv()", "a = sphere(1) | uv()", "a = torus(2, 0.5) | uv(margin=0.02)"] {
             let (area, is_inside) = picture_area(unwrapped(src))
             assert(is_inside)

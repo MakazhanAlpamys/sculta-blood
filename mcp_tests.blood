@@ -20,17 +20,17 @@ test "broken JSON is explained like in the original" {
     assert why_not_json("1e999") == "number out of range at line 1 column 5"
 }
 
-fn told(mut v: Server, text: str) -> str needs { std.sys.Fs, std.sys.Stdio, Libm } { v.reply_to(text) ?? "nothing" }
+fn told(mut v: Server, text: str) -> str needs { std.sys.Fs, std.sys.Stdio, Engine } { v.reply_to(text) ?? "nothing" }
 
 /// Call a tool. Answers its text, or all of the message if that has another form.
-fn used(mut v: Server, tool: str, args: str) -> str needs { std.sys.Fs, std.sys.Stdio, Libm } {
+fn used(mut v: Server, tool: str, args: str) -> str needs { std.sys.Fs, std.sys.Stdio, Engine } {
     let reply = told(mut v, "{\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$tool\",\"arguments\":$args}}")
     let j = parse_json(reply) catch { Fault { .. } => return reply }
     j.field("result").field("content").items()[0].text_at("text") ?? reply
 }
 
 test "the server answers the messages of the protocol" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, Libm } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, Engine } {
         let v = new_server()
         assert told(mut v, "{\"id\":\"x\",\"method\":\"ping\"}") == "{\"id\":\"x\",\"jsonrpc\":\"2.0\",\"result\":{}}"
         assert told(mut v, "{\"id\":0,\"method\":\"initialize\"}").contains("\"serverInfo\":{\"name\":\"$NAME\",\"version\":\"$VERSION\"}")
@@ -45,7 +45,7 @@ test "the server answers the messages of the protocol" {
 }
 
 test "tools work on one scene" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, Libm } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, Engine } {
         let v = new_server()
         assert used(mut v, "eval", "{\"code\":\"a = box(1, 1, 1)\"}").contains("diff: +a (vol=1.000)")
         assert used(mut v, "tx", "{\"action\":\"checkpoint\",\"tag\":\"one\"}") == "OK checkpoint 'one' saved (parts=1, rev=r1)"
@@ -65,7 +65,7 @@ test "tools work on one scene" {
 }
 
 test "previews are shown to the agent" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, Libm } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, Engine } {
         let v = new_server()
         let call = "{\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"eval\",\"arguments\":{\"code\":\"box(1, 1, 1)\",\"out\":\"a.png\",\"size\":128}}}"
         let content = (parse_json(told(mut v, call)) catch { Fault { .. } => Json.Null }).field("result").field("content").items()
@@ -75,7 +75,7 @@ test "previews are shown to the agent" {
 }
 
 test "a journal keeps every call" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, Libm } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, Engine } {
         let v = new_server()
         v.journal = .Some("log/calls.jsonl")
         assert used(mut v, "eval", "{\"code\":\"box(1, 1\"}").starts_with("ERR: ")

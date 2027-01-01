@@ -16,7 +16,7 @@ fn Eval.callable(e: Eval, v: Val, ctx: str) -> Lambda fails { Fault } {
     }
 }
 
-fn Eval.call_lambda(mut e: Eval, l: Lambda, args: [Val], line: u64) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.call_lambda(mut e: Eval, l: Lambda, args: [Val], line: u64) -> Val needs { Engine, std.sys.Fs } fails { Fault } {
     if e.macro_depth >= MAX_MACRO_DEPTH { fail fault("line $line: lambda evaluation depth exceeds limit ($MAX_MACRO_DEPTH)") }
     let back = e.pos
     let mark = e.locals.len()
@@ -43,7 +43,7 @@ fn Mesh.marked_faces(m: Mesh, v: Option<view Val>, ctx: str) -> Vec<bool> needs 
 }
 
 /// Ask the lambda of `fn=` about every corner of the picked faces: its place and its normal.
-fn Eval.ask_corners(mut e: Eval, m: Mesh, a: Args, l: Lambda, line: u64) -> Vec<Option<Vec<Val>>> needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.ask_corners(mut e: Eval, m: Mesh, a: Args, l: Lambda, line: u64) -> Vec<Option<Vec<Val>>> needs { Engine, std.sys.Fs } fails { Fault } {
     let chosen = m.marked_faces(a.key(["faces", "tag"]), a.ctx)?
     let normals = m.corner_normals()
     let calls: u64 = 0
@@ -69,7 +69,7 @@ fn Eval.ask_corners(mut e: Eval, m: Mesh, a: Args, l: Lambda, line: u64) -> Vec<
 }
 
 /// `mesh | uv(fn=(p, n) -> (u, v))`.
-fn Eval.map_uvs(mut e: Eval, id: u32, a: Args, l: Lambda, line: u64) -> Mesh needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.map_uvs(mut e: Eval, id: u32, a: Args, l: Lambda, line: u64) -> Mesh needs { Engine, std.sys.Fs } fails { Fault } {
     let m = e.scene.meshes.at(id).to_owned()
     let answers = e.ask_corners(m, a, l, line)?
     for f in 0..m.faces.len() {
@@ -90,7 +90,7 @@ fn Eval.map_uvs(mut e: Eval, id: u32, a: Args, l: Lambda, line: u64) -> Mesh nee
 }
 
 /// `mesh | vcolor(fn=(p, n) -> (r, g, b))`.
-fn Eval.map_colors(mut e: Eval, id: u32, a: Args, l: Lambda, line: u64) -> Mesh needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.map_colors(mut e: Eval, id: u32, a: Args, l: Lambda, line: u64) -> Mesh needs { Engine, std.sys.Fs } fails { Fault } {
     let multiplies = a.flag_key("multiply", false)?
     let m = e.scene.meshes.at(id).to_owned()
     let answers = e.ask_corners(m, a, l, line)?

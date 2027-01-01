@@ -1,7 +1,7 @@
 namespace sculta
 
 /// The error that a script gives, or nothing.
-fn failure_of(src: str, disk: Disk) -> str needs { Libm, std.sys.Fs } {
+fn failure_of(src: str, disk: Disk) -> str needs { Engine, std.sys.Fs } {
     let e = Eval.new()
     e.scene.disk = disk.clone()
     e.run(src) catch { Fault { msg, .. } => return msg }
@@ -15,7 +15,7 @@ test "numbers are read as Rust reads them" {
 }
 
 test "a table and an included script" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         std.sys.write_text("t.csv", "# x, y\nname,h\n\"a\", 2\nb,x\n")?
         std.sys.write_text("lib.inc", "def peg(r, h) = cyl(r, h)\nWIDTH = 4\n")?
         assert failure_of("r = load_csv(\"t.csv\", header=true)\nassert r[0][0] == \"a\"\nassert r[0][1] == 2\nassert r[1][1] == \"x\"", Disk.new()) == ""
@@ -26,7 +26,7 @@ test "a table and an included script" {
 }
 
 test "a closed disk" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         std.sys.write_text("t.csv", "1\n")?
         let d = Disk.new()
         d.max_bytes = 1

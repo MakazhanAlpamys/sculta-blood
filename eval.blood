@@ -175,7 +175,7 @@ fn Eval.scan(e: Eval, at: u64, stops: fn(Tok) -> bool) -> u64 {
 }
 
 /// Run a script. The parts and messages stay in `e.scene`.
-pub fn Eval.run(mut e: Eval, src: str) needs { Libm, std.sys.Fs } fails { Fault } {
+pub fn Eval.run(mut e: Eval, src: str) needs { Engine, std.sys.Fs } fails { Fault } {
     e.pos = e.toks.len()
     e.first_mesh = e.scene.meshes.items.len()
     tokenize(src, mut e.names, mut e.toks)?
@@ -191,7 +191,7 @@ fn Eval.report_nested(mut e: Eval) fails { Fault } {
     e.accept_shift(s, if e.scene.strict { "eval" } else { "eval: nested Boolean" }, "scene", "")?
 }
 
-fn Eval.run_statements(mut e: Eval) needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.run_statements(mut e: Eval) needs { Engine, std.sys.Fs } fails { Fault } {
     while e.accept(.Newline) {}
     while e.peek() != .Eof {
         e.statements += 1
@@ -215,7 +215,7 @@ fn Eval.check_selector_only(mut e: Eval) fails { Fault } {
     e.scene.warn("$text; exporting '$other'")
 }
 
-fn Eval.statement(mut e: Eval) needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.statement(mut e: Eval) needs { Engine, std.sys.Fs } fails { Fault } {
     let line = e.line()
     e.selector_only = .None
     e.group = .None
@@ -263,11 +263,11 @@ fn Eval.refuse_discarded(e: Eval, start: u64, line: u64) fails { Fault } {
 }
 
 /// Store a mesh as a part, with the group and the helpers of its statement.
-fn Eval.store(mut e: Eval, name: str, id: u32, line: u64) needs { Libm } fails { Fault } {
+fn Eval.store(mut e: Eval, name: str, id: u32, line: u64) needs { Engine } fails { Fault } {
     e.store_part(name, id) catch { Fault { msg, strict } => fail Fault { msg: "line $line: $msg", strict } }
 }
 
-fn Eval.store_part(mut e: Eval, name: str, id: u32) needs { Libm } fails { Fault } {
+fn Eval.store_part(mut e: Eval, name: str, id: u32) needs { Engine } fails { Fault } {
     e.scene.set_part(name, id)?
     if e.group is .Some(g) {
         let path = g.0.clone()
@@ -281,7 +281,7 @@ fn Eval.store_part(mut e: Eval, name: str, id: u32) needs { Libm } fails { Fault
     }
 }
 
-fn Eval.assignment(mut e: Eval, word: u32, line: u64) needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.assignment(mut e: Eval, word: u32, line: u64) needs { Engine, std.sys.Fs } fails { Fault } {
     let name = e.names.text(word)
     if is_constant(name) { fail fault("line $line: cannot assign to built-in constant '$name'") }
     e.advance()
@@ -352,7 +352,7 @@ fn Eval.define(mut e: Eval) fails { Fault } {
     e.macros.push(Macro { name: word, params: move params, start, end: e.pos })
 }
 
-fn Eval.assertion(mut e: Eval) needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.assertion(mut e: Eval) needs { Engine, std.sys.Fs } fails { Fault } {
     let line = e.line()
     let ctx = "line $line: assert"
     e.advance()
@@ -373,7 +373,7 @@ fn Eval.assertion(mut e: Eval) needs { Libm, std.sys.Fs } fails { Fault } {
 }
 
 /// Any expression, `a if cond else b` included.
-fn Eval.expr(mut e: Eval) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.expr(mut e: Eval) -> Val needs { Engine, std.sys.Fs } fails { Fault } {
     let start = e.pos
     let cond = e.scan(start, { t => ends_expr(t) || t == .Word(KW_IF) || t == .Word(KW_ELSE) })
     if cond == start || e.toks[cond].tok != .Word(KW_IF) { return e.either()? }
@@ -404,7 +404,7 @@ fn Eval.expr(mut e: Eval) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
 }
 
 /// `a or b`.
-fn Eval.either(mut e: Eval) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.either(mut e: Eval) -> Val needs { Engine, std.sys.Fs } fails { Fault } {
     let v = e.both()?
     while e.accept(.Word(KW_OR)) {
         if v.is_truthy() {
@@ -418,7 +418,7 @@ fn Eval.either(mut e: Eval) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
 }
 
 /// `a and b`.
-fn Eval.both(mut e: Eval) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.both(mut e: Eval) -> Val needs { Engine, std.sys.Fs } fails { Fault } {
     let v = e.negation()?
     while e.accept(.Word(KW_AND)) {
         if v.is_truthy() {
@@ -435,7 +435,7 @@ fn Eval.is_bound(e: Eval, word: u32) -> bool {
     e.locals.any({ l => l.name == word }) || e.vars.contains(word) || e.macros.any({ m => m.name == word }) || e.scene.find(e.names.text(word)) is .Some(_)
 }
 
-fn Eval.negation(mut e: Eval) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.negation(mut e: Eval) -> Val needs { Engine, std.sys.Fs } fails { Fault } {
     if e.peek() == .Word(KW_NOT) && e.second() != .Eq && !e.is_bound(KW_NOT) {
         e.advance()
         return .Bool(!e.negation()?.is_truthy())
@@ -444,7 +444,7 @@ fn Eval.negation(mut e: Eval) -> Val needs { Libm, std.sys.Fs } fails { Fault } 
 }
 
 /// `value | op(...) | op(...)`, and with `compares` also `a < b < c`.
-fn Eval.pipe(mut e: Eval, compares: bool) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.pipe(mut e: Eval, compares: bool) -> Val needs { Engine, std.sys.Fs } fails { Fault } {
     e.enter()?
     let start = e.pos
     let v = e.sum()?
@@ -514,7 +514,7 @@ fn joined_text(v: Val, ctx: str) -> str fails { Fault } {
     }
 }
 
-fn Eval.sum(mut e: Eval) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.sum(mut e: Eval) -> Val needs { Engine, std.sys.Fs } fails { Fault } {
     let v = e.product()?
     while e.peek() is .Plus | .Minus {
         let line = e.line()
@@ -554,7 +554,7 @@ fn Eval.sum_of(mut e: Eval, a: Val, b: Val, adds: bool, ctx: str) -> Val fails {
     .Num(finite(if adds { x + y } else { x - y }, ctx)?)
 }
 
-fn Eval.product(mut e: Eval) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.product(mut e: Eval) -> Val needs { Engine, std.sys.Fs } fails { Fault } {
     let v = e.unary()?
     while e.peek() is .Star | .Slash | .SlashSlash | .Percent {
         let line = e.line()
@@ -573,7 +573,7 @@ fn Eval.product(mut e: Eval) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
     v
 }
 
-fn Eval.unary(mut e: Eval) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.unary(mut e: Eval) -> Val needs { Engine, std.sys.Fs } fails { Fault } {
     e.enter()?
     let line = e.line()
     let v = if e.accept(.Minus) {
@@ -590,7 +590,7 @@ fn Eval.unary(mut e: Eval) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
     v
 }
 
-fn Eval.power(mut e: Eval) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.power(mut e: Eval) -> Val needs { Engine, std.sys.Fs } fails { Fault } {
     let v = e.indexed()?
     let line = e.line()
     if !e.accept(.StarStar) { return v }
@@ -601,14 +601,14 @@ fn Eval.power(mut e: Eval) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
 }
 
 /// An optional index inside `[...]`.
-fn Eval.index(mut e: Eval, line: u64) -> Option<i64> needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.index(mut e: Eval, line: u64) -> Option<i64> needs { Engine, std.sys.Fs } fails { Fault } {
     if e.peek() is .Colon | .RBracket { return .None }
     let v = e.expr()?.as_num("line $line: list index")?
     if v.fract() != 0.0 || !(v.abs() <= 1e12) { fail fault("line $line: list index must be an integer, got ${num(v)}") }
     .Some(v.to_i64())
 }
 
-fn Eval.indexed(mut e: Eval) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.indexed(mut e: Eval) -> Val needs { Engine, std.sys.Fs } fails { Fault } {
     let v = e.atom()?
     while e.peek() == .LBracket {
         let line = e.line()
@@ -631,7 +631,7 @@ fn Eval.indexed(mut e: Eval) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
 }
 
 /// One argument. Plain numbers, strings and local names take a short way.
-fn Eval.argument(mut e: Eval) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.argument(mut e: Eval) -> Val needs { Engine, std.sys.Fs } fails { Fault } {
     if e.depth < MAX_DEPTH && e.second() is .Comma | .RParen {
         match e.peek() {
             .Num(n) => {
@@ -683,7 +683,7 @@ fn Eval.lambda_params(e: Eval) -> Option<Vec<u32>> {
     if e.toks[i].tok == .RParen && e.toks[i + 1].tok == .Arrow { .Some(params) } else { .None }
 }
 
-fn Eval.atom(mut e: Eval) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.atom(mut e: Eval) -> Val needs { Engine, std.sys.Fs } fails { Fault } {
     let line = e.line()
     let t = e.bump()
     match t {
@@ -711,7 +711,7 @@ fn Eval.atom(mut e: Eval) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
 }
 
 /// After `(`: a lambda, a value in parentheses or a tuple.
-fn Eval.parens(mut e: Eval) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.parens(mut e: Eval) -> Val needs { Engine, std.sys.Fs } fails { Fault } {
     if e.lambda_params() is .Some(params) {
         while !e.accept(.Arrow) { e.advance() }
         return e.lambda(params.clone())
@@ -774,7 +774,7 @@ fn Eval.name_hint(e: Eval, name: str) -> str {
     ""
 }
 
-fn Eval.comprehension(mut e: Eval, body_end: u64, line: u64) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.comprehension(mut e: Eval, body_end: u64, line: u64) -> Val needs { Engine, std.sys.Fs } fails { Fault } {
     let ctx = "line $line: list comprehension"
     let body = e.pos
     if body == body_end { fail fault("$ctx: missing expression before 'for'") }
@@ -849,7 +849,7 @@ fn Eval.loop_names(mut e: Eval, ctx: str) -> (Vec<u32>, bool) fails { Fault } {
     (names, unpack)
 }
 
-fn Eval.loop_over(mut e: Eval, clauses: [Clause], body: u64, body_end: u64, ctx: str, mut out: Vec<Val>) needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.loop_over(mut e: Eval, clauses: [Clause], body: u64, body_end: u64, ctx: str, mut out: Vec<Val>) needs { Engine, std.sys.Fs } fails { Fault } {
     if clauses.is_empty() {
         e.loop_steps += 1
         if e.loop_steps > MAX_LOOP_STEPS {
@@ -904,7 +904,7 @@ fn Eval.find_macro(e: Eval, word: u32) -> Option<u64> {
     .None
 }
 
-fn Eval.call_macro(mut e: Eval, index: u64, move args: Args, line: u64) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.call_macro(mut e: Eval, index: u64, move args: Args, line: u64) -> Val needs { Engine, std.sys.Fs } fails { Fault } {
     let m = e.macros[index].clone()
     let name = e.names.text(m.name)
     if e.macro_depth >= MAX_MACRO_DEPTH {
@@ -952,7 +952,7 @@ fn Eval.call_macro(mut e: Eval, index: u64, move args: Args, line: u64) -> Val n
 }
 
 /// `(a, b, key=c)`. `ctx` starts the error messages of the call.
-fn Eval.call_args(mut e: Eval, ctx: str) -> Args needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.call_args(mut e: Eval, ctx: str) -> Args needs { Engine, std.sys.Fs } fails { Fault } {
     e.expect(.LParen)?
     let args = Args { ctx: ctx.clone(), pos: [], words: [], kw: [] }
     while !(e.peek() is .RParen | .Eof) {
@@ -980,7 +980,7 @@ fn Eval.call_args(mut e: Eval, ctx: str) -> Args needs { Libm, std.sys.Fs } fail
 }
 
 /// `name(...)`, at the opening parenthesis.
-fn Eval.call(mut e: Eval, word: u32, line: u64) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.call(mut e: Eval, word: u32, line: u64) -> Val needs { Engine, std.sys.Fs } fails { Fault } {
     let name = e.names.text(word)
     let is_boolean = is_boolean_op(name)
     if is_boolean { e.in_boolean += 1 }

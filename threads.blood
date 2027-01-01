@@ -1,0 +1,25 @@
+namespace sculta
+
+/// What the larger computations are built on: `Libm`, and threads to share the work.
+/// Sharing never changes a result. Every thread gets a part with a number, and the answers are put
+/// together in the order of these numbers.
+pub layer Engine = { Libm, std.tasks.PoolTasks }
+
+/// The items `first` to `end` of a job.
+@derive(Copy)
+struct Portion {
+    first: u64
+    end: u64
+}
+
+/// `n` items cut into portions for threads to take. Less than `worth` of them are done before other
+/// threads have started, so they stay together.
+fn portions(n: u64, worth: u64) -> Vec<Portion> {
+    let count = if n < worth { 1 } else { std.num.min(n / 128, 64) }
+    let out = Vec.with_capacity<Portion>(count)
+    for k in 0..count { out.push(Portion { first: k * n / count, end: (k + 1) * n / count }) }
+    out
+}
+
+/// How many of `n` items a thread takes at a time: all of them if the whole job is small.
+fn share_of(n: u64, triangles: u64) -> u64 { if triangles < 20000 { std.num.max(n, 1) } else { 1 } }

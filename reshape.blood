@@ -1,7 +1,7 @@
 namespace sculta
 
 /// Operations that rebuild the faces of one mesh.
-fn Eval.reshape(mut e: Eval, op: str, id: u32, a: Args, op_id: u32) -> Mesh needs { Libm } fails { Fault } {
+fn Eval.reshape(mut e: Eval, op: str, id: u32, a: Args, op_id: u32) -> Mesh needs { Engine } fails { Fault } {
     match op {
         "subsurf" | "subdiv" => e.subsurf(id, a, op_id)?
         "bevel" => e.bevel(id, a, op_id)?
@@ -70,7 +70,7 @@ fn Eval.subsurf(mut e: Eval, id: u32, a: Args, op_id: u32) -> Mesh needs { Libm 
     out
 }
 
-fn Eval.bevel(mut e: Eval, id: u32, a: Args, op_id: u32) -> Mesh needs { Libm } fails { Fault } {
+fn Eval.bevel(mut e: Eval, id: u32, a: Args, op_id: u32) -> Mesh needs { Engine } fails { Fault } {
     let ctx = a.ctx
     let .Some(v) = a.arg(0, ["edges", "select"]) else { fail fault("$ctx: missing edges selector") }
     let edges = v.as_text(ctx)?

@@ -17,7 +17,7 @@ fn Mesh.closure(m: Mesh) -> (bool, u64, u64) {
 }
 
 /// Bevel the edges that a selector picks. `shape` is how full a rounded edge is; 0.5 is a circle.
-pub fn Mesh.beveled(m: Mesh, sel: EdgeSel, width: f64, segs: u64, shape: f64, op: u32) -> Beveled needs { Libm } fails { Fault } {
+pub fn Mesh.beveled(m: Mesh, sel: EdgeSel, width: f64, segs: u64, shape: f64, op: u32) -> Beveled needs { Engine } fails { Fault } {
     if !width.is_finite() || width <= 0.0 { fail fault("bevel: width must be finite and greater than 0 (got ${num(width)})") }
     if !shape.is_finite() || shape <= 0.0 || shape >= 1.0 { fail fault("bevel: shape must be strictly between 0 and 1 (got ${num(shape)}; 0.5 is circular)") }
     let out = m.bevel_unchecked(sel, width, segs, shape, op)?
@@ -47,7 +47,7 @@ fn Beveled.note_width(mut b: Beveled, asked: f64, used: f64) {
     b.notes.push("bevel: width=${num(asked)} clamped to ${fixed(used, 4)} to fit edge geometry")
 }
 
-fn Mesh.bevel_unchecked(m: Mesh, sel: EdgeSel, width: f64, asked: u64, shape: f64, op: u32) -> Beveled needs { Libm } fails { Fault } {
+fn Mesh.bevel_unchecked(m: Mesh, sel: EdgeSel, width: f64, asked: u64, shape: f64, op: u32) -> Beveled needs { Engine } fails { Fault } {
     let out = Beveled { mesh: Mesh.new(), notes: [] }
     if width <= 1e-7 {
         out.mesh = m.clone()
@@ -111,7 +111,7 @@ struct Chamfered {
     is_plain: bool
 }
 
-fn Mesh.bevel_edges(m: Mesh, edges: [(u32, u32)], width: f64, segs: u64, op: u32) -> Chamfered needs { Libm } fails { BadShape } {
+fn Mesh.bevel_edges(m: Mesh, edges: [(u32, u32)], width: f64, segs: u64, op: u32) -> Chamfered needs { Engine } fails { BadShape } {
     if segs > 1 {
         let round: Option<Chamfered> = try { .Some(m.chamfer(edges, width, segs, op)?) } catch { BadShape { .. } => .None }
         if round is .Some(r) {

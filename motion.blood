@@ -102,13 +102,20 @@ fn Args.travel_part(a: Args, i: u64, keys: [str], what: str) -> u32 fails { Faul
 /// Whether all parts hang together, each touching or crossing another.
 fn Scene.is_connected(s: Scene, tol: Option<f64>) -> bool needs { Libm } {
     let bodies = Vec.new<PlacedPart>()
-    for p in s.state.parts { bodies.push(PlacedPart { name: p.name.clone(), mesh: p.mesh, place: AT_ORIGIN, box: p.stats.bounds, solid: .None }) }
+    for p in s.state.parts { bodies.push(PlacedPart { name: p.name.clone(), mesh: p.mesh, place: AT_ORIGIN, box: p.stats.bounds }) }
     let groups = Sets.new(bodies.len())
     let left = bodies.len()
+    let solids = Vec.with_capacity<Option<Solid>>(bodies.len())
+    for _ in bodies { solids.push(.None) }
     for i in 0..bodies.len() {
         for k in i + 1..bodies.len() {
             if groups.find(i.to_u32()) == groups.find(k.to_u32()) { continue }
-            let (how, _) = s.meeting(mut bodies, i, k, LintOptions { small_gap: 1e-3, tolerance: tol })
+            let .Close(small, scale) = approach(bodies[i].box, bodies[k].box, LintOptions { small_gap: 1e-3, tolerance: tol }) else { continue }
+            let a = solids[i].take() ?? s.meshes.solid_of(bodies[i])
+            let b = solids[k].take() ?? s.meshes.solid_of(bodies[k])
+            let (how, _) = meeting_of(a, b, small, scale, false)
+            solids[i] = .Some(move a)
+            solids[k] = .Some(move b)
             if how is .Crossing | .Touching {
                 groups.join(i.to_u32(), k.to_u32())
                 left -= 1

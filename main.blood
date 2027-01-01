@@ -43,7 +43,7 @@ fn report_failure(msg: str, warnings: [str], json: bool) needs { std.sys.Stdio }
 }
 
 /// Write the files that were asked for.
-fn export_files(mut s: Scene, o: Options) needs { std.sys.Fs, Libm } fails { Fault } {
+fn export_files(mut s: Scene, o: Options) needs { std.sys.Fs, Engine } fails { Fault } {
     // Refuse an unknown format before replacing any file.
     if o.outs.len() > 1 {
         for path in o.outs {
@@ -106,7 +106,7 @@ fn draw_turntable(mut s: Scene, o: Options) needs { std.sys.Fs, Libm } fails { F
     }
 }
 
-fn draw_preview(mut s: Scene, shot: Shot, path: str, whole_scene: bool) needs { std.sys.Fs, Libm } fails { Fault } {
+fn draw_preview(mut s: Scene, shot: Shot, path: str, whole_scene: bool) needs { std.sys.Fs, Engine } fails { Fault } {
     let bytes = s.preview(shot, .None, whole_scene) catch { Fault { msg, .. } => fail fault("render failed: $msg") }
     write_preview(bytes, path)?
 }
@@ -115,7 +115,7 @@ fn write_preview(bytes: [u8], path: str) needs { std.sys.Fs } fails { Fault } {
     write_file(path, bytes) catch { std.sys.IoError { kind, .. } => fail fault("render failed: write $path: ${failure_text(kind, path)}") }
 }
 
-fn evaluate(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, Libm } fails { std.sys.IoError } {
+fn evaluate(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, Engine } fails { std.sys.IoError } {
     let src = read_script(o.file) catch {
         Fault { msg, .. } => {
             report_failure(msg, [], o.json)?
@@ -164,7 +164,7 @@ fn evaluate(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, Li
 }
 
 /// What a finished script prints.
-fn Scene.answer(mut s: Scene, r: Report, o: Options) -> str needs { Libm } {
+fn Scene.answer(mut s: Scene, r: Report, o: Options) -> str needs { Engine } {
     if !o.critique { return if o.json { s.json(r) } else { r.text.clone() } }
     let findings = s.lint(o.lint)
     if o.verb == .Lint {
@@ -198,7 +198,7 @@ fn unknown_verb(name: str) -> Misuse {
 }
 
 /// Run one command. Answers the exit code.
-fn dispatch(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, Libm } fails { std.sys.IoError, Misuse } {
+fn dispatch(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, Engine } fails { std.sys.IoError, Misuse } {
     let verb = if args.is_empty() { "help" } else { args[0].clone() }
     let rest = args[std.num.min(args.len(), 1)..]
     if verb == "help" || is_help_flag(verb) || (needs_help(rest) && !verb.starts_with("-")) {
@@ -227,7 +227,7 @@ fn dispatch(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, L
 }
 
 pub fn main() -> u8 fails { std.sys.IoError } {
-    provide { std.sys.Host, Libm } {
+    provide { std.sys.Host, Engine } {
         dispatch(std.os.args()) catch {
             Misuse { why } => {
                 std.sys.Stdio.eprintln("ERR: $why")

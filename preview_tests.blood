@@ -1,7 +1,7 @@
 namespace sculta
 
 /// A preview of everything a script makes, or a tiny empty canvas if that fails.
-fn drawn(src: str, shot: Shot) -> Canvas needs { Libm, std.sys.Fs } {
+fn drawn(src: str, shot: Shot) -> Canvas needs { Engine, std.sys.Fs } {
     let s = scene_of(src)
     let m = s.merged() catch { Fault { .. } => return Canvas.new(1, 1) }
     m.picture(shot) catch { Fault { .. } => Canvas.new(1, 1) }
@@ -15,7 +15,7 @@ fn Canvas.count(c: Canvas, color: [u8; 3]) -> u64 {
     n
 }
 
-fn why_not_drawn(src: str, shot: Shot) -> str needs { Libm, std.sys.Fs } {
+fn why_not_drawn(src: str, shot: Shot) -> str needs { Engine, std.sys.Fs } {
     let s = scene_of(src)
     let _ = s.preview(shot, .None, true) catch { Fault { msg, .. } => return msg }
     ""
@@ -55,7 +55,7 @@ test "nearer triangles hide farther ones in any order" {
 }
 
 test "a preview has four views, and a section shows the cut" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         let shot = Shot { size: 128, look: .Section }
         let c = drawn("a = box(2, 2, 2)", shot)
         assert c.width == 128 && c.height == 128
@@ -76,7 +76,7 @@ test "views that would only show an edge are replaced" {
 }
 
 test "what cannot be drawn is refused" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         assert why_not_drawn("a = box(1, 1, 1)", Shot { view: "Side" }) == "operation failed: unknown render view 'side' (expected quad|front|back|right|left|top|iso)"
         assert why_not_drawn("a = 1", Shot {}) == "scene has no parts to export"
         assert why_not_drawn("a = box(1, 1, 1)", Shot { view: "HERO", size: 1 }) == ""
@@ -113,7 +113,7 @@ test "a PNG file holds the pixels" {
 }
 
 test "a bisected solid stays closed" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         for inner in [false, true] {
             let m = make_box(2.0, 2.0, 2.0, 1).bisect(Z_AXIS, 0.5, inner, 2) catch { Fault { .. } => Mesh.new() }
             let s = m.stats()

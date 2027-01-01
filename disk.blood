@@ -221,7 +221,7 @@ fn Json.as_val(j: Json) -> Val {
 const MAX_INCLUDE_DEPTH: u64 = 16
 
 /// `include`: run another script as if it stood here.
-fn Eval.include(mut e: Eval, a: Args) needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.include(mut e: Eval, a: Args) needs { Engine, std.sys.Fs } fails { Fault } {
     let ctx = a.ctx
     let .Some(p) = a.arg(0, ["path", "file"]) else { fail fault("$ctx: missing file path (e.g. include(\"lib.sculta\"))") }
     let path = p.as_text(ctx)?

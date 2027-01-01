@@ -109,7 +109,7 @@ struct Body {
     surf_count: u32
 }
 
-fn Body.of(a: Mesh, b: Mesh, frame: Frame) -> Body {
+fn Body.of(a: Mesh, b: Mesh, frame: Frame) -> Body needs { std.tasks.Tasks } {
     let soup = Soup.new()
     let labels = Labels { sets: [], items: [], tints: [] }
     let sets = Vec.filled(a.tag_sets.len(), NONE)
@@ -134,7 +134,7 @@ struct Job {
 }
 
 /// Operand B in working space.
-fn Body.tool(mut body: Body, b: Mesh, job: Job, tag: str) -> Operand {
+fn Body.tool(mut body: Body, b: Mesh, job: Job, tag: str) -> Operand needs { std.tasks.Tasks } {
     let soup = Soup.new()
     let labels = Vec.filled(b.tag_sets.len(), NONE)
     let as_is = Frame { center: ZERO, scale: 1.0, inv: 1.0, is_active: false }
@@ -160,22 +160,50 @@ struct Attempt {
     is_unsure: bool
 }
 
-fn Body.run(mut body: Body, b: Mesh, job: Job, tag: str, exact: bool) -> Attempt needs { Libm } {
+fn Body.run(mut body: Body, b: Mesh, job: Job, tag: str, exact: bool) -> Attempt needs { Engine } {
     let tool = body.tool(b, job, tag)
     if tool.tris.is_empty() { return Attempt { shell: Shell.new(), flaws: std.u64.MAX, is_unsure: false } }
     // Edges of A near the tool are divided to a few times its middle dimension.
     let size = tool.tree.root.size()
     let middle = size.x.max(size.y).min(size.x.min(size.y).max(size.z))
-    let s = Splitter.new(job.op, exact, if exact { 4.0 * middle } else { INF })
-    s.run_side(body.solid, body.count, tool, true, body.seam)
+    let longest = if exact { 4.0 * middle } else { INF }
+    let (out, is_unsure) = if body.count + tool.tris.len() < 4000 { body.split(tool, job.op, exact, longest) } else { body.split_shared(tool, job.op, exact, longest) }
+    let (shell, flaws) = clean_shell(out, body.seam)
+    Attempt { shell: move shell, flaws, is_unsure }
+}
+
+/// The triangles that the operands give to the result, and whether some of B could not be placed.
+fn Body.split(body: Body, tool: Operand, op: BoolOp, exact: bool, longest: f64) -> (Vec<Kept>, bool) needs { Libm } {
+    let s = Splitter.new(op, exact, longest)
+    s.run_side(body.solid, Portion { first: 0, end: body.count }, tool, true, body.seam)
     s.unsure = false
-    s.run_side(tool, tool.tris.len(), body.solid, false, Seam.none())
-    let (shell, flaws) = clean_shell(s.out, body.seam)
-    Attempt { shell: move shell, flaws, is_unsure: s.unsure }
+    s.run_side(tool, Portion { first: 0, end: tool.tris.len() }, body.solid, false, Seam.none())
+    (move s.out, s.unsure)
+}
+
+/// The same as `split`, shared out among threads.
+fn Body.split_shared(body: Body, tool: Operand, op: BoolOp, exact: bool, longest: f64) -> (Vec<Kept>, bool) needs { Engine } {
+    let jobs = Vec.new<(bool, Portion)>()
+    for p in portions(body.count, 1000) { jobs.push((true, p)) }
+    for p in portions(tool.tris.len(), 1000) { jobs.push((false, p)) }
+    let parts = std.tasks.par_map_dynamic(jobs, 1) { job =>
+        let s = Splitter.new(op, exact, longest)
+        if job.0 { s.run_side(body.solid, job.1, tool, true, body.seam) } else { s.run_side(tool, job.1, body.solid, false, Seam.none()) }
+        (move s.out, s.unsure && !job.0)
+    }
+    let count: u64 = 0
+    for p in parts { count += p.0.len() }
+    let out = Vec.with_capacity<Kept>(count)
+    let is_unsure = false
+    for p in parts {
+        out.append_copy(p.0)
+        is_unsure = is_unsure || p.1
+    }
+    (out, is_unsure)
 }
 
 /// Like `run` for the whole of A, counting vertices where the surface touches itself as well.
-fn Body.run_whole(mut body: Body, b: Mesh, job: Job, tag: str, exact: bool) -> Attempt needs { Libm } {
+fn Body.run_whole(mut body: Body, b: Mesh, job: Job, tag: str, exact: bool) -> Attempt needs { Engine } {
     let t = body.run(b, job, tag, exact)
     if t.flaws == 0 && !t.shell.tris.is_empty() { t.flaws = t.shell.pinched() }
     t
@@ -404,7 +432,7 @@ fn Frame.of(a: Mesh, b: Mesh, ba: Bounds, bb: Bounds) -> Frame {
 
 /// The boolean of two meshes, without a check of the result. `exact` is off to split everything
 /// along planes. `name` ends up in the tags of faces of `b`.
-fn Mesh.boolean(a: Mesh, b: Mesh, op: BoolOp, name: str, id: u32, exact: bool) -> Made needs { Libm } {
+fn Mesh.boolean(a: Mesh, b: Mesh, op: BoolOp, name: str, id: u32, exact: bool) -> Made needs { Engine } {
     let tag = if name.is_empty() { "" } else { "bool:$name" }
     let job = Job { op, id }
     for f in a.faces { job.id = std.num.max(job.id, f.op + 1) }
@@ -480,7 +508,7 @@ fn Mesh.boolean(a: Mesh, b: Mesh, op: BoolOp, name: str, id: u32, exact: bool) -
 }
 
 /// Try the boolean on a patch of `a`, in ways that depend on what goes wrong.
-fn Mesh.join_patch(a: Mesh, b: Mesh, tool: Mesh, job: Job, tag: str, frame: Frame, exact: bool) -> Result<Made, Refusal> needs { Libm } {
+fn Mesh.join_patch(a: Mesh, b: Mesh, tool: Mesh, job: Job, tag: str, frame: Frame, exact: bool) -> Result<Made, Refusal> needs { Engine } {
     let first = a.try_patch(b, tool, job, tag, frame, Way { is_wide: false, is_exact: exact })
     if first is .Err(.Seam) {
         let wide = a.try_patch(b, tool, job, tag, frame, Way { is_wide: true, is_exact: exact })
@@ -498,7 +526,7 @@ fn Mesh.has_area(m: Mesh, frame: Frame) -> bool {
 }
 
 /// Try nudged tools and take the first clean result, or else the one with the fewest flaws.
-fn Body.with_nudges(mut body: Body, a: Mesh, b: Mesh, tool: Mesh, job: Job, tag: str, frame: Frame, exact: bool, move first: Attempt) -> Made needs { Libm } {
+fn Body.with_nudges(mut body: Body, a: Mesh, b: Mesh, tool: Mesh, job: Job, tag: str, frame: Frame, exact: bool, move first: Attempt) -> Made needs { Engine } {
     // A nudge can part a tool from a face it only touches. Prefer one that joins something.
     let most = if job.op == .Union { a.part_count() + b.part_count() } else { std.u64.MAX }
     let loose: Option<Made> = .None

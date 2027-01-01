@@ -1,19 +1,19 @@
 namespace sculta
 
 /// The scene a script makes, or an empty one if it fails.
-fn scene_of(src: str) -> Scene needs { Libm, std.sys.Fs } {
+fn scene_of(src: str) -> Scene needs { Engine, std.sys.Fs } {
     let e = Eval.new()
     e.run(src) catch { Fault { .. } => return Scene.new() }
     e.scene
 }
 
-fn exported(src: str, path: str, whole_scene: bool) -> std.bytes.Bytes needs { Libm, std.sys.Fs } {
+fn exported(src: str, path: str, whole_scene: bool) -> std.bytes.Bytes needs { Engine, std.sys.Fs } {
     let s = scene_of(src)
     s.file_for(path, .None, whole_scene) catch { Fault { .. } => std.bytes.Bytes.new() }
 }
 
 /// The JSON of an exported GLB file.
-fn glb_json(src: str, whole_scene: bool) -> str needs { Libm, std.sys.Fs } {
+fn glb_json(src: str, whole_scene: bool) -> str needs { Engine, std.sys.Fs } {
     let file = exported(src, "a.glb", whole_scene)
     let b = file.view_of()
     if b.len() < 28 || b.len() % 4 != 0 { return "" }
@@ -24,7 +24,7 @@ fn glb_json(src: str, whole_scene: bool) -> str needs { Libm, std.sys.Fs } {
 fn times_in(text: str, part: str) -> u64 { text.split(part).len() - 1 }
 
 test "an STL file has 50 bytes per triangle" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         let file = exported("a = box(1, 1, 1)", "a.stl", false)
         assert file.len() == 84 + 12 * 50
         assert file.view_of()[80] == 12
@@ -32,7 +32,7 @@ test "an STL file has 50 bytes per triangle" {
 }
 
 test "an OBJ file shares normals and counts vertices through the scene" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         let text = exported("a = box(2, 2, 2)\nb = a | move(5, 0, 0)", "a.obj", true).into_str_lossy()
         assert times_in(text, "\nv ") == 16
         assert times_in(text, "\nvn ") == 12
@@ -42,7 +42,7 @@ test "an OBJ file shares normals and counts vertices through the scene" {
 }
 
 test "parts with one shape share a mesh in a GLB file" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         let src = "a = box(1, 2, 3)\nb = a | rot(0, 0, 90) | move(5, 0, 0)\nc = a | scale(2) | move(9, 0, 0)"
         let same = glb_json(src, true)
         assert times_in(same, "\"mesh\":0") == 3
@@ -54,7 +54,7 @@ test "parts with one shape share a mesh in a GLB file" {
 }
 
 test "a pivot moves the node and not the part" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         let json = glb_json("a = box(2, 2, 2) | move(5, 1, 3) | pivot(\"base\")", false)
         assert json.contains("\"translation\":[5.0,2.0,-1.0]")
         assert json.contains("\"max\":[1.0,2.0,1.0],\"min\":[-1.0,0.0,-1.0]")
@@ -62,7 +62,7 @@ test "a pivot moves the node and not the part" {
 }
 
 test "smoothing blends the wall of a cylinder and keeps its rims sharp" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         let s = scene_of("a = cyl(1, 2, segs=24)\nb = cyl(1, 2, segs=24) | flat()")
         let round = s.meshes.at(s.find("a") ?? 0)
         let flat = s.meshes.at(s.find("b") ?? 0)

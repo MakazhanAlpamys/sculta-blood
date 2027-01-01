@@ -390,18 +390,12 @@ fn Scene.remember_check(mut s: Scene, print: Fingerprint, stats: Stats) {
     s.memory.checks.insert(print, stats.clone())
 }
 
-/// `Scene.meeting`, unless a session has seen this pair before.
-fn Scene.known_meeting(mut s: Scene, mut bodies: Vec<PlacedPart>, i: u64, k: u64, o: LintOptions) -> (Meeting, f64) needs { Libm } {
-    let print = s.pair_print(mut bodies, i, k, o)
-    if print is .Some(p) && s.memory.meetings.lookup(p) is .Some(known) { return known }
-    let found = s.meeting(mut bodies, i, k, o)
-    if print is .Some(p) {
-        if s.memory.meetings.len() >= MEMORY_MEETINGS { s.memory.meetings = Map.new() }
-        s.memory.meetings.insert(p, found)
-    }
-    found
+fn Memory.remember_meeting(mut m: Memory, print: Fingerprint, found: (Meeting, f64)) {
+    if m.meetings.len() >= MEMORY_MEETINGS { m.meetings = Map.new() }
+    m.meetings.insert(print, found)
 }
 
+/// Stands for two bodies and the limits of `o`.
 fn Scene.pair_print(s: Scene, mut bodies: Vec<PlacedPart>, i: u64, k: u64, o: LintOptions) -> Option<Fingerprint> {
     if !s.memory.is_on { return .None }
     let both = PrintMaker.new()

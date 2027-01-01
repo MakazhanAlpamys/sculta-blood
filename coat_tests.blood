@@ -1,7 +1,7 @@
 namespace sculta
 
 /// The mesh of part `a` after a script; an empty mesh if the script fails.
-fn mesh_after(src: str) -> Mesh needs { Libm, std.sys.Fs } {
+fn mesh_after(src: str) -> Mesh needs { Engine, std.sys.Fs } {
     let e = Eval.new()
     e.run(src) catch { Fault { .. } => return Mesh.new() }
     e.scene.meshes.at(e.scene.find("a") ?? 0).to_owned()
@@ -15,7 +15,7 @@ fn painted(m: Mesh) -> u64 {
 }
 
 test "colours stay with their faces" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         let dye = "vcolor(low=(1, 0, 0), high=(0, 0, 1))"
         assert painted(mesh_after("a = box(1) | $dye")) == 6
         let cut = mesh_after("a = box(2) | $dye | cut(box(1, 1, 3))")
@@ -26,7 +26,7 @@ test "colours stay with their faces" {
 }
 
 test "an answer for every corner is kept as its picture point" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         let m = mesh_after("a = box(2) | uv(fn=(p, n) -> (p[0], p[2]))")
         assert m.faces.len() == 6
         for f in 0..m.faces.len() {
@@ -36,7 +36,7 @@ test "an answer for every corner is kept as its picture point" {
 }
 
 test "turning over the faces turns over their picture points" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         let m = mesh_after("a = box(2) | uv(fn=(p, n) -> (p[0], p[2]))")
         let before = m.skins[m.faces[0].skin.to_u64()].uvs.clone()
         m.reverse_skins()

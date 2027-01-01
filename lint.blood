@@ -183,8 +183,6 @@ struct PlacedPart {
     mesh: u32
     place: Placement
     box: Bounds
-    /// The placed mesh and its triangles, made when they are needed.
-    solid: Option<Solid>
     /// Stands for the mesh and its place in the memory of a session.
     print: Option<Fingerprint> = .None
 }
@@ -194,15 +192,45 @@ struct Solid {
     block: Block
 }
 
-fn Scene.solid_of(s: Scene, b: PlacedPart) -> Solid {
-    let mesh = s.meshes.at(b.mesh).placed(b.place)
+fn Meshes.solid_of(s: Meshes, b: PlacedPart) -> Solid {
+    let mesh = s.at(b.mesh).placed(b.place)
     let panels = mesh.panels()
     Solid { mesh: move mesh, block: Block.new(move panels, b.box) }
 }
 
+/// What the boxes of two bodies tell.
+@derive(Copy)
+enum Approach {
+    /// How far apart they are at least. That is enough to know.
+    Far(f64)
+    /// Their triangles have to be looked at, with this limit for near and this size of both together.
+    Close(f64, f64)
+}
+
+fn approach(a: Bounds, b: Bounds, o: LintOptions) -> Approach {
+    if !a.is_valid() || !b.is_valid() { return .Far(INF) }
+    let both = a
+    both.join(b)
+    let scale = both.size().length().max(1e-9)
+    let small = if o.tolerance is .Some(t) { t.max(1e-12) } else { o.small_gap * scale }
+    let sq = a.gap_sq(b)
+    if sq > small * small { .Far(sq.sqrt()) } else { .Close(small, scale) }
+}
+
+/// Two bodies whose triangles have to be looked at.
+@derive(Copy)
+struct Encounter {
+    /// The number of the pair, and of its bodies.
+    at: u64
+    a: u64
+    b: u64
+    small: f64
+    scale: f64
+}
+
 /// How `a` and `b` meet, where gaps below `small` count as near. The distance between parts that
 /// are further apart is exact only if `is_exact`.
-fn meeting_of(mut a: Solid, mut b: Solid, small: f64, scale: f64, is_exact: bool) -> (Meeting, f64) needs { Libm } {
+fn meeting_of(a: Solid, b: Solid, small: f64, scale: f64, is_exact: bool) -> (Meeting, f64) needs { Libm } {
     let box_a = a.block.box
     let box_b = b.block.box
     let touch = (1e-5 * box_a.size().length().max(box_b.size().length()).max(1e-12)).min(1e-5)
@@ -226,25 +254,54 @@ fn meeting_of(mut a: Solid, mut b: Solid, small: f64, scale: f64, is_exact: bool
     let y = box_a.max.y.min(box_b.max.y) - box_a.min.y.max(box_b.min.y)
     let z = box_a.max.z.min(box_b.max.z) - box_a.min.z.max(box_b.min.z)
     if x <= least || y <= least || z <= least { return (.Touching, 0.0) }
-    (if is_deep(mut a.block, mut b.block, scale) { .Crossing } else { .Touching }, 0.0)
+    (if is_deep(a.block, b.block, scale) { .Crossing } else { .Touching }, 0.0)
 }
 
-fn Scene.meeting(s: Scene, mut bodies: Vec<PlacedPart>, i: u64, k: u64, o: LintOptions) -> (Meeting, f64) needs { Libm } {
-    let box_a = bodies[i].box
-    let box_b = bodies[k].box
-    if !box_a.is_valid() || !box_b.is_valid() { return (.Apart, INF) }
-    let both = box_a
-    both.join(box_b)
-    let scale = both.size().length().max(1e-9)
-    let small = if o.tolerance is .Some(t) { t.max(1e-12) } else { o.small_gap * scale }
-    let apart = box_a.gap_sq(box_b)
-    if apart > small * small { return (.Apart, apart.sqrt()) }
-    let a = bodies[i].solid.take() ?? s.solid_of(bodies[i])
-    let b = bodies[k].solid.take() ?? s.solid_of(bodies[k])
-    let found = meeting_of(mut a, mut b, small, scale, o.lists_apart)
-    bodies[i].solid = .Some(move a)
-    bodies[k].solid = .Some(move b)
-    found
+/// How every one of `pairs` meets. Large meshes are shared out among threads.
+fn Scene.meetings(mut s: Scene, mut bodies: Vec<PlacedPart>, pairs: [(u64, u64)], o: LintOptions) -> Vec<(Meeting, f64)> needs { Engine } {
+    let out = Vec.filled<(Meeting, f64)>(pairs.len(), (.Apart, INF))
+    let prints = Vec.with_capacity<Option<Fingerprint>>(pairs.len())
+    let open = Vec.new<Encounter>()
+    let is_used = Vec.filled(bodies.len(), false)
+    let triangles: u64 = 0
+    for at in 0..pairs.len() {
+        let (a, b) = pairs[at]
+        let print = s.pair_print(mut bodies, a, b, o)
+        prints.push(print)
+        if print is .Some(p) && s.memory.meetings.lookup(p) is .Some(known) {
+            out[at] = known
+            continue
+        }
+        let (small, scale) = match approach(bodies[a].box, bodies[b].box, o) {
+            .Far(distance) => {
+                out[at] = (.Apart, distance)
+                continue
+            }
+            .Close(small, scale) => (small, scale)
+        }
+        open.push(Encounter { at, a, b, small, scale })
+        for k in [a, b] {
+            is_used[k] = true
+            triangles += s.meshes.at(bodies[k].mesh).loops.len()
+        }
+    }
+    if open.is_empty() { return out }
+    let numbers = Vec.with_capacity<u64>(bodies.len())
+    for i in 0..bodies.len() { numbers.push(i) }
+    let meshes = s.meshes
+    let solids = std.tasks.par_map_dynamic(numbers, share_of(numbers.len(), triangles)) { i =>
+        let solid: Option<Solid> = if is_used[i] { .Some(meshes.solid_of(bodies[i])) } else { .None }
+        solid
+    }
+    let found = std.tasks.par_map_dynamic(open, share_of(open.len(), triangles)) { e =>
+        let none: (Meeting, f64) = (.Apart, INF)
+        if solids[e.a] is .Some(a) && solids[e.b] is .Some(b) { meeting_of(a, b, e.small, e.scale, o.lists_apart) } else { none }
+    }
+    for i in 0..open.len() {
+        out[open[i].at] = found[i]
+        if prints[open[i].at] is .Some(p) { s.memory.remember_meeting(p, found[i]) }
+    }
+    out
 }
 
 /// More pairs than this are not looked at, and as many more are counted at least.
@@ -298,7 +355,7 @@ fn Scene.bodies(s: Scene) -> Vec<PlacedPart> {
     let out = Vec.new<PlacedPart>()
     for p in s.state.parts {
         if s.state.consumed.contains(p.name) { continue }
-        out.push(PlacedPart { name: p.name.clone(), mesh: p.mesh, place: AT_ORIGIN, box: p.stats.bounds, solid: .None })
+        out.push(PlacedPart { name: p.name.clone(), mesh: p.mesh, place: AT_ORIGIN, box: p.stats.bounds })
     }
     for x in s.state.sets {
         let own = s.meshes.at(x.mesh).bounds()
@@ -312,7 +369,7 @@ fn Scene.bodies(s: Scene) -> Vec<PlacedPart> {
                     }
                 }
             }
-            out.push(PlacedPart { name: x.node(i), mesh: x.mesh, place: x.places[i], box, solid: .None })
+            out.push(PlacedPart { name: x.node(i), mesh: x.mesh, place: x.places[i], box })
         }
     }
     out.sort_by({ a, b => if a.box.min.x < b.box.min.x { Ordering.Less } else if a.box.min.x > b.box.min.x { Ordering.Greater } else { text_order(a.name, b.name) } })
@@ -320,7 +377,7 @@ fn Scene.bodies(s: Scene) -> Vec<PlacedPart> {
 }
 
 /// Look for shapes that are probably mistakes, and for parts that overlap or almost touch.
-fn Scene.lint(mut s: Scene, o: LintOptions) -> LintReport needs { Libm } {
+fn Scene.lint(mut s: Scene, o: LintOptions) -> LintReport needs { Engine } {
     let out = Vec.new<Finding>()
     if s.state.is_shifted { out.push(warning("SCULTA_BOOLEAN_APPROXIMATE", "scene", "A Boolean used a shifted tool. Its displacement does not bound the output error.")) }
     for text in s.ridges { out.push(warning("SUBSURF_SEAM_WRINKLE", "scene", text)) }
@@ -361,8 +418,10 @@ fn Scene.lint(mut s: Scene, o: LintOptions) -> LintReport needs { Libm } {
         if first == Ordering.Equal { text_order(bodies[p.1].name, bodies[q.1].name) } else { first }
     })
     let relations = Vec.new<Relation>()
-    for (i, k) in pairs.list {
-        let (meeting, distance) = s.known_meeting(mut bodies, i, k, o)
+    let meetings = s.meetings(mut bodies, pairs.list, o)
+    for at in 0..pairs.list.len() {
+        let (i, k) = pairs.list[at]
+        let (meeting, distance) = meetings[at]
         let a = bodies[i].name.clone()
         let b = bodies[k].name.clone()
         let intents = s.meshes.at(bodies[i].mesh).intents | s.meshes.at(bodies[k].mesh).intents
@@ -370,7 +429,7 @@ fn Scene.lint(mut s: Scene, o: LintOptions) -> LintReport needs { Libm } {
         if meeting == .Crossing {
             if intents & SEATED != 0 {
                 out.push(warning("PART_INTERSECTION", both, "parts volumetrically interpenetrate").unless("seated"))
-            } else if !(o.allows_seated && is_much_smaller(bodies[i], bodies[k])) {
+            } else if !(o.allows_seated && is_much_smaller(s.meshes.volume_of(bodies[i]), s.meshes.volume_of(bodies[k]))) {
                 out.push(warning("PART_INTERSECTION", both, "parts volumetrically interpenetrate (add clearance or boolean-union)"))
             }
         }
@@ -388,10 +447,10 @@ fn Scene.lint(mut s: Scene, o: LintOptions) -> LintReport needs { Libm } {
     LintReport { is_clean, findings: move out, relations: move relations }
 }
 
-/// Whether one body has less than 15% of the volume of the other.
-fn is_much_smaller(a: PlacedPart, b: PlacedPart) -> bool {
-    let va = if a.solid is .Some(x) { x.mesh.signed_volume().abs() } else { 0.0 }
-    let vb = if b.solid is .Some(x) { x.mesh.signed_volume().abs() } else { 0.0 }
+fn Meshes.volume_of(s: Meshes, b: PlacedPart) -> f64 { s.at(b.mesh).placed(b.place).signed_volume().abs() }
+
+/// Whether one volume is less than 15% of the other.
+fn is_much_smaller(va: f64, vb: f64) -> bool {
     va.max(vb) > 1e-12 && va.min(vb) < 0.15 * va.max(vb)
 }
 

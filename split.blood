@@ -35,6 +35,7 @@ fn Origin.has_same_surface(a: Origin, b: Origin) -> bool { a.surf == b.surf && a
 fn Origin.turned(o: Origin) -> Origin { Origin { same_sense: o.surf == NO_SURFACE || !o.same_sense, ..o } }
 
 /// A triangle that a boolean keeps.
+@derive(Copy)
 struct Kept {
     v: [V3; 3]
     from: Origin
@@ -78,14 +79,14 @@ fn ray_pad(b: Bounds) -> f64 {
     if sq > 100.0 { 1e-5 * sq.sqrt() } else { 1e-4 }
 }
 
-fn Operand.of(move tris: Vec<Facet>, move from: Vec<Origin>) -> Operand {
+fn Operand.of(move tris: Vec<Facet>, move from: Vec<Origin>) -> Operand needs { std.tasks.Tasks } {
     let boxes = Vec.with_capacity<Bounds>(tris.len())
     let centers = Vec.with_capacity<V3>(tris.len())
     for t in tris {
         boxes.push(t.box)
         centers.push(t.v[0].add(t.v[1]).add(t.v[2]))
     }
-    let tree = Bvh.build(boxes, centers)
+    let tree = Bvh.build_shared(boxes, centers, false)
     let pad = ray_pad(tree.root)
     Operand { tris: move tris, from: move from, tree: move tree, pad, partial: false }
 }
@@ -453,12 +454,12 @@ fn Splitter.split_exactly(mut s: Splitter, t: Facet, from: Origin, other: Operan
     true
 }
 
-/// Split the triangles of one operand against the other one and keep what the operation wants.
-fn Splitter.run_side(mut s: Splitter, side: Operand, count: u64, other: Operand, is_a: bool, seam: Seam) needs { Libm } {
+/// Split some triangles of one operand against the other one and keep what the operation wants.
+fn Splitter.run_side(mut s: Splitter, side: Operand, some: Portion, other: Operand, is_a: bool, seam: Seam) needs { Libm } {
     let root = other.tree.root
     let divides = is_a && s.longest.is_finite() && s.longest > 0.0
     s.extra.clear()
-    for i in 0..count {
+    for i in some.first..some.end {
         let t = side.tris[i]
         let from = side.from[i]
         if !t.box.overlaps(root, 1e-5) {

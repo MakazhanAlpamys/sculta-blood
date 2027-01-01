@@ -152,7 +152,7 @@ fn Server.full_path(v: Server, path: str) -> str {
 fn Server.write(v: Server, path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } { write_file(v.full_path(path), bytes)? }
 
 /// Write one file. Answers a line about it, and the picture if it is one.
-fn Server.export_one(mut v: Server, path: str, o: Order) -> (str, Option<std.bytes.Bytes>) needs { std.sys.Fs, Libm } fails { Fault } {
+fn Server.export_one(mut v: Server, path: str, o: Order) -> (str, Option<std.bytes.Bytes>) needs { std.sys.Fs, Engine } fails { Fault } {
     make_folder_of(v.full_path(path)) catch { std.sys.IoError { kind, .. } => fail fault(failure_text(kind, v.full_path(path))) }
     let parts = v.scene.state.parts.len()
     if extension_of(path) == "png" {
@@ -185,7 +185,7 @@ fn Scene.stats_of(s: Scene, name: str, id: u32) -> Stats {
 }
 
 /// Write files, after the lines that an evaluation has answered already.
-fn Server.export_all(mut v: Server, paths: [str], o: Order, move lines: Vec<str>) -> Answer needs { std.sys.Fs, Libm } fails { Refused } {
+fn Server.export_all(mut v: Server, paths: [str], o: Order, move lines: Vec<str>) -> Answer needs { std.sys.Fs, Engine } fails { Refused } {
     let context = if lines.is_empty() { "" } else { " after eval succeeded (scene at r${v.scene.revision})" }
     let images = Vec.new<std.bytes.Bytes>()
     for path in paths {
@@ -209,7 +209,7 @@ fn Server.export_all(mut v: Server, paths: [str], o: Order, move lines: Vec<str>
 }
 
 /// Run a script, look for mistakes in the result, and export it.
-fn Server.run_eval(mut v: Server, args: Json) -> Answer needs { std.sys.Fs, Libm } fails { Refused } {
+fn Server.run_eval(mut v: Server, args: Json) -> Answer needs { std.sys.Fs, Engine } fails { Refused } {
     let .Some(code) = args.text_at("code") else { fail refuse("missing 'code' string") }
     let paths = paths_after_eval(args)?
     v.check_paths(paths)?
@@ -223,7 +223,7 @@ fn Server.run_eval(mut v: Server, args: Json) -> Answer needs { std.sys.Fs, Libm
 }
 
 /// Describe the scene, one object, the findings of lint or a topic of the language.
-fn Server.inspect(mut v: Server, args: Json) -> Answer needs { Libm } fails { Refused } {
+fn Server.inspect(mut v: Server, args: Json) -> Answer needs { Engine } fails { Refused } {
     let topic = args.name_at("topic")?
     let lints = args.flag("lint")? ?? false
     let part = args.name_at("part")?
@@ -243,10 +243,10 @@ fn Server.inspect(mut v: Server, args: Json) -> Answer needs { Libm } fails { Re
 }
 
 /// The scene as it is, without a comparison.
-fn Scene.look(s: Scene) -> Report needs { Libm } { s.observe(0.0, .None) }
+fn Scene.look(s: Scene) -> Report needs { Engine } { s.observe(0.0, .None) }
 
 /// Save the scene or return to an earlier one.
-fn Server.travel(mut v: Server, args: Json) -> Answer needs { Libm } fails { Refused } {
+fn Server.travel(mut v: Server, args: Json) -> Answer needs { Engine } fails { Refused } {
     let action = args.words("action")? ?? ""
     let tag = args.name_at("tag")?
     match action {
@@ -279,7 +279,7 @@ fn Server.travel(mut v: Server, args: Json) -> Answer needs { Libm } fails { Ref
 }
 
 /// Run a tool. Refuse an argument that it does not have, so that a typo is not ignored.
-fn Server.run_tool(mut v: Server, tool: str, args: Json) -> Answer needs { std.sys.Fs, Libm } fails { Refused } {
+fn Server.run_tool(mut v: Server, tool: str, args: Json) -> Answer needs { std.sys.Fs, Engine } fails { Refused } {
     if !(args is .Object(_)) && !(args is .Null) { fail refuse("tool arguments must be an object") }
     let .Some(known) = tool_arguments(tool) else { fail refuse("unknown tool '$tool' (valid: eval, inspect, tx, export)") }
     for key in args.keys() {

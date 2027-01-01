@@ -312,47 +312,52 @@ struct Block {
     panels: Vec<Panel>
     tree: Bvh
     box: Bounds
-    stack: Vec<u32>
-    near: Vec<u32>
+}
+
+/// The lists that a search in a tree fills, kept to use their room again.
+struct Hits {
+    stack: Vec<u32> = []
+    near: Vec<u32> = []
 }
 
 fn Block.new(move panels: Vec<Panel>, box: Bounds) -> Block {
     let tree = tree_of(panels)
-    Block { panels: move panels, tree: move tree, box, stack: [], near: [] }
+    Block { panels: move panels, tree: move tree, box }
 }
 
 /// Whether some triangle is within `reach` of `p`.
-fn Block.is_near(mut h: Block, p: V3, reach: f64) -> bool {
-    h.tree.near(Bounds { min: p, max: p }, reach * 1.000001, mut h.stack, mut h.near)
-    for i in h.near {
+fn Block.is_near(h: Block, p: V3, reach: f64, mut hits: Hits) -> bool {
+    h.tree.near(Bounds { min: p, max: p }, reach * 1.000001, mut hits.stack, mut hits.near)
+    for i in hits.near {
         let t = h.panels[i.to_u64()]
         if closest_on(p, t.v[0], t.v[1], t.v[2]).sub(p).len_sq() <= reach * reach { return true }
     }
     false
 }
 
-fn Block.holds(mut h: Block, p: V3, margin: f64) -> bool needs { Libm } {
-    h.box.overlaps(Bounds { min: p, max: p }, 0.0) && !h.is_near(p, margin) && has_inside(h.panels, p)
+fn Block.holds(h: Block, p: V3, margin: f64, mut hits: Hits) -> bool needs { Libm } {
+    h.box.overlaps(Bounds { min: p, max: p }, 0.0) && !h.is_near(p, margin, mut hits) && has_inside(h.panels, p)
 }
 
 /// Whether a face of `a` lies inside `b`, judged by a point just behind the middle of the face.
-fn Block.has_face_of(mut h: Block, a: [Panel], nudge: f64, margin: f64) -> bool needs { Libm } {
+fn Block.has_face_of(h: Block, a: [Panel], nudge: f64, margin: f64, mut hits: Hits) -> bool needs { Libm } {
     for t in a {
         if t.box.gap_sq(h.box) > 0.0 { continue }
         let n = t.v[1].sub(t.v[0]).cross(t.v[2].sub(t.v[0]))
         let l = n.length()
         if l < 1e-14 { continue }
         let c = t.v[0].add(t.v[1]).add(t.v[2]).mul(1.0 / 3.0)
-        if h.holds(c.sub(n.mul(nudge / l)), margin) { return true }
+        if h.holds(c.sub(n.mul(nudge / l)), margin, mut hits) { return true }
     }
     false
 }
 
 /// Whether two solids whose surfaces meet share a volume, and do not only touch.
-fn is_deep(mut a: Block, mut b: Block, scale: f64) -> bool needs { Libm } {
+fn is_deep(a: Block, b: Block, scale: f64) -> bool needs { Libm } {
     let eps = (1e-4 * scale).max(1e-9)
     let nudge = (2e-4 * scale).max(1e-7)
     let margin = eps * 0.25
+    let hits = Hits {}
     let stack = Vec.new<u32>()
     let near = Vec.new<u32>()
     for i in 0..a.panels.len() {
@@ -363,14 +368,14 @@ fn is_deep(mut a: Block, mut b: Block, scale: f64) -> bool needs { Libm } {
             let t = b.panels[k.to_u64()]
             if s.box.gap_sq(t.box) > 0.0 { continue }
             if behind_piercing(s.v, t.v, eps, nudge) is .Some(p) {
-                if b.holds(p, margin) { return true }
+                if b.holds(p, margin, mut hits) { return true }
             }
             if behind_piercing(t.v, s.v, eps, nudge) is .Some(p) {
-                if a.holds(p, margin) { return true }
+                if a.holds(p, margin, mut hits) { return true }
             }
         }
     }
-    b.has_face_of(a.panels, nudge, margin) || a.has_face_of(b.panels, nudge, margin)
+    b.has_face_of(a.panels, nudge, margin, mut hits) || a.has_face_of(b.panels, nudge, margin, mut hits)
 }
 
 @derive(Copy, Eq)
@@ -455,7 +460,7 @@ fn clearance(a: Mesh, b: Mesh) -> Clearance needs { Libm } {
     let contact = Contact.Clear
     if gap.sq < touch * touch {
         contact = .Touching
-        if do_boxes_cross && is_deep(mut Block.new(move tris_a, box_a), mut Block.new(move tris_b, box_b), scale) { contact = .Crossing }
+        if do_boxes_cross && is_deep(Block.new(move tris_a, box_a), Block.new(move tris_b, box_b), scale) { contact = .Crossing }
     } else if gap.sq.is_finite() && do_boxes_cross && (a.has_piece_within(tris_b, box_b) || b.has_piece_within(tris_a, box_a)) {
         contact = .Crossing
     }

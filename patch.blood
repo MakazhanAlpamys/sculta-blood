@@ -248,7 +248,7 @@ fn is_reached(box: Bounds, from: Bounds, pad: f64) -> bool {
     false
 }
 
-fn Body.of_patch(a: Mesh, b: Mesh, frame: Frame, p: Patch) -> Body {
+fn Body.of_patch(a: Mesh, b: Mesh, frame: Frame, p: Patch) -> Body needs { std.tasks.Tasks } {
     let soup = Soup.new()
     let labels = Labels { sets: [], items: [], tints: [] }
     let sets = Vec.filled(a.tag_sets.len(), NONE)
@@ -280,7 +280,7 @@ struct Way {
 
 /// The boolean of a patch of `a` and a tool in working space. `b` has the surfaces of the tool in
 /// model space.
-fn Mesh.try_patch(a: Mesh, b: Mesh, tool: Mesh, job: Job, tag: str, frame: Frame, way: Way) -> Result<Made, Refusal> needs { Libm } {
+fn Mesh.try_patch(a: Mesh, b: Mesh, tool: Mesh, job: Job, tag: str, frame: Frame, way: Way) -> Result<Made, Refusal> needs { Engine } {
     let .Some(p) = Patch.select(a, tool, frame, way.is_wide) else { return .Err(.Unfit) }
     let body = Body.of_patch(a, b, frame, p)
     let part = Mesh.new()

@@ -103,7 +103,8 @@ fn Mesh.point_on(m: Mesh, f: u64, middle: V3, tol: f64) -> V3 {
 }
 
 /// Whether the mesh is its own mirror image along `axis`, allowing for 1% of misses.
-fn Block.is_mirrored(mut h: Block, m: Mesh, facts: Faces, axis: u64, tol: f64) -> bool {
+fn Block.is_mirrored(h: Block, m: Mesh, facts: Faces, axis: u64, tol: f64) -> bool {
+    let hits = Hits {}
     let c = h.box.center()
     let flip = v3(if axis == 0 { -1.0 } else { 1.0 }, if axis == 1 { -1.0 } else { 1.0 }, if axis == 2 { -1.0 } else { 1.0 })
     let shift = v3(if axis == 0 { 2.0 * c.x } else { 0.0 }, if axis == 1 { 2.0 * c.y } else { 0.0 }, if axis == 2 { 2.0 * c.z } else { 0.0 })
@@ -119,7 +120,7 @@ fn Block.is_mirrored(mut h: Block, m: Mesh, facts: Faces, axis: u64, tol: f64) -
         tried += 1
         let q = shift.add(p.scaled(flip))
         // Triangles that are too small or too large to measure still have corners.
-        if h.is_near(q, tol) || m.verts.any({ v => v.sub(q).len_sq() <= tol * tol }) { continue }
+        if h.is_near(q, tol, mut hits) || m.verts.any({ v => v.sub(q).len_sq() <= tol * tol }) { continue }
         missed += 1
         if missed > most { return false }
     }
@@ -136,7 +137,7 @@ fn Block.is_mirrored(mut h: Block, m: Mesh, facts: Faces, axis: u64, tol: f64) -
         i += step
         if !facts.is_valid[f] || facts.area[f] <= 1e-10 || !facts.middle[f].is_finite() { continue }
         tried += 1
-        if h.is_near(shift.add(facts.middle[f].scaled(flip)), tol) { continue }
+        if h.is_near(shift.add(facts.middle[f].scaled(flip)), tol, mut hits) { continue }
         missed += 1
         if missed > most { return false }
     }

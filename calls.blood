@@ -178,7 +178,7 @@ fn lists(name: str, a: Args) -> Option<Val> fails { Fault } {
 }
 
 /// A call of anything but a macro.
-fn Eval.builtin(mut e: Eval, name: str, a: Args, line: u64) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.builtin(mut e: Eval, name: str, a: Args, line: u64) -> Val needs { Engine, std.sys.Fs } fails { Fault } {
     a.check(call_rule(name))?
     if maths(name, a)? is .Some(x) { return .Num(x) }
     if lists(name, a)? is .Some(v) { return v.clone() }
@@ -256,7 +256,7 @@ fn Eval.restore_vars(mut e: Eval) {
 }
 
 /// Calls that read or change the scene instead of making a mesh.
-fn Eval.scene_call(mut e: Eval, name: str, a: Args) -> Option<Val> needs { Libm } fails { Fault } {
+fn Eval.scene_call(mut e: Eval, name: str, a: Args) -> Option<Val> needs { Engine } fails { Fault } {
     let ctx = a.ctx
     match name {
         "camera" | "light" | "sun" => {

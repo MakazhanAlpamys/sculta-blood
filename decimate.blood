@@ -431,7 +431,7 @@ fn Mesh.crumpled(m: Mesh, tris: [Tri], from: [u32], goal: u64, is_guarded: bool,
 
 /// The mesh with fewer triangles: `ratio` of them, or `count`. One that does not pass through itself
 /// never comes to do so, and may keep more triangles for that reason.
-fn Mesh.decimated(m: Mesh, ratio: f64, count: Option<u64>, op: u32) -> Mesh needs { Libm } fails { BadShape } {
+fn Mesh.decimated(m: Mesh, ratio: f64, count: Option<u64>, op: u32) -> Mesh needs { Engine } fails { BadShape } {
     if m.faces.is_empty() || m.verts.is_empty() { fail BadShape { why: "decimate: empty mesh" } }
     if !(ratio > 0.0 && ratio <= 1.0) {
         fail BadShape { why: "decimate: ratio must be greater than 0 and at most 1 (got ${num(ratio)}); use faces= for an absolute triangle target" }

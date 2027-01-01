@@ -80,7 +80,7 @@ fn Words.sides_and_axis(mut w: Words) -> (u64, str) fails { Fault } {
 }
 
 /// Run a script of the compact dialect: a command per line, its words parted by spaces.
-fn Eval.run_compact(mut e: Eval, src: str) needs { Libm } fails { Fault } {
+fn Eval.run_compact(mut e: Eval, src: str) needs { Engine } fails { Fault } {
     let lines = src.split("\n")
     for i in 0..lines.len() {
         let text = bare(lines[i].split("#")[0])
@@ -144,7 +144,7 @@ fn Words.check(w: Words) fails { Fault } {
     if !(n >= 0.0 && n <= 1024.0 && n == n.floor()) { fail w.fault("$name: ${if at == 4 { "segs" } else { "n" }} must be a whole number >= 0 and <= 1024, got '${w.all[at]}'") }
 }
 
-fn Eval.command(mut e: Eval, mut w: Words) needs { Libm } fails { Fault } {
+fn Eval.command(mut e: Eval, mut w: Words) needs { Engine } fails { Fault } {
     w.check()?
     let name = w.all[0].clone()
     match name {
@@ -171,14 +171,14 @@ fn Eval.command(mut e: Eval, mut w: Words) needs { Libm } fails { Fault } {
     }
 }
 
-fn Eval.new_part(mut e: Eval, name: str, mut w: Words) needs { Libm } fails { Fault } {
+fn Eval.new_part(mut e: Eval, name: str, mut w: Words) needs { Engine } fails { Fault } {
     let (m, places) = e.shape(mut w)?
     if places[0].len_sq() > 1e-12 { m.translate(places[0]) }
     e.put_part(name, move m, w)?
 }
 
 /// Store a part and report what its booleans had to move.
-fn Eval.put_part(mut e: Eval, name: str, move m: Mesh, w: Words, pair: str = "") needs { Libm } fails { Fault } {
+fn Eval.put_part(mut e: Eval, name: str, move m: Mesh, w: Words, pair: str = "") needs { Engine } fails { Fault } {
     let shift = m.shift.take()
     if shift is .Some(s) && e.scene.strict { e.accept_shift(s, "line ${w.line}", name, pair)? }
     let id = e.scene.meshes.put(move m)
@@ -191,7 +191,7 @@ fn Eval.part_mesh(e: Eval, name: str, w: Words) -> Mesh fails { Fault } {
     e.scene.meshes.at(id).to_owned()
 }
 
-fn Eval.combine(mut e: Eval, mut w: Words) needs { Libm } fails { Fault } {
+fn Eval.combine(mut e: Eval, mut w: Words) needs { Engine } fails { Fault } {
     let name = w.all[1].clone()
     let op = match w.all[0] {
         "add" => BoolOp.Union
@@ -223,7 +223,7 @@ fn Eval.combine(mut e: Eval, mut w: Words) needs { Libm } fails { Fault } {
 }
 
 /// Change one part.
-fn Eval.edit_part(mut e: Eval, w: Words) needs { Libm } fails { Fault } {
+fn Eval.edit_part(mut e: Eval, w: Words) needs { Engine } fails { Fault } {
     let verb = w.all[0]
     w.need(command_least(verb), command_needs(verb))?
     let name = w.all[1].clone()
@@ -334,7 +334,7 @@ fn Eval.manage(mut e: Eval, w: Words) fails { Fault } {
 }
 
 /// A shape with the places where it stands. The first word is its kind.
-fn Eval.shape(mut e: Eval, mut w: Words) -> (Mesh, Vec<V3>) needs { Libm } fails { Fault } {
+fn Eval.shape(mut e: Eval, mut w: Words) -> (Mesh, Vec<V3>) needs { Engine } fails { Fault } {
     if w.is_past(1) { fail w.fault("expected primitive") }
     let kind = w.next()
     let op = e.scene.next_op()
@@ -383,7 +383,7 @@ fn Eval.shape(mut e: Eval, mut w: Words) -> (Mesh, Vec<V3>) needs { Libm } fails
 }
 
 /// A shape around the origin, and the axis that it shall have.
-fn Eval.plain_shape(mut e: Eval, kind: str, mut w: Words, op: u32) -> (Mesh, str) needs { Libm } fails { Fault } {
+fn Eval.plain_shape(mut e: Eval, kind: str, mut w: Words, op: u32) -> (Mesh, str) needs { Engine } fails { Fault } {
     let axis = "z"
     let m = match kind {
         "box" => {

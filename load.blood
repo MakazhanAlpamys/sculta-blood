@@ -112,7 +112,7 @@ fn Scene.load_mesh(mut s: Scene, path: str, y_up: Option<bool>, ctx: str) -> Mes
 }
 
 /// `load("model.glb")`.
-fn Eval.load_model(mut e: Eval, a: Args, op: u32) -> Mesh needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.load_model(mut e: Eval, a: Args, op: u32) -> Mesh needs { Engine, std.sys.Fs } fails { Fault } {
     let ctx = a.ctx
     let .Some(v) = a.arg(0, ["path", "file"]) else { fail fault("$ctx: missing path/asset string") }
     let path = v.as_text(ctx)?
@@ -149,7 +149,7 @@ fn Mesh.only(m: Mesh, faces: [u32]) -> Mesh {
 }
 
 /// The union of all shells of a mesh.
-fn Mesh.joined_shells(m: Mesh, op: u32) -> Mesh needs { Libm } fails { Fault } {
+fn Mesh.joined_shells(m: Mesh, op: u32) -> Mesh needs { Engine } fails { Fault } {
     let islands = m.islands()
     if islands.len() <= 1 { return m.clone() }
     let out = Mesh.new()
@@ -162,7 +162,7 @@ fn Mesh.joined_shells(m: Mesh, op: u32) -> Mesh needs { Libm } fails { Fault } {
 }
 
 /// `load_solid("model.glb")`: the union of all parts of the file.
-fn Eval.load_solid(mut e: Eval, a: Args) -> Mesh needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.load_solid(mut e: Eval, a: Args) -> Mesh needs { Engine, std.sys.Fs } fails { Fault } {
     let ctx = a.ctx
     let .Some(v) = a.arg(0, ["path"]) else { fail fault("$ctx: missing GLB path or asset") }
     let path = v.as_text(ctx)?
@@ -173,7 +173,7 @@ fn Eval.load_solid(mut e: Eval, a: Args) -> Mesh needs { Libm, std.sys.Fs } fail
     m
 }
 
-fn Scene.load_solids(mut s: Scene, path: str, y_up: Option<bool>, ctx: str) -> Mesh needs { Libm, std.sys.Fs } fails { Fault } {
+fn Scene.load_solids(mut s: Scene, path: str, y_up: Option<bool>, ctx: str) -> Mesh needs { Engine, std.sys.Fs } fails { Fault } {
     let doc = GltfDoc.read_glb(s.disk.read_model(path)?.0, s.disk.max_bytes)?
     let made = s.read_gltf(doc, GltfWishes { y_up, is_parted: true })?
     s.warn_of_loss(made.lost, ctx)
@@ -190,7 +190,7 @@ fn Scene.load_solids(mut s: Scene, path: str, y_up: Option<bool>, ctx: str) -> M
 }
 
 /// Add a part to the solids to join. Shells that overlap are joined one by one.
-fn add_solids(mut solids: Vec<Mesh>, p: LoadedPart) needs { Libm } fails { Fault } {
+fn add_solids(mut solids: Vec<Mesh>, p: LoadedPart) needs { Engine } fails { Fault } {
     let too_many = "solid conversion exceeds $MAX_SOLIDS operands"
     let islands = p.mesh.islands()
     match p.mesh.find_faults(islands.len()).shells {
@@ -221,7 +221,7 @@ fn add_solids(mut solids: Vec<Mesh>, p: LoadedPart) needs { Libm } fails { Fault
 }
 
 /// `load_scene("model.glb")`: every mesh of the file as a part.
-fn Eval.load_scene(mut e: Eval, a: Args) needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.load_scene(mut e: Eval, a: Args) needs { Engine, std.sys.Fs } fails { Fault } {
     let ctx = a.ctx
     let .Some(v) = a.arg(0, ["path"]) else { fail fault("$ctx: missing GLB path or asset") }
     let path = v.as_text(ctx)?
@@ -235,7 +235,7 @@ fn Eval.load_scene(mut e: Eval, a: Args) needs { Libm, std.sys.Fs } fails { Faul
 }
 
 /// Add the parts of a file to the scene and answer their names.
-fn Scene.add_model(mut s: Scene, path: str, wishes: GltfWishes, ctx: str) -> Vec<str> needs { Libm, std.sys.Fs } fails { Fault } {
+fn Scene.add_model(mut s: Scene, path: str, wishes: GltfWishes, ctx: str) -> Vec<str> needs { Engine, std.sys.Fs } fails { Fault } {
     let made = s.read_parts(path, wishes) catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
     let frames = made.frames.clone()
     let k = s.state.unit.meters()

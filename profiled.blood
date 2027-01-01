@@ -54,7 +54,7 @@ fn Mesh.is_valid_solid(m: Mesh) -> bool {
 }
 
 /// Round the edges by at most `width`, and say by how much. Fails for corners that this cannot do.
-fn Mesh.round_edges(m: Mesh, edges: [(u32, u32)], width: f64, segs: u64, shape: f64, op: u32) -> (Mesh, f64) needs { Libm } fails { BadShape } {
+fn Mesh.round_edges(m: Mesh, edges: [(u32, u32)], width: f64, segs: u64, shape: f64, op: u32) -> (Mesh, f64) needs { Engine } fails { BadShape } {
     if !m.is_valid_solid() { fail no_profile() }
     let normals = Vec.with_capacity<V3>(m.faces.len())
     for f in 0..m.faces.len() { normals.push(m.normal(f)) }

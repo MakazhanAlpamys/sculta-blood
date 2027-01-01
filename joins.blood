@@ -2,13 +2,13 @@ namespace sculta
 
 /// The boolean of two meshes. A result that is clearly wrong fails. With a `tag`, faces of `b` get
 /// the tag `bool:` and its name. `is_last` tells that nobody needs `a` afterwards.
-pub fn Mesh.join(a: Mesh, b: Mesh, op: BoolOp, tag: str, id: u32, is_last: bool) -> Mesh needs { Libm } fails { Fault } {
+pub fn Mesh.join(a: Mesh, b: Mesh, op: BoolOp, tag: str, id: u32, is_last: bool) -> Mesh needs { Engine } fails { Fault } {
     let m = if a.refined_for(b) is .Some(finer) { finer.join_as_is(b, op, tag, id, is_last)? } else { a.join_as_is(b, op, tag, id, is_last)? }
     m.shift = merged(a.shift, m.shift)
     m
 }
 
-fn Mesh.join_as_is(a: Mesh, b: Mesh, op: BoolOp, tag: str, id: u32, is_last: bool) -> Mesh needs { Libm } fails { Fault } {
+fn Mesh.join_as_is(a: Mesh, b: Mesh, op: BoolOp, tag: str, id: u32, is_last: bool) -> Mesh needs { Engine } fails { Fault } {
     let made = a.boolean(b, op, tag, id, true)
     if lost_result(a, b, op, made.mesh) is .Some(why) { fail fault(why) }
     // Upstream reuses the faces of a mesh that nobody needs any more for a patched result. It has
@@ -35,7 +35,7 @@ fn Mesh.join_as_is(a: Mesh, b: Mesh, op: BoolOp, tag: str, id: u32, is_last: boo
 
 /// Join `a` with every tool. Tools that do not touch each other are taken together when that keeps
 /// the working space small. `is_last` as in `join`.
-pub fn Mesh.join_all(move a: Mesh, tools: [Mesh], op: BoolOp, id: u32, is_last: bool) -> Mesh needs { Libm } fails { Fault } {
+pub fn Mesh.join_all(move a: Mesh, tools: [Mesh], op: BoolOp, id: u32, is_last: bool) -> Mesh needs { Engine } fails { Fault } {
     if tools.len() == 1 { return a.join(tools[0], op, "", id, is_last)? }
     let out = move a
     if op == .Intersect {
@@ -96,7 +96,7 @@ fn pick_group(tools: [Mesh], boxes: [Bounds], mut used: Vec<bool>, i: u64, gap: 
 }
 
 /// Join a group of tools at once, or in two halves when the result is not clean.
-fn Mesh.join_group(move a: Mesh, tools: [Mesh], group: [u64], op: BoolOp, id: u32) -> Mesh needs { Libm } fails { Fault } {
+fn Mesh.join_group(move a: Mesh, tools: [Mesh], group: [u64], op: BoolOp, id: u32) -> Mesh needs { Engine } fails { Fault } {
     if group.len() == 0 { return a }
     if group.len() == 1 { return a.join(tools[group[0]], op, "", id, true)? }
     let merged = tools[group[0]].clone()
@@ -127,7 +127,7 @@ fn Mesh.is_clean(m: Mesh) -> bool {
 }
 
 /// `target | add(...)`, `cut(...)` and `intersect(...)`.
-fn Eval.apply_boolean(mut e: Eval, name: str, id: u32, a: Args, op_id: u32) -> Mesh needs { Libm } fails { Fault } {
+fn Eval.apply_boolean(mut e: Eval, name: str, id: u32, a: Args, op_id: u32) -> Mesh needs { Engine } fails { Fault } {
     let ctx = a.ctx
     let op = if name is "add" | "union" { BoolOp.Union } else if name == "intersect" { BoolOp.Intersect } else { BoolOp.Difference }
     let .Some(other) = a.arg(0, ["other"]) else { fail fault("$ctx: missing operand mesh") }

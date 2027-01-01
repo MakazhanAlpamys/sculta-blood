@@ -66,6 +66,12 @@ struct Tiles {
 
 fn Tiles.new() -> Tiles { Tiles { tris: [], ids: [], shell: [], corners: [] } }
 
+/// With room for all triangles of `m`.
+fn Tiles.room_for(m: Mesh) -> Tiles {
+    let n = m.triangle_count()
+    Tiles { tris: Vec.with_capacity(n), ids: Vec.with_capacity(n), shell: [], corners: [] }
+}
+
 fn Tiles.add_face(mut t: Tiles, m: Mesh, f: u64, u: Unit1) {
     t.corners.clear()
     m.triangulate(f, mut t.corners)
@@ -78,7 +84,7 @@ fn Tiles.add_face(mut t: Tiles, m: Mesh, f: u64, u: Unit1) {
     }
 }
 
-fn Tiles.tree(t: Tiles) -> Bvh {
+fn Tiles.tree(t: Tiles) -> Bvh needs { std.tasks.Tasks } {
     let boxes = Vec.with_capacity<Bounds>(t.tris.len())
     let centers = Vec.with_capacity<V3>(t.tris.len())
     for x in t.tris {
@@ -237,35 +243,93 @@ fn clip_side(poly: [P2], a: P2, b: P2) -> Vec<P2> {
     out
 }
 
-/// One pass of the search for triangles that pass through each other, and a point near the first
-/// such pair.
-fn Mesh.crossing_pass(m: Mesh, axes: Option<[V3; 3]>, budget: u64) -> (Check, V3) {
-    if m.faces.len() < 2 { return (.Clear, ZERO) }
-    let .Some(u) = Unit1.of(m.bounds(), axes) else { return (.Clear, ZERO) }
-    let t = Tiles.new()
-    for f in 0..m.faces.len() { t.add_face(m, f, u) }
-    let tree = t.tree()
-    let stack: Vec<u32> = []
-    let near: Vec<u32> = []
-    let work: u64 = 0
-    for i in 0..t.tris.len() {
-        tree.near(t.tris[i].box, NEAR, mut stack, mut near)
-        work += near.len() + 1
-        if work > budget { return (.Unknown, ZERO) }
-        for k in near {
+/// What the search for a crossing has found in some of the triangles.
+@derive(Copy)
+struct Scan {
+    /// The triangles looked at, up to the first crossing.
+    work: u64 = 0
+    crossing: Option<(Tri, Tri)> = .None
+}
+
+/// Whether any of the scans, which follow each other, has found a crossing within the budget.
+fn verdict_of(scans: [Scan], mut work: u64, budget: u64) -> (Check, Option<(Tri, Tri)>) {
+    for s in scans {
+        work = work.saturating_add(s.work)
+        if work > budget { return (.Unknown, .None) }
+        if s.crossing is .Some(_) { return (.Overlap, s.crossing) }
+    }
+    (.Clear, .None)
+}
+
+/// Look for crossings of some triangles with later ones.
+fn Tiles.scan(t: Tiles, tree: Bvh, some: Portion, budget: u64) -> Scan {
+    let hits = Hits {}
+    let out = Scan {}
+    for i in some.first..some.end {
+        tree.near(t.tris[i].box, NEAR, mut hits.stack, mut hits.near)
+        out.work += hits.near.len() + 1
+        if out.work > budget { break }
+        for k in hits.near {
             let j = k.to_u64()
-            if j <= i || !is_crossing(t.ids[i], t.tris[i], t.ids[j], t.tris[j]) { continue }
-            return (.Overlap, m.middle_of(t.ids[i], t.ids[j]))
+            if j > i && is_crossing(t.ids[i], t.tris[i], t.ids[j], t.tris[j]) {
+                out.crossing = .Some((t.ids[i], t.ids[j]))
+                return out
+            }
         }
     }
-    (.Clear, ZERO)
+    out
+}
+
+/// Look for crossings among all triangles. Adds to `work`.
+fn Tiles.find_crossing(t: Tiles, tree: Bvh, mut work: u64, budget: u64) -> (Check, Option<(Tri, Tri)>) needs { std.tasks.Tasks } {
+    let scans = std.tasks.par_map_dynamic(portions(t.tris.len(), 4000), 1) { p => t.scan(tree, p, budget) }
+    verdict_of(scans, mut work, budget)
+}
+
+/// One pass of the search for triangles that pass through each other, and a point near the first
+/// such pair.
+fn Mesh.crossing_pass(m: Mesh, axes: Option<[V3; 3]>, budget: u64) -> (Check, V3) needs { std.tasks.Tasks } {
+    if m.faces.len() < 2 { return (.Clear, ZERO) }
+    let .Some(u) = Unit1.of(m.bounds(), axes) else { return (.Clear, ZERO) }
+    let t = Tiles.room_for(m)
+    for f in 0..m.faces.len() { t.add_face(m, f, u) }
+    let (check, found) = t.find_crossing(t.tree(), mut 0, budget)
+    (check, if found is .Some((p, q)) { m.middle_of(p, q) } else { ZERO })
+}
+
+/// Look for crossings of `t` with some faces of `m`, except those that are in it.
+fn Mesh.scan_others(m: Mesh, t: Tiles, tree: Bvh, u: Unit1, is_in: [bool], some: Portion, budget: u64) -> Scan {
+    let hits = Hits {}
+    let out = Scan {}
+    let one = Tiles.new()
+    for f in some.first..some.end {
+        if is_in[f] { continue }
+        let b = m.face_box(f)
+        if !tree.root.overlaps(Bounds { min: u.place(b.min), max: u.place(b.max) }, 2.0 * NEAR) { continue }
+        one.tris.clear()
+        one.ids.clear()
+        one.add_face(m, f, u)
+        for i in 0..one.tris.len() {
+            tree.near(one.tris[i].box, NEAR, mut hits.stack, mut hits.near)
+            if hits.near.is_empty() { continue }
+            out.work += hits.near.len() + 1
+            if out.work > budget { return out }
+            for k in hits.near {
+                if is_crossing(one.ids[i], one.tris[i], t.ids[k.to_u64()], t.tris[k.to_u64()]) {
+                    out.crossing = .Some((one.ids[i], t.ids[k.to_u64()]))
+                    return out
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The middle of the corners of two triangles.
 fn Mesh.middle_of(m: Mesh, p: Tri, q: Tri) -> V3 { m.at(p.a).add(m.at(p.b)).add(m.at(p.c)).add(m.at(q.a)).add(m.at(q.b)).add(m.at(q.c)).mul(1.0 / 6.0) }
 
 /// Whether faces of a mesh pass through each other, and where.
-fn Mesh.find_crossing(m: Mesh, budget: u64) -> (Check, V3) {
+fn Mesh.find_crossing(m: Mesh, budget: u64) -> (Check, V3) needs { std.tasks.Tasks } {
     if m.is_clear { return (.Clear, ZERO) }
     let probe = std.num.min(budget, PROBE_BUDGET)
     let first = m.crossing_pass(.None, if m.faces.len() >= 100000 { budget } else { probe })
@@ -327,7 +391,7 @@ fn spare_axes() -> [[V3; 3]; 4] {
 
 /// Whether faces of a boolean's result pass through each other. Only faces that A did not have
 /// have to be looked at when A is known to be clear.
-fn Made.check(r: Made, a: Mesh, is_clear: bool) -> Check {
+fn Made.check(r: Made, a: Mesh, is_clear: bool) -> Check needs { std.tasks.Tasks } {
     let m = r.mesh
     if m.faces.len() < 2 { return .Unknown }
     if !is_clear && !(a.faces.len() <= 1024 && a.crossing_pass(.None, PROBE_BUDGET).0 == .Clear) {
@@ -341,7 +405,7 @@ fn Made.check(r: Made, a: Mesh, is_clear: bool) -> Check {
     }
     let .Some(u) = Unit1.of(m.bounds(), .None) else { return .Unknown }
     let is_new = Vec.filled(m.faces.len(), false)
-    let t = Tiles.new()
+    let t = if r.kept == 0 { Tiles.room_for(m) } else { Tiles.new() }
     for f in r.kept..m.faces.len() {
         if old.contains(m.face_mark(f)) { continue }
         is_new[f] = true
@@ -349,40 +413,13 @@ fn Made.check(r: Made, a: Mesh, is_clear: bool) -> Check {
     }
     if t.tris.is_empty() { return .Clear }
     let tree = t.tree()
-    let stack: Vec<u32> = []
-    let near: Vec<u32> = []
-    let all: u64 = 0
-    for f in 0..m.faces.len() { all += m.corners(f).len() - std.num.min(m.corners(f).len(), 2) }
+    let all = m.triangle_count()
     let budget = if all * (all + 1) <= FULL_BUDGET { std.u64.MAX } else { FULL_BUDGET }
     let work: u64 = 0
-    for i in 0..t.tris.len() {
-        tree.near(t.tris[i].box, NEAR, mut stack, mut near)
-        work += near.len() + 1
-        if work > budget { return .Unknown }
-        for k in near {
-            let j = k.to_u64()
-            if j > i && is_crossing(t.ids[i], t.tris[i], t.ids[j], t.tris[j]) { return .Overlap }
-        }
-    }
-    let one = Tiles.new()
-    for f in 0..m.faces.len() {
-        if is_new[f] { continue }
-        let b = m.face_box(f)
-        if !tree.root.overlaps(Bounds { min: u.place(b.min), max: u.place(b.max) }, 2.0 * NEAR) { continue }
-        one.tris.clear()
-        one.ids.clear()
-        one.add_face(m, f, u)
-        for i in 0..one.tris.len() {
-            tree.near(one.tris[i].box, NEAR, mut stack, mut near)
-            if near.is_empty() { continue }
-            work += near.len() + 1
-            if work > budget { return .Unknown }
-            for k in near {
-                if is_crossing(one.ids[i], one.tris[i], t.ids[k.to_u64()], t.tris[k.to_u64()]) { return .Overlap }
-            }
-        }
-    }
-    .Clear
+    let (check, _) = t.find_crossing(tree, mut work, budget)
+    if check != .Clear { return check }
+    let scans = std.tasks.par_map_dynamic(portions(m.faces.len(), 40000), 1) { p => m.scan_others(t, tree, u, is_new, p, budget) }
+    verdict_of(scans, mut work, budget).0
 }
 
 /// A mark that faces share only if they have the same corners in the same order, for triangles
@@ -545,7 +582,7 @@ struct Faults {
 }
 
 /// Look for faces that pass through each other in a mesh of `count` shells.
-fn Mesh.find_faults(m: Mesh, count: u64) -> Faults needs { Libm } {
+fn Mesh.find_faults(m: Mesh, count: u64) -> Faults needs { Engine } {
     let shells: Check = .Clear
     if count > 1 {
         let islands = m.islands()
@@ -568,13 +605,13 @@ fn Mesh.find_faults(m: Mesh, count: u64) -> Faults needs { Libm } {
 }
 
 /// One search for overlapping shells. With `both` it also answers what `crossing_pass` would.
-fn Mesh.overlap_pass(m: Mesh, islands: [Island], axes: Option<[V3; 3]>, budget: u64, both: bool) -> (Check, Option<(Check, V3)>) needs { Libm } {
+fn Mesh.overlap_pass(m: Mesh, islands: [Island], axes: Option<[V3; 3]>, budget: u64, both: bool) -> (Check, Option<(Check, V3)>) needs { Engine } {
     let .Some(u) = Unit1.of(m.bounds_in_use(), axes) else { return (.Clear, .None) }
     let shell_of = Vec.filled<u32>(m.faces.len(), 0)
     for i in 0..islands.len() {
         for f in islands[i].faces { shell_of[f.to_u64()] = i.to_u32() }
     }
-    let t = Tiles.new()
+    let t = Tiles.room_for(m)
     let firsts = Vec.filled<u64>(islands.len(), std.u64.MAX)
     for f in 0..m.faces.len() {
         let first = t.tris.len()
@@ -629,7 +666,7 @@ fn Mesh.bounds_in_use(m: Mesh) -> Bounds {
 }
 
 /// Whether some shell is turned inside out: a hollow that is not inside a solid.
-fn Mesh.has_loose_hollow(m: Mesh) -> bool needs { Libm } {
+fn Mesh.has_loose_hollow(m: Mesh) -> bool needs { Engine } {
     let islands = m.islands()
     if islands.len() < 2 || !islands.any({ i => i.fullness < -1e-12 }) { return false }
     let b = m.bounds_in_use()

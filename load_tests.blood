@@ -36,7 +36,7 @@ test "base64 comes in either alphabet and with or without padding" {
 }
 
 test "what the program writes it reads again" {
-    provide { Libm, std.sys.MemFs } {
+    provide { Engine, std.sys.MemFs } {
         let e = Eval.new()
         e.run("a = box(1, 2, 3) | mat(\"steel\", color=(0.5, 0.5, 0.5))\nb = cyl(1, 2, at=(5, 0, 0)) | group(\"left\")") catch { Fault { msg, .. } => assert msg == "" }
         let file = e.scene.glb(true) catch { Fault { .. } => std.bytes.Bytes.new() }

@@ -233,6 +233,13 @@ fn Mesh.corner_tris(m: Mesh, f: u64) -> Vec<Tri> {
     out
 }
 
+/// How many triangles the faces have.
+fn Mesh.triangle_count(m: Mesh) -> u64 {
+    let n: u64 = 0
+    for f in 0..m.faces.len() { n += m.corners(f).len() - std.num.min(m.corners(f).len(), 2) }
+    n
+}
+
 /// Append the triangles of face `f`, as vertex indices, to `out`.
 pub fn Mesh.triangulate(m: Mesh, f: u64, mut out: Vec<Tri>) {
     let c = m.corners(f)

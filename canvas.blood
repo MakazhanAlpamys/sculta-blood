@@ -6,6 +6,9 @@ struct Canvas {
     height: u64
     rgb: Vec<u8>
     depth: Vec<f32>
+    /// Where its first pixel is, if it is a part of a larger canvas.
+    left: i64 = 0
+    top: i64 = 0
 }
 
 /// The depth of the background, and the limit above which a pixel counts as background.
@@ -25,28 +28,52 @@ fn Pane.meet(a: Pane, b: Pane) -> Pane {
     Pane { x0: std.num.max(a.x0, b.x0), y0: std.num.max(a.y0, b.y0), x1: std.num.min(a.x1, b.x1), y1: std.num.min(a.y1, b.y1) }
 }
 
-fn Canvas.new(width: u64, height: u64) -> Canvas {
-    let rgb = Vec.with_capacity<u8>(width * height * 3)
+fn Canvas.new(width: u64, height: u64) -> Canvas { Canvas.for_pane(Pane { x0: 0, y0: 0, x1: width.to_i64(), y1: height.to_i64() }, height) }
+
+/// The pixels in `pane` of an empty picture that is `height` high. They keep their coordinates.
+fn Canvas.for_pane(pane: Pane, height: u64) -> Canvas {
+    let w = (pane.x1 - pane.x0).to_u64()
+    let h = (pane.y1 - pane.y0).to_u64()
+    let rgb = Vec.filled<u8>(w * h * 3, 0)
     let k = 1.0 / height.to_f32()
-    for y in 0..height {
-        let t = y.to_f32() * k
-        let r = (246.0 - 12.0 * t).to_u8()
-        let g = (248.0 - 11.0 * t).to_u8()
-        let b = (252.0 - 8.0 * t).to_u8()
-        for _ in 0..width {
-            rgb.push(r)
-            rgb.push(g)
-            rgb.push(b)
+    for row in 0..h {
+        let t = (pane.y0 + row.to_i64()).to_f32() * k
+        let color = [(246.0 - 12.0 * t).to_u8(), (248.0 - 11.0 * t).to_u8(), (252.0 - 8.0 * t).to_u8()]
+        let from = row * w * 3
+        let i = from
+        while i < from + w * 3 {
+            rgb[i] = color[0]
+            rgb[i + 1] = color[1]
+            rgb[i + 2] = color[2]
+            i += 3
         }
     }
-    Canvas { width, height, rgb, depth: Vec.filled(width * height, NOWHERE) }
+    Canvas { width: w, height: h, rgb, depth: Vec.filled(w * h, NOWHERE), left: pane.x0, top: pane.y0 }
 }
 
-fn Canvas.all(c: Canvas) -> Pane { Pane { x0: 0, y0: 0, x1: c.width.to_i64(), y1: c.height.to_i64() } }
+/// Put a picture together from `parts` that cover it. Only who asks for it gets the depth.
+fn Canvas.of_parts(parts: [Canvas], width: u64, height: u64, has_depth: bool) -> Canvas {
+    let out = Canvas { width, height, rgb: Vec.filled(width * height * 3, 0), depth: if has_depth { Vec.filled(width * height, NOWHERE) } else { [] } }
+    for p in parts {
+        let w = p.width
+        for k in 0..p.height {
+            let i = out.index(p.left, p.top + k.to_i64())
+            out.rgb.items.copy_from_slice(i * 3, p.rgb, k * w * 3, w * 3)
+            if has_depth { out.depth.items.copy_from_slice(i, p.depth, k * w, w) }
+        }
+    }
+    out
+}
+
+/// The number of the pixel at (`x`, `y`).
+@inline
+fn Canvas.index(c: Canvas, x: i64, y: i64) -> u64 { (y - c.top).to_u64() * c.width + (x - c.left).to_u64() }
+
+fn Canvas.all(c: Canvas) -> Pane { Pane { x0: c.left, y0: c.top, x1: c.left + c.width.to_i64(), y1: c.top + c.height.to_i64() } }
 
 fn Canvas.dot(mut c: Canvas, x: i64, y: i64, color: [u8; 3]) {
-    if x < 0 || y < 0 || x >= c.width.to_i64() || y >= c.height.to_i64() { return }
-    let i = (y.to_u64() * c.width + x.to_u64()) * 3
+    if x < c.left || y < c.top || x >= c.left + c.width.to_i64() || y >= c.top + c.height.to_i64() { return }
+    let i = c.index(x, y) * 3
     for k in 0..3 { c.rgb[i + k] = color[k] }
 }
 
@@ -294,7 +321,7 @@ fn Canvas.shows(c: Canvas, s: Shape) -> bool {
     for y in cover.pane.y0..cover.pane.y1 {
         let (lo, hi) = cover.next()
         if lo < hi {
-            let i = y.to_u64() * c.width + lo.to_u64()
+            let i = c.index(lo, y)
             let end = i + (hi - lo).to_u64()
             let from = (lo - s.slant.x).to_f32()
             let v = four(z + from * dz, dz)
@@ -327,7 +354,7 @@ fn Canvas.fill(mut c: Canvas, s: Shape, color: [u8; 3]) {
     for y in cover.pane.y0..cover.pane.y1 {
         let (lo, hi) = cover.next()
         if lo < hi {
-            let i = y.to_u64() * c.width + lo.to_u64()
+            let i = c.index(lo, y)
             let end = i + (hi - lo).to_u64()
             let from = (lo - s.slant.x).to_f32()
             let v = four(z + from * dz, dz)
@@ -376,7 +403,7 @@ fn Canvas.hatch(mut c: Canvas, s: Shape, color: [u8; 3], stripe: [u8; 3]) {
         let (lo, hi) = cover.next()
         let one = z + (lo - s.slant.x).to_f32() * s.depth.dx
         for x in lo..hi {
-            let i = y.to_u64() * c.width + x.to_u64()
+            let i = c.index(x, y)
             if one < c.depth[i] {
                 c.depth[i] = one
                 c.put(i, if (x + y) % 7 < 2 { stripe } else { color })
@@ -401,7 +428,7 @@ fn Canvas.blend(mut c: Canvas, s: Shape, colors: [[f32; 3]; 3], alpha: f32) {
     for y in cover.pane.y0..cover.pane.y1 {
         let (lo, hi) = cover.next()
         if lo < hi {
-            let start = y.to_u64() * c.width + lo.to_u64()
+            let start = c.index(lo, y)
             let n = (hi - lo).to_u64()
             let from = (lo - s.slant.x).to_f32()
             let i: u64 = 0
@@ -502,19 +529,19 @@ fn Canvas.glaze(mut c: Canvas, s: Shape, g: Glaze, alpha: f32) {
     let row = s.lower(s.depth)
     for y in cover.pane.y0..cover.pane.y1 {
         let (lo, hi) = cover.next()
-        let start = y.to_u64() * c.width
+        let start = c.index(lo, y)
         let whole = lo + std.num.max(hi - lo, 0) / 4 * 4
         let from = row + (lo - s.slant.x).to_f32() * dz
         let fours = [from, from + dz, from + dz * 2.0, from + dz * 3.0]
         for x in lo..whole {
             let k = ((x - lo) % 4).to_u64()
-            let i = start + x.to_u64()
+            let i = start + (x - lo).to_u64()
             if fours[k] < c.depth[i] { c.mix(i, fours[k], g.at(x, y), alpha) }
             fours[k] += dz * 4.0
         }
         let one = row + (whole - s.slant.x).to_f32() * dz
         for x in whole..hi {
-            let i = start + x.to_u64()
+            let i = start + (x - lo).to_u64()
             if one < c.depth[i] { c.mix(i, one, g.at(x, y), alpha) }
             one += dz
         }
@@ -535,7 +562,7 @@ fn Canvas.line(mut c: Canvas, a: [f32; 3], b: [f32; 3], color: [u8; 3], sky: f32
         let x = (a[0] + dx * t).round().to_i64()
         let y = (a[1] + dy * t).round().to_i64()
         if x < pane.x0 || x >= pane.x1 || y < pane.y0 || y >= pane.y1 { continue }
-        let i = y.to_u64() * c.width + x.to_u64()
+        let i = c.index(x, y)
         let z = a[2] + (b[2] - a[2]) * t
         let slack = (sky - z).clamp(0.0, 1.0)
         if z - 0.0025 * slack <= c.depth[i] + 0.001 * slack {
@@ -547,10 +574,9 @@ fn Canvas.line(mut c: Canvas, a: [f32; 3], b: [f32; 3], color: [u8; 3], sky: f32
 /// Darken outlines, steps in depth, and corners where little light would get in.
 fn Canvas.outline(mut c: Canvas, pane: Pane) {
     let r = pane.meet(c.all())
-    let w = c.width
     for y in r.y0 + 1..r.y1 - 1 {
-        let i = y.to_u64() * w + (r.x0 + 1).to_u64()
-        let end = y.to_u64() * w + (r.x1 - 1).to_u64()
+        let i = c.index(r.x0 + 1, y)
+        let end = c.index(r.x1 - 1, y)
         if r.x1 - r.x0 < 6 {
             c.outline_narrow(i, end)
             continue

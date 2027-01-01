@@ -285,7 +285,7 @@ pub fn Scene.last_part(s: Scene) -> Option<str> { s.state.order.get_cloned(s.sta
 fn drop_name(mut names: Vec<str>, name: str) { names.retain { n => n != name } }
 
 /// Check a mesh and store it as part `name`, the newest one.
-pub fn Scene.set_part(mut s: Scene, name: str, id: u32) needs { Libm } fails { Fault } {
+pub fn Scene.set_part(mut s: Scene, name: str, id: u32) needs { Engine } fails { Fault } {
     if s.set_with_node(name) is .Some(set) {
         fail fault("operation failed: part '$name' has the name of a node of instance set '$set'. Pick another part name or another inst(..., name=)")
     }
@@ -308,7 +308,7 @@ pub fn Scene.set_part(mut s: Scene, name: str, id: u32) needs { Libm } fails { F
 }
 
 /// Turn a mesh right side out, check it, and keep it. `what` names it in messages.
-fn Scene.admit(mut s: Scene, name: str, id: u32, what: str) -> (u32, Stats) needs { Libm } fails { Fault } {
+fn Scene.admit(mut s: Scene, name: str, id: u32, what: str) -> (u32, Stats) needs { Engine } fails { Fault } {
     let print = s.check_print(id)
     if print is .Some(k) && s.memory.checks.lookup(k) is .Some(stats) {
         s.accept(id)
@@ -346,7 +346,7 @@ fn Stats.has_bad_edges(s: Stats) -> bool { s.boundary_edges > 0 || s.non_manifol
 
 /// What keeps a mesh from being the sound solid that strict mode promises every part to be.
 /// `is_apart` says that its shells are known not to overlap.
-fn flaw_of(m: Mesh, s: Stats, what: str, is_apart: bool) -> Option<str> needs { Libm } {
+fn flaw_of(m: Mesh, s: Stats, what: str, is_apart: bool) -> Option<str> needs { Engine } {
     if m.faces.is_empty() {
         if what != "result" { return .Some("empty $what") }
         return .Some("empty result: no geometry is left (for cut/intersect the tool contains the part, the operands do not overlap, or what remains is thinner than the boolean tolerance)")
@@ -583,7 +583,7 @@ struct Doubt {
     text: str
 }
 
-fn Mesh.doubt(m: Mesh, s: Stats) -> Option<Doubt> needs { Libm } {
+fn Mesh.doubt(m: Mesh, s: Stats) -> Option<Doubt> needs { Engine } {
     let faults = m.find_faults(s.components)
     if faults.shells == .Overlap {
         return .Some(Doubt { is_broken: true, text: " has overlapping/self-intersecting shells (${s.components} components). $OVERLAP_HINT" })
@@ -599,7 +599,7 @@ fn Mesh.doubt(m: Mesh, s: Stats) -> Option<Doubt> needs { Libm } {
 }
 
 /// Describe the scene, against the parts it had before if they are given.
-pub fn Scene.observe(s: Scene, elapsed_ms: f64, since: Option<Vec<Mark>>) -> Report needs { Libm } {
+pub fn Scene.observe(s: Scene, elapsed_ms: f64, since: Option<Vec<Mark>>) -> Report needs { Engine } {
     let parts = s.state.parts.len()
     let compares = since is .Some(_)
     let before = since ?? []

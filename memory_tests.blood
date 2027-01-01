@@ -12,7 +12,7 @@ fn without_time(text: str) -> str {
 }
 
 test "a session with a memory answers like one without" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, Libm } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, Engine } {
         let v = new_server()
         let plain = new_server()
         plain.scene.memory = Memory.new(false)
@@ -36,14 +36,14 @@ test "a session with a memory answers like one without" {
     }
 }
 
-fn prints_of(script: str) -> Vec<Fingerprint> needs { Libm, std.sys.Fs } {
+fn prints_of(script: str) -> Vec<Fingerprint> needs { Engine, std.sys.Fs } {
     let s = Scene { memory: Memory.new(true), ..Scene.new() }
     let _ = s.eval(script) catch { Fault { .. } => return [] }
     s.memory.steps.keys()
 }
 
 test "a step is known again by what goes into it" {
-    provide { std.sys.MemFs, Libm } {
+    provide { std.sys.MemFs, Engine } {
         let cut = prints_of("a = box(2, 2, 2) | cut(box(1, 1, 9))")
         assert cut.len() == 1
         // Operations before it give its faces other numbers.
@@ -73,7 +73,7 @@ test "the memory has a limit" {
 }
 
 /// The squared distance between two scripts' parts `a` and `b`, found in both ways.
-fn gaps_of(script: str) -> (f64, f64) needs { Libm, std.sys.Fs } {
+fn gaps_of(script: str) -> (f64, f64) needs { Engine, std.sys.Fs } {
     let s = scene_of(script)
     let blocks = Vec.new<Block>()
     for name in ["a", "b"] {
@@ -84,7 +84,7 @@ fn gaps_of(script: str) -> (f64, f64) needs { Libm, std.sys.Fs } {
 }
 
 test "two trees give the same distance as all pairs" {
-    provide { std.sys.MemFs, Libm } {
+    provide { std.sys.MemFs, Engine } {
         for script in ["a = sphere(1)\nb = sphere(1.2)", "a = torus(2, 0.3) | rot(10, 20, 30)\nb = sphere(1.1)", "a = sphere(1)\nb = cyl(0.5, 2) | rot(30, 0, 9) | move(2.5, 1, 0.3)"] {
             let (quick, slow) = gaps_of(script)
             assert quick == slow && quick > 0.0
@@ -94,7 +94,7 @@ test "two trees give the same distance as all pairs" {
 }
 
 test "a script gives back the meshes that it has replaced" {
-    provide { std.sys.MemFs, Libm } {
+    provide { std.sys.MemFs, Engine } {
         let src = "a = sphere(9, segs=96, rings=48)\nkept = [box(1, 1, 1), sphere(1)]\n"
         for _ in 0..90 { src.push("a = a | move(1, 0, 0)\n") }
         src.push("b = kept[1] | add(box(1, 1, 3))\n")
@@ -108,7 +108,7 @@ test "a script gives back the meshes that it has replaced" {
 }
 
 test "states to go back to are kept once" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, Libm } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, Engine } {
         let v = new_server()
         for i in 0..70 { let _ = used(mut v, "eval", "{\"code\":\"x = $i\"}") }
         assert v.scene.undo.len() == MAX_UNDO

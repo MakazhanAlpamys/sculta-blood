@@ -266,7 +266,7 @@ fn Mesh.lay_down(mut m: Mesh) { for v in mut m.verts { v = v3(v.x, -v.z, v.y) } 
 fn Mesh.raise(mut m: Mesh) { for v in mut m.verts { v = y_up(v) } }
 
 /// Run a script and answer its parts and copies where they stand, and its unit.
-fn Conversion.run_script(c: Conversion, mut s: Scene) -> Vec<LoadedPart> needs { Libm, std.sys.Fs } fails { Fault } {
+fn Conversion.run_script(c: Conversion, mut s: Scene) -> Vec<LoadedPart> needs { Engine, std.sys.Fs } fails { Fault } {
     let path = c.input
     let bytes = read_file(path) catch { std.sys.IoError { kind, .. } => fail fault("I/O error on '$path': ${failure_text(kind, path)}") }
     let src = std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => fail fault("I/O error on '$path': stream did not contain valid UTF-8") }
@@ -280,7 +280,7 @@ fn Conversion.run_script(c: Conversion, mut s: Scene) -> Vec<LoadedPart> needs {
 }
 
 /// Read the input and bring it into the unit of the output.
-fn Conversion.load(c: Conversion) -> Converted needs { Libm, std.sys.Fs, std.sys.Env } fails { Fault } {
+fn Conversion.load(c: Conversion) -> Converted needs { Engine, std.sys.Fs, std.sys.Env } fails { Fault } {
     let source = Scene.new()
     source.strict = false
     source.max_faces = usual_max_faces()
@@ -340,7 +340,7 @@ fn Conversion.load(c: Conversion) -> Converted needs { Libm, std.sys.Fs, std.sys
 }
 
 /// The contents of a file in `format`.
-fn Converted.file(mut x: Converted, format: str, c: Conversion) -> std.bytes.Bytes needs { Libm } fails { Fault } {
+fn Converted.file(mut x: Converted, format: str, c: Conversion) -> std.bytes.Bytes needs { Engine } fails { Fault } {
     let turns = c.to_y_up ?? has_y_up(format)
     if format == "glb" { return x.scene.glb(turns)? }
     if format == "gltf" { return as_gltf(x.scene.glb(turns)?) }
@@ -414,7 +414,7 @@ fn Converted.line(x: Converted, w: Written) -> str {
 }
 
 /// Read the input and write all outputs.
-fn Conversion.run(c: Conversion) -> (Converted, Vec<Written>) needs { Libm, std.sys.Fs, std.sys.Env } fails { Fault } {
+fn Conversion.run(c: Conversion) -> (Converted, Vec<Written>) needs { Engine, std.sys.Fs, std.sys.Env } fails { Fault } {
     // Refuse a format that cannot be written before replacing any file.
     let formats = Vec.new<str>()
     for path in c.outs {
@@ -435,7 +435,7 @@ fn Conversion.run(c: Conversion) -> (Converted, Vec<Written>) needs { Libm, std.
 }
 
 /// `sculta convert`.
-fn convert(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, Libm } fails { std.sys.IoError, Misuse } {
+fn convert(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, Engine } fails { std.sys.IoError, Misuse } {
     let c = parse_conversion(args)?
     let start = std.perf.now_ns()
     let (x, files) = c.run() catch {

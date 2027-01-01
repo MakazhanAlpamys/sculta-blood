@@ -114,7 +114,7 @@ fn Mesh.paint(mut m: Mesh, mat: Material, a: Args) needs { Libm } fails { Fault 
 }
 
 /// `target | op(args)`. `pair` names the two operands in a message.
-fn Eval.pipe_op(mut e: Eval, op: str, move target: Val, a: Args, line: u64, pair: str) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.pipe_op(mut e: Eval, op: str, move target: Val, a: Args, line: u64, pair: str) -> Val needs { Engine, std.sys.Fs } fails { Fault } {
     if is_sketch_op(op) { return e.sketch_op(op, target, a)? }
     let bare = a.pos.is_empty() && a.kw.is_empty()
     if target is .List(_) && bare && op is "hull" | "merge" {
@@ -128,7 +128,7 @@ fn Eval.pipe_op(mut e: Eval, op: str, move target: Val, a: Args, line: u64, pair
     v
 }
 
-fn Eval.pipe_step(mut e: Eval, op: str, id: u32, a: Args, line: u64) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.pipe_step(mut e: Eval, op: str, id: u32, a: Args, line: u64) -> Val needs { Engine, std.sys.Fs } fails { Fault } {
     a.check(pipe_rule(op))?
     let step = e.scene.step_of(op, id, a, "$line ${a.ctx} ${e.target}")
     if step is .Some(p) && e.scene.recall(p) is .Some(m) { return .Mesh(e.scene.meshes.put(move m)) }
@@ -139,7 +139,7 @@ fn Eval.pipe_step(mut e: Eval, op: str, id: u32, a: Args, line: u64) -> Val need
 }
 
 /// The mesh of a value; a list of meshes becomes their union.
-fn Eval.one_mesh(mut e: Eval, v: Val, ctx: str) -> u32 needs { Libm } fails { Fault } {
+fn Eval.one_mesh(mut e: Eval, v: Val, ctx: str) -> u32 needs { Engine } fails { Fault } {
     let .List(_) = v else { return v.as_mesh(ctx)? }
     let shapes = e.meshes_of(v, ctx)?
     let id = if shapes.len() > 1 { e.scene.next_op() } else { 0 }
@@ -153,7 +153,7 @@ fn Eval.one_mesh(mut e: Eval, v: Val, ctx: str) -> u32 needs { Libm } fails { Fa
 }
 
 /// Apply an operation to a mesh that nobody else sees.
-fn Eval.change(mut e: Eval, op: str, id: u32, a: Args, op_id: u32, line: u64) -> Mesh needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.change(mut e: Eval, op: str, id: u32, a: Args, op_id: u32, line: u64) -> Mesh needs { Engine, std.sys.Fs } fails { Fault } {
     let ctx = a.ctx
     match op {
         "move" | "translate" => {
@@ -474,7 +474,7 @@ fn Copies.of(first: Mesh, joins: bool, what: str, ctx: str, op_id: u32, max_face
     Copies { mesh: first.clone(), boxes: [first.bounds()], joins, joined: 0, what: what.clone(), ctx: ctx.clone(), op_id, max_faces }
 }
 
-fn Copies.add(mut c: Copies, copy: Mesh) needs { Libm } fails { Fault } {
+fn Copies.add(mut c: Copies, copy: Mesh) needs { Engine } fails { Fault } {
     let b = copy.bounds()
     let verb = ""
     if c.joins && c.boxes.any({ x => x.overlaps(b, 1e-5) }) {

@@ -9,6 +9,7 @@ struct Item {
 
 /// Up to four children. `count` is the number of leaf entries from `first`, or 0 for an inner node
 /// at `first`; an unused lane has `first == NONE`.
+@derive(Copy)
 struct BvhNode {
     lo_x: [f64; 4]
     lo_y: [f64; 4]
@@ -225,11 +226,22 @@ fn halve(mut v: Vec<Item>, lo: u64, hi: u64, is_rounded: bool) -> u64 {
     mid
 }
 
+/// Split `v[lo..hi]` into four parts. Answers where they begin and end.
+fn quarters(mut v: Vec<Item>, lo: u64, hi: u64, is_rounded: bool) -> [u64; 5] {
+    let mid = halve(mut v, lo, hi, is_rounded)
+    [lo, halve(mut v, lo, mid, is_rounded), mid, halve(mut v, mid, hi, is_rounded), hi]
+}
+
+fn items_of(centers: [V3]) -> Vec<Item> {
+    let out = Vec.with_capacity<Item>(centers.len())
+    for i in 0..centers.len() { out.push(Item { k: [order_key(centers[i].x), order_key(centers[i].y), order_key(centers[i].z)], id: i.to_u32() }) }
+    out
+}
+
 fn Bvh.build_node(mut t: Bvh, mut v: Vec<Item>, lo: u64, hi: u64, boxes: [Bounds]) -> (u32, Bounds) {
     let at = t.nodes.len()
     t.nodes.push(BvhNode.empty())
-    let mid = halve(mut v, lo, hi, t.is_rounded)
-    let ends: [u64; 5] = [lo, halve(mut v, lo, mid, t.is_rounded), mid, halve(mut v, mid, hi, t.is_rounded), hi]
+    let ends = quarters(mut v, lo, hi, t.is_rounded)
     let node = BvhNode.empty()
     let all = Bounds.empty()
     for lane in 0..4 {
@@ -246,7 +258,7 @@ fn Bvh.build_node(mut t: Bvh, mut v: Vec<Item>, lo: u64, hi: u64, boxes: [Bounds
         }
         all.join(b)
     }
-    t.nodes[at] = move node
+    t.nodes[at] = node
     (at.to_u32(), all)
 }
 
@@ -260,10 +272,47 @@ pub fn Bounds.join(mut a: Bounds, b: Bounds) {
 pub fn Bvh.build(boxes: [Bounds], centers: [V3]) -> Bvh { Bvh.build_as(boxes, centers, false) }
 
 /// Upstream rounds the centers to f32 for some trees and orders the entries of those in another way.
-fn Bvh.build_rounded(boxes: [Bounds], centers: [V3]) -> Bvh {
+fn Bvh.build_rounded(boxes: [Bounds], centers: [V3]) -> Bvh needs { std.tasks.Tasks } {
     let rounded = Vec.with_capacity<V3>(centers.len())
     for c in centers { rounded.push(v3(c.x.to_f32().to_f64(), c.y.to_f32().to_f64(), c.z.to_f32().to_f64())) }
-    Bvh.build_as(boxes, rounded, true)
+    Bvh.build_shared(boxes, rounded, true)
+}
+
+/// The same tree as `build_as` makes. The four branches of a large one are built by threads.
+fn Bvh.build_shared(boxes: [Bounds], centers: [V3], is_rounded: bool) -> Bvh needs { std.tasks.Tasks } {
+    let n = boxes.len()
+    if n < 4000 { return Bvh.build_as(boxes, centers, is_rounded) }
+    let items = items_of(centers)
+    let ends = quarters(mut items, 0, n, is_rounded)
+    let lanes: Vec<u64> = [0, 1, 2, 3]
+    let branches = std.tasks.par_map_dynamic(lanes, 1) { lane =>
+        let own = items.slice(ends[lane], ends[lane + 1])
+        let b = Bvh { nodes: [], order: Vec.with_capacity(own.len()), root: Bounds.empty(), is_rounded }
+        b.root = b.build_node(mut own, 0, own.len(), boxes).1
+        for x in own { b.order.push(x.id) }
+        b
+    }
+    let t = Bvh { nodes: [BvhNode.empty()], order: Vec.with_capacity(n), root: Bounds.empty(), is_rounded }
+    for lane in 0..4 {
+        t.nodes[0].set(lane, t.nodes.len().to_u32(), 0, branches[lane].root)
+        t.root.join(branches[lane].root)
+        t.graft(branches[lane])
+    }
+    t
+}
+
+/// Add the nodes and entries of `b` behind the own ones.
+fn Bvh.graft(mut t: Bvh, b: Bvh) {
+    let node = t.nodes.len().to_u32()
+    let entry = t.order.len().to_u32()
+    for x in b.nodes {
+        let own = x
+        for k in 0..4 {
+            if own.first[k] != NONE { own.first[k] += if own.count[k] == 0 { node } else { entry } }
+        }
+        t.nodes.push(own)
+    }
+    t.order.append_copy(b.order)
 }
 
 fn Bvh.build_as(boxes: [Bounds], centers: [V3], is_rounded: bool) -> Bvh {
@@ -277,11 +326,10 @@ fn Bvh.build_as(boxes: [Bounds], centers: [V3], is_rounded: bool) -> Bvh {
             t.root.join(boxes[i])
             t.order.push(i.to_u32())
         }
-        t.nodes.push(move node)
+        t.nodes.push(node)
         return t
     }
-    let items = Vec.with_capacity<Item>(n)
-    for i in 0..n { items.push(Item { k: [order_key(centers[i].x), order_key(centers[i].y), order_key(centers[i].z)], id: i.to_u32() }) }
+    let items = items_of(centers)
     t.root = t.build_node(mut items, 0, n, boxes).1
     t.order.clear()
     for i in items { t.order.push(i.id) }

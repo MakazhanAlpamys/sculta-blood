@@ -1,7 +1,7 @@
 namespace sculta
 
 /// Primitives that follow a path or join outlines. `None` for a name that is not one of them.
-fn Eval.formed(mut e: Eval, name: str, a: Args, op: u32) -> Option<Mesh> needs { Libm, std.sys.Fs } fails { Fault } {
+fn Eval.formed(mut e: Eval, name: str, a: Args, op: u32) -> Option<Mesh> needs { Engine, std.sys.Fs } fails { Fault } {
     let ctx = a.ctx
     let made: Result<Mesh, BadShape> = match name {
         "arc_tube" => {

@@ -55,7 +55,7 @@ fn Mesh.rim_of(m: Mesh, chosen: [u32], most: u64) -> Vec<(u32, u32)> {
 
 /// Move the chosen faces along their average normal and close the gap with walls. Moved into the
 /// part, they cut a pocket.
-pub fn Mesh.extrude_faces(m: Mesh, chosen: [u32], dist: f64, op: u32) -> Mesh needs { Libm } fails { Fault } {
+pub fn Mesh.extrude_faces(m: Mesh, chosen: [u32], dist: f64, op: u32) -> Mesh needs { Engine } fails { Fault } {
     if chosen.len() == 0 { fail fault("extrude: face selector matched 0 faces") }
     let sum = ZERO
     let own = ZERO
@@ -104,7 +104,7 @@ pub fn Mesh.extrude_faces(m: Mesh, chosen: [u32], dist: f64, op: u32) -> Mesh ne
 }
 
 /// Remove what the chosen faces pass through when they move by `offset`.
-fn Mesh.cut_pocket(m: Mesh, chosen: [u32], offset: V3, dist: f64, op: u32) -> Mesh needs { Libm } fails { Fault } {
+fn Mesh.cut_pocket(m: Mesh, chosen: [u32], offset: V3, dist: f64, op: u32) -> Mesh needs { Engine } fails { Fault } {
     let cutter = m.swept(chosen, offset, op)
     let volume = cutter.signed_volume()
     if volume < 0.0 { cutter.flip() }
