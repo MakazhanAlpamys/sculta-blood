@@ -16,8 +16,8 @@ folder is for.
 | 5. lint, spec, MCP | done, see its list of known differences |
 | 6. The rest | done, except what was not planned (CAD suite, print, FEM, sheet metal, server, WASM), see its section |
 
-## Spike (`spike/`)
-`cd spike && blood build -o spike.exe && ./spike.exe`. The same work in Rust (`-O`, overflow checks on, x86-64-v3) for comparison:
+## Spike
+Its program is in the history: `git show 8f847bc:spike/main.blood`. The same work in Rust (`-O`, overflow checks on, x86-64-v3) for comparison:
 
 | Work | Blood | Rust |
 |---|---|---|
@@ -131,7 +131,7 @@ Speed (`python scripts/bench.py --files FILE...`, best of 7, extra time for the 
 | 1600 instances of a bevelled box | 3.1 / 3.0 ms | 34 / 25 ms | 89 / 56 ms |
 | Plate with 100 holes | 7.2 / 7.1 ms | 0.5 / 0.6 ms | 3.8 / 6.1 ms |
 
-`std.sys.Fs.write` takes 11 ms for 7 MB, `open` + `write_all` + `close` 2 ms (`write_file` in `main.blood`).
+`std.sys.Fs.write` takes 11 ms for 7 MB, `open` + `write_all` + `close` 2 ms (`write_file` in `files.blood`).
 
 ## Phase 4
 `eval --render PNG`, `eval --out x.png` and `render --out PNG` draw previews, with `--view`, `--mode`, `--size`, `--aa` and
@@ -374,7 +374,6 @@ Known differences of phase 6:
 leaves them in shows in answers: the closest points of `clearance` and the number of creases that `subsurf` reports.
 
 ## Notes on upstream
-- `docs/upstream-boolean-map.md`: call map of `boolean.rs`, made by a small model. Check a line before relying on it.
 - `corpus/expected` compares exact counts of vertices, edges, faces, triangles and tags. The boolean kernel therefore has to be ported step by step, not only be correct.
 - Upstream's buffer pools only save time. We leave them out. Its certificates (what is known about a
   mesh) can change an answer, so `Mesh.is_clear` follows them.

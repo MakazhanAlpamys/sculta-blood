@@ -7,12 +7,13 @@
 /*.lib
 /*.exp
 /*.dll
-/spike/*.exe
 
 # The original program and its source, see "Compare with the original" in README.md
 /reference/
 /oracle/
 
 __pycache__/
+
+# Personal settings of a coding agent
 /CLAUDE.local.md
-/.claude/settings.local.json
+/.claude/

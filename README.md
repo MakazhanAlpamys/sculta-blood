@@ -32,13 +32,24 @@ plate = plate | cut(cyl(3.3, 30), at=[(x, y, 0) for x in [-30, 30] for y in [-20
 ```
 
 ```
-> sculta eval plate.sculta --out plate.glb
-> sculta render plate.sculta --out plate.png
-> sculta draw plate.sculta --callouts --out plate.svg
+sculta eval plate.sculta --out plate.glb
+sculta render plate.sculta --out plate.png
+sculta draw plate.sculta --callouts --out plate.svg
 ```
 
-`eval` reports volume, size, and whether the part is a sound solid. A script that would make a broken one is refused, with a
-message that says where and why. `sculta spec` describes the language.
+Each of them reports what the script has made:
+
+```
+OK [6.58ms] parts=1 unit=mm
+- plate: V=312 F=636 WT=ok NM=0 B=0 g=4 vol=46068.029 bbox=[-40.00,-30.00,0.00]..[40.00,30.00,10.00] size=[80.00,60.00,10.00]
+  tags: bevel(380) bottom(162) side(312) top(162)
+```
+
+`WT=ok` means that the part is watertight, `NM` and `B` count bad and open edges, and `g=4` says that four holes go through it.
+A script that would make a broken part is refused, with a message that says where and why. `sculta spec` describes the language.
+
+`sculta` stands for the program that you [build](#build) below: call it as `.\sculta.exe` in this folder, or put it on your `PATH`.
+The original has the same name; `sculta version` tells which one you run.
 
 <table>
 <tr>
@@ -51,7 +62,11 @@ message that says where and why. `sculta spec` describes the language.
 </tr>
 </table>
 
-The same bracket as a technical drawing, with sizes, holes and a fit:
+```
+sculta render examples/planetary_gears.sculta --scene --view iso --size 1024 --aa --out gears.png
+```
+
+`--scene` takes all parts of a script; without it, only the last one counts. The same bracket as a technical drawing, with sizes, holes and a fit:
 
 ```
 sculta draw examples/bracket.sculta --callouts --fit 20=H7 --out bracket.svg
@@ -85,8 +100,8 @@ sculta draw examples/bracket.sculta --callouts --fit 20=H7 --out bracket.svg
 | `sculta spec` | describe the language |
 
 **Formats.** Writes `.glb` `.gltf` `.stl` `.obj` `.3mf` `.step` `.ply` `.off` `.dae` `.amf` `.x3d` `.wrl` `.usda` `.usdz`
-`.vox` `.dxf`. Reads the same ones except `.step`, and `.fbx`; outlines in `.dxf` and `.svg` files become solids. In STEP files,
-cylinders, cones and balls stay exact where the script made them so.
+`.vox` `.dxf`. Reads all of these except `.step` and 3D `.dxf`, and `.fbx` as well. Flat outlines in `.dxf` and `.svg`
+files become solids. In STEP files, cylinders, cones and balls stay exact where the script made them so.
 
 ## For coding agents
 
@@ -103,6 +118,12 @@ remembered, so sending a script again after a small change is quick.
     }
   }
 }
+```
+
+The agent then calls `eval` with a script in `code` and, if it wants files, their names in `out`:
+
+```json
+{ "name": "eval", "arguments": { "code": "a = box(1, 2, 3)", "out": ["a.glb", "a.png"] } }
 ```
 
 `--root` limits the folders that the agent may use, and `--log FILE` keeps a journal of all calls.
@@ -193,11 +214,14 @@ Most scripts with booleans take 1.2 to 1.9 times as long as in the original, 1.3
 | [`examples/`](examples) | the scripts of the pictures above |
 | [`corpus/`](corpus) | scripts with the recorded answers of the original |
 | [`scripts/`](scripts) | comparison, random scripts, timing |
-| [`spike/`](spike) | the first speed test of Blood against Rust |
 | [`PROGRESS.md`](PROGRESS.md) | how each part works, what differs, problems met in Blood |
 
 ## Licence
 
-[MIT](LICENSE). The algorithms, the language and the messages follow Sculta by wrong-nebula and its contributors, MIT, see
-[LICENSE.sculta](LICENSE.sculta). `src/core/power.blood` follows `pow` of Arm's optimized-routines, MIT, see
-[LICENSE.optimized-routines](LICENSE.optimized-routines). The notes in `.claude/skills/blood` come with Blood, MIT.
+[MIT](LICENSE). This project stands on the work of others, all of it under the MIT licence as well:
+
+- **Sculta** by wrong-nebula and its contributors: the algorithms, the language and the messages, and the scripts in
+  `corpus/05-upstream`. See [LICENSE.sculta](LICENSE.sculta).
+- **optimized-routines** by Arm: `pow` in `src/core/power.blood`. See [LICENSE.optimized-routines](LICENSE.optimized-routines).
+- **The Rust library**: the order in which `src/core/unstable.blood` and `src/core/bvh.blood` sort. See
+  [LICENSE.rust](LICENSE.rust).

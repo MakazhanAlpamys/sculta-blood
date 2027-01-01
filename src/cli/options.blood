@@ -63,8 +63,8 @@ sculta (Blood) - headless 3D modelling
   --json                 print the full report as JSON
   --strict, --no-strict  refuse parts that are not closed solids (default: refuse)
   -o, --out FILE[,FILE]  export the part that was changed last as .glb, .gltf, .stl, .obj, .3mf, .step, .ply,
-                         .off, .dae, .amf, .x3d, .wrl, .usda, .usdz, .vox, .dxf, .svg or .png
-  --scene                export and draw every part and instance
+                         .off, .dae, .amf, .x3d, .wrl, .usda, .usdz, .vox, .dxf or .png
+  --scene                export and draw every part and instance; then --out also takes .svg
   --pivot NAME           put the origin of exported parts at origin, center or base
   --smooth DEGREES       smooth exported edges up to this angle (default 35; 0 = flat)
   --render PNG           draw a preview of the part that was changed last

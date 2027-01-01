@@ -1,6 +1,0 @@
-Package {
-    name: "spike"
-    version: "0.1.0"
-    entry: "spike.main"
-    ffi: Ffi { symbols: ["sin", "cos", "atan2"] }
-}

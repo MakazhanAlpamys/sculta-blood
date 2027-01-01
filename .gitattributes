@@ -3,5 +3,4 @@
 # Inputs of tests are kept byte for byte: some test line ends, broken text or binary files.
 corpus/** -text
 corpus/expected/** text eol=lf linguist-generated
-.claude/skills/** linguist-vendored
 *.png binary
