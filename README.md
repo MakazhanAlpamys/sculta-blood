@@ -48,7 +48,7 @@ OK [6.58ms] parts=1 unit=mm
 `WT=ok` means that the part is watertight, `NM` and `B` count bad and open edges, and `g=4` says that four holes go through it.
 A script that would make a broken part is refused, with a message that says where and why. `sculta spec` describes the language.
 
-`sculta` stands for the program that you [build](#build) below: call it as `.\sculta.exe` in this folder, or put it on your `PATH`.
+`sculta` stands for the program that you [download or build](#install): call it as `.\sculta.exe` in its folder, or put it on your `PATH`.
 The original has the same name; `sculta version` tells which one you run.
 
 <table>
@@ -130,7 +130,17 @@ The agent then calls `eval` with a script in `code` and, if it wants files, thei
 
 `--root` limits the folders that the agent may use, and `--log FILE` keeps a journal of all calls.
 
-## Build
+**What the program cannot do.** It reads and writes files, and that is all. [`package.blood`](package.blood) lists everything it may
+touch: files, the console, environment variables, threads, and 14 maths functions of the C library. The Blood compiler refuses
+to build code that goes beyond the list, such as opening a network connection or starting another program.
+
+## Install
+
+Download the ZIP file from [Releases](https://github.com/MakazhanAlpamys/sculta-blood/releases) and unpack it. `sculta.exe` is the
+whole program. It needs 64-bit Windows 10 or 11, a processor with AVX2 (most since 2013), and the
+[Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe), which most computers already have.
+
+### Build it yourself
 
 You need Windows 10 or 11, [Blood 0.0.28](https://github.com/anomalyco/blood/releases), Clang 16 or later and the C++ build tools of
 Visual Studio.

@@ -227,7 +227,7 @@ fn dispatch(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, E
 }
 
 pub fn main() -> u8 fails { std.sys.IoError } {
-    provide { std.sys.Host, Engine } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, Engine } {
         dispatch(std.os.args()) catch {
             Misuse { why } => {
                 std.sys.Stdio.eprintln("ERR: $why")

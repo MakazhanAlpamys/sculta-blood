@@ -2,6 +2,9 @@
 
 State of the Blood rewrite of Sculta v0.6.0. Read this first, then `git log`.
 
+`package.blood` has `caps`: the compiler refuses code that wants the network, other programs or the clock, and the build refuses C
+functions that are not in `ffi.symbols`. `main` provides the three services it needs by name, because `std.sys.Host` has them all.
+
 Files are named here without their folder, such as `lex.blood` or only `lex` for `src/lang/lex.blood`. `README.md` says what each
 folder is for.
 

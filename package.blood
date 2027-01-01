@@ -3,5 +3,6 @@ Package {
     version: "0.1.0"
     entry: "sculta.main"
     src: "src"
+    caps: [.Env, .Fs, .Scheduler, .Stdio]
     ffi: Ffi { symbols: ["sin", "cos", "tan", "asin", "acos", "atan", "atan2", "exp", "expm1", "log", "log10", "pow", "powf", "_hypot"] }
 }
