@@ -34,7 +34,7 @@ test "unwrapped faces lie on the picture and none is mirrored" {
 }
 
 test "the mantle of a cylinder becomes one rectangle" {
-    provide { Libm } {
+    provide { Engine } {
         let m = Mesh.new()
         let ground = Vec.new<u64>()
         let _ = m.add_surface(Surface.cylinder(ZERO, Z_AXIS, 1.0))
@@ -62,12 +62,11 @@ test "the mantle of a cylinder becomes one rectangle" {
     }
 }
 
-test "charts are packed without overlaps" {
-    let sizes = [(3.0f64, 1.0f64), (1.0, 2.0), (2.0, 2.0), (1.0, 1.0), (0.5, 3.0)]
+/// The side of the square that rectangles are packed into. Fails if two overlap or one sticks out.
+fn packed_side(sizes: [(f64, f64)]) -> f64 needs { std.tasks.Tasks } {
     let charts = Vec.new<Chart>()
     for (w, h) in sizes { charts.push(Chart { w, h, ..Chart.new() }) }
     let (side, places) = Shelf.of(charts, POLICIES[0]).tightest(0.0)
-    assert(side < 4.01)
     for i in 0..sizes.len() {
         let (w, h) = if places[i].is_turned { (sizes[i].1, sizes[i].0) } else { sizes[i] }
         assert(places[i].x + w <= side + 1e-6 && places[i].y + h <= side + 1e-6)
@@ -76,6 +75,17 @@ test "charts are packed without overlaps" {
             let apart = places[i].x + w <= places[k].x + 1e-6 || places[k].x + v <= places[i].x + 1e-6 || places[i].y + h <= places[k].y + 1e-6 || places[k].y + g <= places[i].y + 1e-6
             assert(apart)
         }
+    }
+    side
+}
+
+test "charts are packed without overlaps" {
+    provide { std.tasks.PoolTasks } {
+        assert(packed_side([(3.0, 1.0), (1.0, 2.0), (2.0, 2.0), (1.0, 1.0), (0.5, 3.0)]) < 4.01)
+        // So many that threads share the work.
+        let many = Vec.new<(f64, f64)>()
+        for i in 0u64..90 { many.push(((i % 7 + 1).to_f64(), (i % 11 + 1).to_f64())) }
+        assert(packed_side(many) < 50.0)
     }
 }
 

@@ -50,7 +50,7 @@ fn Chart.from_corners(m: Mesh, g: Ground, faces: [u64], move at: Vec<P2>) -> Opt
 }
 
 /// Charts of the faces on exact cylinders, cones, spheres and rings. Marks their faces in `taken`.
-fn Mesh.round_charts(m: Mesh, g: Ground, mut taken: [bool]) -> Vec<Chart> needs { Libm } {
+fn Mesh.round_charts(m: Mesh, g: Ground, mut taken: [bool]) -> Vec<Chart> needs { Engine } {
     let out = Vec.new<Chart>()
     if m.surfaces.is_empty() || m.verts.is_empty() { return out }
     let size = m.bounds().size().length().max(1e-6)
@@ -466,7 +466,7 @@ fn Mesh.rolled_off(m: Mesh, g: Ground, s: Surface, faces: [u64], size: f64) -> O
 }
 
 /// Charts of faces on a ball: one for a shallow cap, or else one for every side of a cube around it.
-fn Mesh.ball_charts(m: Mesh, g: Ground, s: Surface, faces: [u64], size: f64) -> Option<Vec<Chart>> needs { Libm } {
+fn Mesh.ball_charts(m: Mesh, g: Ground, s: Surface, faces: [u64], size: f64) -> Option<Vec<Chart>> needs { Engine } {
     if s.radius <= 1e-6 * size { return .None }
     let sum = ZERO
     for f in faces { sum = sum.add(g.normals[f].mul(g.areas[f])) }
@@ -495,17 +495,17 @@ fn Mesh.ball_charts(m: Mesh, g: Ground, s: Surface, faces: [u64], size: f64) -> 
         }
         sides[best].push(f)
     }
-    let out = Vec.new<Chart>()
+    let lists = Vec.new<Vec<u64>>()
     for i in 0..6 {
         for part in g.parts(sides[i]) {
             let list = part.clone()
             list.sort()
-            let c = Chart.laid(m, g, list)
-            if c.folded > 0 { return .None }
-            out.push(move c)
+            lists.push(move list)
         }
     }
-    .Some(out)
+    // Laying a face flat takes as long as about 40 triangles of other jobs.
+    let charts = std.tasks.par_map_dynamic(lists, share_of(lists.len(), 40 * faces.len())) { list => Chart.laid(m, g, list) }
+    if charts.any({ c => c.folded > 0 }) { .None } else { .Some(charts) }
 }
 
 /// The two angles of a point on a ring: around the axis and around the tube.

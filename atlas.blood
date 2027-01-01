@@ -171,8 +171,16 @@ fn Shelf.of(charts: [Chart], policy: Policy) -> Shelf {
     Shelf { sizes: move sizes, orders: move orders, policy }
 }
 
+/// An order of the charts and a rule to place them by.
+@derive(Copy)
+struct PackWay {
+    number: u64
+    order: u64
+    rule: u64
+}
+
 /// Places for all charts in a square, if some order and rule finds them.
-fn Shelf.pack(s: Shelf, side: f64, gap: f64) -> Option<Vec<Berth>> {
+fn Shelf.pack(s: Shelf, side: f64, gap: f64) -> Option<Vec<Berth>> needs { std.tasks.Tasks } {
     let n = s.sizes.len()
     let p = s.policy
     let own = PLACE_RULES[p.rule]
@@ -180,12 +188,24 @@ fn Shelf.pack(s: Shelf, side: f64, gap: f64) -> Option<Vec<Berth>> {
         let found = pack_in_order(s.sizes, s.orders[p.order], own, side, gap)
         if found is .Some(_) { return found }
     }
-    for o in 0..6 {
-        for r in 0..4 {
-            if o == p.order && r == p.rule { continue }
-            let found = pack_in_order(s.sizes, s.orders[o], PLACE_RULES[r], side, gap)
-            if found is .Some(_) { return found }
+    let ways = Vec.new<PackWay>()
+    for order in 0..6 {
+        for rule in 0..4 {
+            if order != p.order || rule != p.rule { ways.push(PackWay { number: ways.len(), order, rule }) }
         }
+    }
+    // The first way that works counts. Those behind any that works need not be tried.
+    let first = std.sync.Atomic.new(std.u64.MAX)
+    let tries = std.tasks.par_map_dynamic(ways, if n < 64 { ways.len() } else { 1 }) { w =>
+        let found: Option<Vec<Berth>> = .None
+        if w.number < first.load(.Relaxed) {
+            found = pack_in_order(s.sizes, s.orders[w.order], PLACE_RULES[w.rule], side, gap)
+            if found is .Some(_) { first.store(w.number, .Relaxed) }
+        }
+        found
+    }
+    for t in tries {
+        if t is .Some(places) { return .Some(places.clone()) }
     }
     if n <= 36 {
         for o in [1u64, 0, 2] {
@@ -227,7 +247,7 @@ fn Shelf.fits(s: Shelf, places: [Berth], side: f64, gap: f64) -> bool {
 
 /// The smallest square that is found for the charts, its side and their places. `margin` is the gap
 /// between charts as a share of the side.
-fn Shelf.tightest(s: Shelf, margin: f32) -> (f64, Vec<Berth>) {
+fn Shelf.tightest(s: Shelf, margin: f32) -> (f64, Vec<Berth>) needs { std.tasks.Tasks } {
     let area: f64 = 0.0
     let longest: f64 = 0.0
     let sum: f64 = 0.0
