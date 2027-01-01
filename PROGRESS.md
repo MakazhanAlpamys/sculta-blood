@@ -17,7 +17,7 @@ folder is for.
 | 6. The rest | done, except what was not planned (CAD suite, print, FEM, sheet metal, server, WASM), see its section |
 
 ## Spike
-Its program is in the history: `git show 8f847bc:spike/main.blood`. The same work in Rust (`-O`, overflow checks on, x86-64-v3) for comparison:
+Its program is in the history: `git show b1787ee:spike/main.blood`. The same work in Rust (`-O`, overflow checks on, x86-64-v3) for comparison:
 
 | Work | Blood | Rust |
 |---|---|---|
@@ -269,7 +269,7 @@ Done, with corpus folder and kind of `fuzz.py`:
   give the same messages, meshes and exported files, except two: one has vertices at 1e29 next to others at 1, the other a sign of zero.
   `28-models` holds the model files and three scripts that load nothing. Until January 2027 it also had 97 scripts that named
   the files from the root of the repository. Scripts run in their own folder, so 95 of them only tested a missing file, and
-  "1030/1030" of commit `bcf5000` was empty for them. `29-models` has the same 97 scripts with paths that work (97/97, 48 make
+  "1030/1030" of commit `51cf94f` was empty for them. `29-models` has the same 97 scripts with paths that work (97/97, 48 make
   a model). The owner agreed to delete the old ones. `parity.py` now prints how many
   scripts make a model and how many files were compared.
 - Formats (`30-formats`, `models`): `.gltf`, `.3mf`, `.ply` and `.off`, reading and writing: `threemf`, `ply`, `off`, with `zip`,
