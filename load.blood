@@ -1,7 +1,7 @@
 namespace sculta
 
 /// The kinds of files that the reference can load and this program cannot yet.
-const LATER_FILES: str = "usda usdz dae amf x3d wrl vrml fbx vox"
+const LATER_FILES: str = "usda usdz wrl vrml fbx vox"
 const MODEL_FILES: str = ".glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .fbx, .vox, .dxf, .svg"
 
 /// The most solids that `load_solid` joins.
@@ -75,7 +75,7 @@ fn Scene.read_gltf(mut s: Scene, doc: GltfDoc, wishes: GltfWishes) -> LoadedScen
     LoadedScene { parts, frames: walk.frames ?? Map.new(), lost: g.lost.clone() }
 }
 
-/// A model file as one mesh. Only glTF and 3MF have a unit; the numbers of other files are taken as they are.
+/// A model file as one mesh. Only glTF and 3MF are brought into the unit of the scene; the numbers of other files are taken as they are.
 fn Scene.load_mesh(mut s: Scene, path: str, y_up: Option<bool>, ctx: str) -> Mesh needs { Libm, std.sys.Fs } fails { Fault } {
     let flavor = std.path.host_flavor()
     let ext = std.text.ascii_lower_str(std.path.extension_in(flavor, path) ?? "")
@@ -87,12 +87,13 @@ fn Scene.load_mesh(mut s: Scene, path: str, y_up: Option<bool>, ctx: str) -> Mes
             s.warn_of_loss(made.lost, ctx)
             made.parts[0].mesh.clone()
         }
-        "3mf" => {
-            let (unit, parts) = read_threemf(bytes)?
-            let m = parts[0].mesh.clone()
-            for p in parts.view_of()[1..] { m.append(p.mesh) }
-            let k = unit.meters() / s.state.unit.meters()
-            if (k - 1.0).abs() > 1e-12 { m.scale(v3(k, k, k)) }
+        "3mf" | "dae" | "amf" | "x3d" => {
+            let found = read_file_parts(bytes, ext, y_up ?? true)?
+            let m = joined_parts(found.parts)
+            if ext == "3mf" && found.unit is .Some(unit) {
+                let k = unit.meters() / s.state.unit.meters()
+                if (k - 1.0).abs() > 1e-12 { m.scale(v3(k, k, k)) }
+            }
             m
         }
         "ply" => read_ply(bytes)?

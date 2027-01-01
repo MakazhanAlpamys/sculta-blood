@@ -21,7 +21,8 @@ sculta eval --dialect compact part.txt           # the short dialect: new a box 
 sculta spec                                      # describe the language; also: sculta spec patterns
 ```
 
-Scripts can load `.glb`, `.gltf`, `.obj`, `.stl`, `.3mf`, `.ply` and `.off` files with `load`, `load_scene` and `load_solid`.
+Scripts can load `.glb`, `.gltf`, `.obj`, `.stl`, `.3mf`, `.ply`, `.off`, `.dae`, `.amf` and `.x3d` files with `load`, and the parts of
+`.glb` files with `load_scene` and `load_solid`.
 `load` also makes solids of the outlines in `.dxf` and `.svg` files.
 
 `sculta mcp` serves the engine to a coding agent with the Model Context Protocol over standard input and output. The

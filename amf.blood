@@ -1,0 +1,172 @@
+namespace sculta
+
+/// An AMF file of some meshes.
+fn write_amf(names: [str], meshes: [Mesh], unit: Unit) -> std.bytes.Bytes fails { Fault } {
+    let used = solid_ones(meshes, "AMF")?
+    let out = std.bytes.Bytes.new()
+    out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<amf unit=\"${unit.long_name()}\" version=\"1.1\">\n  <metadata type=\"producer\">$MAKER</metadata>\n")
+    for k in 0..used.len() {
+        let m = meshes[used[k]]
+        let c = m.main_color()
+        out.push_str("  <object id=\"${k + 1}\">\n    <metadata type=\"name\">${xml_text(names[used[k]])}</metadata>\n    <mesh>\n      <vertices>\n")
+        for p in m.verts { out.push_str("        <vertex><coordinates><x>${coordinate_text(p.x)}</x><y>${coordinate_text(p.y)}</y><z>${coordinate_text(p.z)}</z></coordinates></vertex>\n") }
+        out.push_str("      </vertices>\n      <volume>\n")
+        out.push_str("        <color><r>${color_text(c[0])}</r><g>${color_text(c[1])}</g><b>${color_text(c[2])}</b><a>${color_text(c[3])}</a></color>\n")
+        for t in m.all_triangles() { out.push_str("        <triangle><v1>${t.a}</v1><v2>${t.b}</v2><v3>${t.c}</v3></triangle>\n") }
+        out.push_str("      </volume>\n    </mesh>\n  </object>\n")
+    }
+    out.push_str("</amf>\n")
+    out
+}
+
+/// What is known inside an AMF file.
+struct AmfReader {
+    unit: Unit
+    /// The colours of the materials by their numbers.
+    colors: Map<str, [f32; 4]>
+    material: Option<str>
+    is_object: bool
+    name: str
+    points: Vec<V3>
+    tris: Vec<[u64; 3]>
+    color: Option<[f32; 4]>
+    /// The material of the first volume.
+    volume: Option<str>
+    point: [f64; 3]
+    tri: [u64; 3]
+    paint: [f32; 4]
+    is_color: bool
+    heard: Heard
+    parts: Vec<LoadedPart>
+    used: Set<str>
+    total: u64
+}
+
+fn AmfReader.start(mut r: AmfReader, t: XmlTag) {
+    if t.name == "amf" && t.attribute("unit") is .Some(u) { r.unit = threemf_unit(u) }
+    if t.is_closed { return }
+    match t.name {
+        "material" => if !r.is_object { r.material = t.attribute("id") }
+        "object" => {
+            r.is_object = true
+            r.name = if t.attribute("id") is .Some(id) { "object_$id" } else { "object" }
+            r.points = []
+            r.tris = []
+            r.color = .None
+            r.volume = .None
+        }
+        "volume" => if r.is_object && r.volume is .None { r.volume = t.attribute("materialid") }
+        "metadata" => if r.is_object && std.text.eq_ignore_ascii_case(t.attribute("type") ?? "", "name") { r.heard.listen("metadata") }
+        "color" => if r.is_object || r.material is .Some(_) {
+            r.is_color = true
+            r.paint = [1.0, 1.0, 1.0, 1.0]
+        }
+        "x" | "y" | "z" | "v1" | "v2" | "v3" => r.heard.listen(t.name)
+        "r" | "g" | "b" | "a" => if r.is_color { r.heard.listen(t.name) }
+        _ => {}
+    }
+}
+
+fn AmfReader.end(mut r: AmfReader, tag: str) fails { Fault } {
+    let heard = r.heard.finish(tag)
+    if heard is .Some(given) {
+        let text = bare(given)
+        match tag {
+            "metadata" => if !text.is_empty() { r.name = text }
+            "x" | "y" | "z" => {
+                let why = if text.is_empty() { "cannot parse float from empty string" } else { "invalid float literal" }
+                r.point[(tag.byte(0) - 'x').to_u64()] = parse_real(text) ?? fail fault("AMF $tag: $why")
+            }
+            "v1" | "v2" | "v3" => { r.tri[(tag.byte(1) - '1').to_u64()] = read_count(text, std.u64.MAX, "AMF $tag")? }
+            _ => if r.is_color && parse_real(text) is .Some(x) && x.to_f32().is_finite() {
+                let k: u64 = match tag {
+                    "r" => 0
+                    "g" => 1
+                    "b" => 2
+                    _ => 3
+                }
+                r.paint[k] = as_share(x)
+            }
+        }
+    }
+    match tag {
+        "vertex" => {
+            if r.points.len() >= MAX_FACES * 3 { fail fault("AMF exceeds max vertex budget (${MAX_FACES * 3})") }
+            let p = v3(r.point[0], r.point[1], r.point[2])
+            if !p.is_finite() { fail fault("AMF contains non-finite vertex coordinate") }
+            r.points.push(p)
+            r.point = [0.0, 0.0, 0.0]
+        }
+        "triangle" => {
+            if r.total >= MAX_FACES { fail fault("AMF exceeds max face budget ($MAX_FACES)") }
+            r.tris.push(r.tri)
+            r.total += 1
+            r.tri = [0, 0, 0]
+        }
+        "color" => {
+            r.is_color = false
+            if r.material is .Some(id) { r.colors.insert(id.clone(), r.paint) } else if r.is_object { r.color = .Some(r.paint) }
+        }
+        "material" => { r.material = .None }
+        "object" => if r.is_object { r.add_object()? }
+        _ => {}
+    }
+}
+
+fn AmfReader.add_object(mut r: AmfReader) fails { Fault } {
+    r.is_object = false
+    let m = Mesh.new()
+    let color: Option<[f32; 4]> = if r.color is .Some(_) { r.color } else if r.volume is .Some(id) { r.colors.lookup(id) } else { .None }
+    r.color = .None
+    r.volume = .None
+    if color is .Some(c) { m.materials.push(Material { name: r.name.clone(), color: c }) }
+    let tags = m.tag_set(["imported"])
+    let w = Welder.new()
+    for t in r.tris {
+        for i in t {
+            if i >= r.points.len() { fail fault("AMF triangle vertex index out of bounds") }
+        }
+        let a = w.exact(mut m, r.points[t[0]])
+        let b = w.exact(mut m, r.points[t[1]])
+        let c = w.exact(mut m, r.points[t[2]])
+        m.add_imported([a, b, c], tags)
+    }
+    r.tris = []
+    r.points = []
+    if m.faces.is_empty() { return }
+    m.turn_outward_if_closed()
+    r.parts.push(LoadedPart { name: unique_name(.Some(r.name.clone()), "part", mut r.used), group: "", mesh: m })
+}
+
+/// The XML of a file.
+fn xml_of(bytes: [u8], kind: str) -> str fails { Fault } {
+    if bytes.len() > MAX_IMPORT { fail fault("$kind exceeds max size ($MAX_IMPORT bytes)") }
+    std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => fail fault("$kind invalid UTF-8: ${utf8_error(bytes)}") }
+}
+
+/// The XML of an AMF file, which may be in an archive.
+fn amf_xml(bytes: [u8]) -> str fails { Fault } {
+    if bytes.len() > MAX_IMPORT || bytes.len() < 4 || std.bytes.load_u32_le(bytes, 0) != 0x04034B50 { return xml_of(bytes, "AMF")? }
+    for f in read_zip(bytes, MAX_IMPORT * 2)? {
+        let name = std.text.ascii_lower_str(f.name)
+        if !name.ends_with(".amf") && !name.ends_with(".xml") { continue }
+        return std.text.from_utf8_slice(f.data) catch { std.Malformed { .. } => fail fault("AMF invalid UTF-8: ${utf8_error(f.data)}") }
+    }
+    fail fault("compressed AMF archive contains no XML payload")
+}
+
+/// The objects of an AMF file.
+fn read_amf(bytes: [u8]) -> FileParts fails { Fault } {
+    let r = AmfReader {
+        unit: .Millimeter, colors: Map.new(), material: .None, is_object: false, name: "", points: [], tris: [], color: .None, volume: .None
+        point: [0.0, 0.0, 0.0], tri: [0, 0, 0], paint: [1.0, 1.0, 1.0, 1.0], is_color: false, heard: Heard { tag: "", text: "" }, parts: [], used: Set.new(), total: 0
+    }
+    for event in read_xml(amf_xml(bytes)?)? {
+        match event {
+            .Text(text) => r.heard.hear(text, "")
+            .Tag(t) => if t.is_end { r.end(t.name)? } else { r.start(t) }
+        }
+    }
+    if r.parts.is_empty() { fail fault("AMF contained no valid triangle meshes") }
+    FileParts { parts: std.mem.take(mut r.parts), unit: .Some(r.unit), is_y_up: .None }
+}

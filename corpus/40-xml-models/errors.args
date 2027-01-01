@@ -1,0 +1,13 @@
+convert no_shapes.dae out.glb
+convert bad_corner.dae out.glb
+convert no_model.amf out.glb
+convert bad_number.amf out.glb
+convert bad_corner.amf out.glb
+convert empty.amf out.glb
+convert bad_corner.x3d out.glb
+convert only_box.x3d out.glb
+convert cut_off.x3d out.glb
+convert robot.dae out.glb --from amf
+convert pair.amf out.glb --from x3d
+inspect empty.amf
+inspect only_box.x3d --json

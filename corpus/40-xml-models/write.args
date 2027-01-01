@@ -1,0 +1,10 @@
+# All three formats from a script and from each other
+convert assembly.sculta -o a.dae,b.amf,c.x3d
+convert assembly.sculta -o a.dae,b.amf,c.x3d --to-up y
+convert assembly.sculta -o a.dae,b.amf,c.x3d --to-up z --to-unit in
+convert assembly.sculta -o a.dae,b.amf,c.x3d --merge --pivot base
+convert robot.dae -o a.dae,b.amf,c.x3d
+convert robot_y.dae -o a.dae,b.amf,c.x3d
+convert pair.amf -o a.dae,b.amf,c.x3d
+convert scene.x3d -o a.dae,b.amf,c.x3d
+convert packed.amf -o a.dae,b.amf,c.x3d

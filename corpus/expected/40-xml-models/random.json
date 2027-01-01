@@ -1,0 +1,179 @@
+{
+ "exit": 1,
+ "runs": [
+  [
+   "convert random0.dae -o a.obj,b.dae",
+   0,
+   "OK [ms] dae -> obj (ft -> ft, up z -> z) parts=3 V=48 F=30 WT=ok NM=0 B=0 size=[5.69,5.67,7.92] -> a.obj (3652 B)\n   dae -> dae (ft -> ft, up z -> z) parts=3 V=48 F=30 WT=ok NM=0 B=0 size=[5.69,5.67,7.92] -> b.dae (5771 B)\n",
+   "",
+   [
+    "a.obj",
+    "b.dae"
+   ]
+  ],
+  [
+   "convert random1.amf -o a.obj,b.x3d",
+   0,
+   "OK [ms] amf -> obj (m -> m, up z -> z) parts=2 V=20 F=31 WT=OPEN NM=0 B=3 size=[1.90,1.95,1.50] -> a.obj (1704 B)\n   amf -> x3d (m -> m, up z -> y) parts=2 V=20 F=31 WT=OPEN NM=0 B=3 size=[1.90,1.95,1.50] -> b.x3d (1659 B)\n",
+   "",
+   [
+    "a.obj",
+    "b.x3d"
+   ]
+  ],
+  [
+   "convert random2.x3d -o a.obj,b.amf",
+   1,
+   "",
+   "ERR: import failed: X3D coordinate index out of bounds\n",
+   []
+  ],
+  [
+   "convert random3.dae -o a.obj,b.dae",
+   0,
+   "OK [ms] dae -> obj (m -> m, up z -> z) parts=2 V=46 F=77 WT=OPEN NM=0 B=3 size=[2.16,1.87,2.58] -> a.obj (6921 B)\n   dae -> dae (m -> m, up z -> z) parts=2 V=46 F=77 WT=OPEN NM=0 B=3 size=[2.16,1.87,2.58] -> b.dae (4747 B)\n",
+   "",
+   [
+    "a.obj",
+    "b.dae"
+   ]
+  ],
+  [
+   "convert random4.amf -o a.obj,b.x3d",
+   0,
+   "OK [ms] amf -> obj (cm -> cm, up z -> z) parts=1 V=8 F=11 WT=OPEN NM=0 B=3 size=[1.67,0.58,1.65] -> a.obj (670 B)\n   amf -> x3d (cm -> cm, up z -> y) parts=1 V=8 F=11 WT=OPEN NM=0 B=3 size=[1.67,0.58,1.65] -> b.x3d (833 B)\n",
+   "",
+   [
+    "a.obj",
+    "b.x3d"
+   ]
+  ],
+  [
+   "convert random5.x3d -o a.obj,b.amf",
+   0,
+   "OK [ms] x3d -> obj (m -> m, up y -> z) parts=2 V=16 F=24 WT=ok NM=0 B=0 size=[1.18,0.56,0.93] -> a.obj (1383 B)\n   x3d -> amf (m -> m, up y -> z) parts=2 V=16 F=24 WT=ok NM=0 B=0 size=[1.18,0.56,0.93] -> b.amf (3642 B)\n",
+   "",
+   [
+    "a.obj",
+    "b.amf"
+   ]
+  ],
+  [
+   "convert random6.dae -o a.obj,b.dae",
+   0,
+   "OK [ms] dae -> obj (m -> m, up z -> z) parts=2 V=24 F=22 WT=ok NM=0 B=0 size=[3.65,4.00,1.67] -> a.obj (1910 B)\n   dae -> dae (m -> m, up z -> z) parts=2 V=24 F=22 WT=ok NM=0 B=0 size=[3.65,4.00,1.67] -> b.dae (3657 B)\n",
+   "",
+   [
+    "a.obj",
+    "b.dae"
+   ]
+  ],
+  [
+   "convert random7.amf -o a.obj,b.x3d",
+   0,
+   "OK [ms] amf -> obj (mm -> mm, up z -> z) parts=2 V=36 F=59 WT=OPEN NM=0 B=3 size=[2.80,2.87,2.16] -> a.obj (3758 B)\n   amf -> x3d (mm -> mm, up z -> y) parts=2 V=36 F=59 WT=OPEN NM=0 B=3 size=[2.80,2.87,2.16] -> b.x3d (2450 B)\n",
+   "",
+   [
+    "a.obj",
+    "b.x3d"
+   ]
+  ],
+  [
+   "convert random8.x3d -o a.obj,b.amf",
+   0,
+   "OK [ms] x3d -> obj (m -> m, up y -> z) parts=4 V=48 F=71 WT=OPEN NM=2 B=2 size=[3.37,7.16,4.94] -> a.obj (3796 B)\n   x3d -> amf (m -> m, up y -> z) parts=4 V=48 F=71 WT=OPEN NM=2 B=2 size=[3.37,7.16,4.94] -> b.amf (10336 B)\n",
+   "",
+   [
+    "a.obj",
+    "b.amf"
+   ]
+  ],
+  [
+   "convert random9.dae -o a.obj,b.dae",
+   0,
+   "OK [ms] dae -> obj (cm -> cm, up z -> z) parts=2 V=16 F=12 WT=ok NM=0 B=0 size=[2.32,1.24,4.17] -> a.obj (1223 B)\n   dae -> dae (cm -> cm, up z -> z) parts=2 V=16 F=12 WT=ok NM=0 B=0 size=[2.32,1.24,4.17] -> b.dae (3333 B)\n",
+   "",
+   [
+    "a.obj",
+    "b.dae"
+   ]
+  ],
+  [
+   "convert random10.amf -o a.obj,b.x3d",
+   0,
+   "OK [ms] amf -> obj (mm -> mm, up z -> z) parts=2 V=30 F=48 WT=ok NM=0 B=0 size=[2.64,2.54,2.00] -> a.obj (3075 B)\n   amf -> x3d (mm -> mm, up z -> y) parts=2 V=30 F=48 WT=ok NM=0 B=0 size=[2.64,2.54,2.00] -> b.x3d (2126 B)\n",
+   "",
+   [
+    "a.obj",
+    "b.x3d"
+   ]
+  ],
+  [
+   "convert random11.x3d -o a.obj,b.amf",
+   0,
+   "OK [ms] x3d -> obj (m -> m, up y -> z) parts=2 V=119 F=65 WT=OPEN NM=0 B=170 size=[2.00,1.50,2.00] -> a.obj (6322 B)\n   x3d -> amf (m -> m, up y -> z) parts=2 V=119 F=65 WT=OPEN NM=0 B=170 size=[2.00,1.50,2.00] -> b.amf (17109 B)\n",
+   "",
+   [
+    "a.obj",
+    "b.amf"
+   ]
+  ],
+  [
+   "convert random12.dae -o a.obj,b.dae",
+   0,
+   "OK [ms] dae -> obj (m -> m, up y -> z) parts=1 V=8 F=12 WT=ok NM=0 B=0 size=[0.97,1.40,0.88] -> a.obj (692 B)\n   dae -> dae (m -> m, up y -> z) parts=1 V=8 F=12 WT=ok NM=0 B=0 size=[0.97,1.40,0.88] -> b.dae (1967 B)\n",
+   "",
+   [
+    "a.obj",
+    "b.dae"
+   ]
+  ],
+  [
+   "convert random13.amf -o a.obj,b.x3d",
+   1,
+   "",
+   "ERR: import failed: compressed AMF archive contains no XML payload\n",
+   []
+  ],
+  [
+   "convert random14.x3d -o a.obj,b.amf",
+   0,
+   "OK [ms] x3d -> obj (m -> m, up y -> z) parts=4 V=32 F=36 WT=ok NM=0 B=0 size=[3.89,2.26,1.83] -> a.obj (2596 B)\n   x3d -> amf (m -> m, up y -> z) parts=4 V=32 F=36 WT=ok NM=0 B=0 size=[3.89,2.26,1.83] -> b.amf (7147 B)\n",
+   "",
+   [
+    "a.obj",
+    "b.amf"
+   ]
+  ],
+  [
+   "convert random15.dae -o a.obj,b.dae",
+   0,
+   "OK [ms] dae -> obj (m -> m, up y -> z) parts=1 V=16 F=23 WT=OPEN NM=0 B=3 size=[1.69,3.09,2.04] -> a.obj (1175 B)\n   dae -> dae (m -> m, up y -> z) parts=1 V=16 F=23 WT=OPEN NM=0 B=3 size=[1.69,3.09,2.04] -> b.dae (2312 B)\n",
+   "",
+   [
+    "a.obj",
+    "b.dae"
+   ]
+  ],
+  [
+   "convert random16.amf -o a.obj,b.x3d",
+   0,
+   "OK [ms] amf -> obj (cm -> cm, up z -> z) parts=1 V=8 F=12 WT=ok NM=0 B=0 size=[1.86,1.01,1.47] -> a.obj (689 B)\n   amf -> x3d (cm -> cm, up z -> y) parts=1 V=8 F=12 WT=ok NM=0 B=0 size=[1.86,1.01,1.47] -> b.x3d (844 B)\n",
+   "",
+   [
+    "a.obj",
+    "b.x3d"
+   ]
+  ],
+  [
+   "convert random17.x3d -o a.obj,b.amf",
+   0,
+   "OK [ms] x3d -> obj (m -> m, up y -> z) parts=5 V=48 F=46 WT=OPEN NM=0 B=3 size=[8.74,7.41,8.34] -> a.obj (3814 B)\n   x3d -> amf (m -> m, up y -> z) parts=5 V=48 F=46 WT=OPEN NM=0 B=3 size=[8.74,7.41,8.34] -> b.amf (10670 B)\n",
+   "",
+   [
+    "a.obj",
+    "b.amf"
+   ]
+  ]
+ ]
+}

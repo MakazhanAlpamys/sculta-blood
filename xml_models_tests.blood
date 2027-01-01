@@ -1,0 +1,69 @@
+namespace sculta
+
+fn two_boxes() -> (Vec<str>, Vec<Mesh>) {
+    let a = make_box(1.0, 2.0, 3.0, 0)
+    a.materials.push(Material { name: "red", color: [1.0, 0.25, 0.0, 0.5] })
+    let b = a.clone()
+    for p in mut b.verts { p = p.add(v3(5.0, 0.0, 0.0)) }
+    b.materials = []
+    (["lid & box", "lid & box"], [a, b])
+}
+
+test "parts keep their places, names, colours and unit in files of all three formats" {
+    provide { Libm } {
+        let (names, meshes) = two_boxes()
+        for ext in ["dae", "amf", "x3d"] {
+            let file = match ext {
+                "dae" => write_dae(names, meshes, .Inch, true)?
+                "amf" => write_amf(names, meshes, .Inch)?
+                _ => write_x3d(names, meshes, true)?
+            }
+            let found = read_file_parts(file, ext, true)?
+            assert(found.parts.len() == 2)
+            assert(found.parts[0].name == "lid & box" && found.parts[1].name == "lid & box_2")
+            assert(found.parts[0].mesh.materials[0].color == [1.0f32, 0.25, 0.0, 0.5])
+            for i in 0..2 {
+                let (a, b) = (found.parts[i].mesh.stats(), meshes[i].stats())
+                assert(a.watertight && (a.signed_volume - 6.0).abs() < 1e-9)
+                assert(a.bounds.center().sub(b.bounds.center()).length() < 1e-9)
+            }
+            assert(ext == "x3d" || found.unit == Option<Unit>.Some(Unit.Inch))
+            assert(found.is_y_up == (if ext == "dae" { Option<bool>.Some(true) } else { Option<bool>.None }))
+        }
+    }
+}
+
+test "nodes inside others move, turn and mirror their shapes" {
+    provide { Libm } {
+        let corners = "0 0 0 1 0 0 0 1 0 0 0 1"
+        let faces = "0 2 1 -1 0 1 3 -1 1 2 3 -1 0 3 2"
+        let shape = "<Shape><IndexedFaceSet coordIndex='$faces'><Coordinate point='$corners'/></IndexedFaceSet></Shape>"
+        let parts = read_x3d(std.bytes.of_str("<X3D><Transform DEF='a' translation='1 2 3'><Transform scale='-2 2 2'>$shape</Transform></Transform></X3D>"), .Z)?
+        assert(parts.len() == 1 && parts[0].name == "a")
+        let s = parts[0].mesh.stats()
+        // A mirrored solid still has its outside on the outside.
+        assert(s.watertight && (s.signed_volume - 8.0 / 6.0).abs() < 1e-9)
+        assert(s.bounds.min == v3(-1.0, 2.0, 3.0) && s.bounds.max == v3(1.0, 4.0, 5.0))
+    }
+}
+
+test "damaged models say what is wrong" {
+    provide { Libm } {
+        let cases: Vec<(str, str, str)> = [
+            ("amf", "<amf><object><vertex><x>a</x>", "AMF x: invalid float literal")
+            ("amf", "<amf><object><triangle><v1>9</v1></triangle></object></amf>", "AMF triangle vertex index out of bounds")
+            ("x3d", "<X3D/>", "X3D contained no valid IndexedFaceSet/IndexedTriangleSet meshes")
+            ("dae", "<COLLADA/>", "DAE contained no valid geometry")
+        ]
+        for (ext, text, why) in cases {
+            let said = ""
+            let _ = read_file_parts(std.bytes.of_str(text), ext, true) catch {
+                Fault { msg, .. } => {
+                    said = msg
+                    FileParts { parts: [], unit: .None, is_y_up: .None }
+                }
+            }
+            assert(said == why)
+        }
+    }
+}

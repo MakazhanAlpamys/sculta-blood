@@ -1,0 +1,96 @@
+{
+ "exit": 1,
+ "runs": [
+  [
+   "convert no_shapes.dae out.glb",
+   1,
+   "",
+   "ERR: import failed: DAE contained no valid geometry\n",
+   []
+  ],
+  [
+   "convert bad_corner.dae out.glb",
+   1,
+   "",
+   "ERR: import failed: DAE face vertex index out of bounds\n",
+   []
+  ],
+  [
+   "convert no_model.amf out.glb",
+   1,
+   "",
+   "ERR: import failed: compressed AMF archive contains no XML payload\n",
+   []
+  ],
+  [
+   "convert bad_number.amf out.glb",
+   1,
+   "",
+   "ERR: import failed: AMF y: invalid float literal\n",
+   []
+  ],
+  [
+   "convert bad_corner.amf out.glb",
+   1,
+   "",
+   "ERR: import failed: AMF triangle vertex index out of bounds\n",
+   []
+  ],
+  [
+   "convert empty.amf out.glb",
+   1,
+   "",
+   "ERR: import failed: AMF contained no valid triangle meshes\n",
+   []
+  ],
+  [
+   "convert bad_corner.x3d out.glb",
+   1,
+   "",
+   "ERR: import failed: X3D coordinate index out of bounds\n",
+   []
+  ],
+  [
+   "convert only_box.x3d out.glb",
+   1,
+   "",
+   "ERR: import failed: X3D contained no valid IndexedFaceSet/IndexedTriangleSet meshes\n",
+   []
+  ],
+  [
+   "convert cut_off.x3d out.glb",
+   1,
+   "",
+   "ERR: import failed: unterminated XML tag '<Coordinat'\n",
+   []
+  ],
+  [
+   "convert robot.dae out.glb --from amf",
+   1,
+   "",
+   "ERR: import failed: AMF contained no valid triangle meshes\n",
+   []
+  ],
+  [
+   "convert pair.amf out.glb --from x3d",
+   1,
+   "",
+   "ERR: import failed: X3D contained no valid IndexedFaceSet/IndexedTriangleSet meshes\n",
+   []
+  ],
+  [
+   "inspect empty.amf",
+   1,
+   "",
+   "ERR: AMF contained no valid triangle meshes\n",
+   []
+  ],
+  [
+   "inspect only_box.x3d --json",
+   1,
+   "{\"error\":\"X3D contained no valid IndexedFaceSet/IndexedTriangleSet meshes\",\"ok\":false}\n",
+   "",
+   []
+  ]
+ ]
+}

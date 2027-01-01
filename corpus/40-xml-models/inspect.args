@@ -1,0 +1,17 @@
+inspect robot.dae
+inspect robot.dae -u mm
+inspect robot.dae --json
+inspect robot_y.dae
+inspect robot_y.dae -u mm
+inspect robot_y.dae --json
+inspect pair.amf
+inspect pair.amf -u mm
+inspect pair.amf --json
+inspect packed.amf
+inspect packed.amf -u mm
+inspect packed.amf --json
+inspect scene.x3d
+inspect scene.x3d -u mm
+inspect scene.x3d --json
+inspect scene.x3d --no-yup
+inspect robot_y.dae --no-yup

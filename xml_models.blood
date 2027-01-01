@@ -1,0 +1,229 @@
+namespace sculta
+
+/// Four rows that points are multiplied with from the right.
+@derive(Copy)
+struct Mat4 {
+    r: [[f64; 4]; 4]
+}
+
+const MAT4_AT_REST: Mat4 = Mat4 { r: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]] }
+
+fn Mat4.times(a: Mat4, b: Mat4) -> Mat4 {
+    let out = a
+    for i in 0..4 {
+        for k in 0..4 { out.r[i][k] = a.r[i][0] * b.r[0][k] + a.r[i][1] * b.r[1][k] + a.r[i][2] * b.r[2][k] + a.r[i][3] * b.r[3][k] }
+    }
+    out
+}
+
+fn Mat4.apply(m: Mat4, p: V3) -> V3 {
+    let out: [f64; 3] = [0.0, 0.0, 0.0]
+    for i in 0..3 { out[i] = m.r[i][0] * p.x + m.r[i][1] * p.y + m.r[i][2] * p.z + m.r[i][3] }
+    v3(out[0], out[1], out[2])
+}
+
+fn Mat4.determinant(m: Mat4) -> f64 { Mat3 { r0: v3(m.r[0][0], m.r[0][1], m.r[0][2]), r1: v3(m.r[1][0], m.r[1][1], m.r[1][2]), r2: v3(m.r[2][0], m.r[2][1], m.r[2][2]) }.determinant() }
+
+/// A move by the first three of some numbers.
+fn Mat4.moving(by: [f64]) -> Mat4 {
+    let out = MAT4_AT_REST
+    for i in 0..3 { out.r[i][3] = by[i] }
+    out
+}
+
+fn Mat4.scaling(by: [f64]) -> Mat4 {
+    let out = MAT4_AT_REST
+    for i in 0..3 { out.r[i][i] = by[i] }
+    out
+}
+
+/// A turn about an axis by an angle in radians.
+fn Mat4.turning(axis: V3, angle: f64) -> Mat4 needs { Libm } {
+    let len = axis.length()
+    if len <= 1e-12 { return MAT4_AT_REST }
+    let u = axis.mul(1.0 / len)
+    let s = Libm.sin(angle)
+    let c = Libm.cos(angle)
+    let t = 1.0 - c
+    Mat4 { r: [
+        [t * u.x * u.x + c, t * u.x * u.y - s * u.z, t * u.x * u.z + s * u.y, 0.0]
+        [t * u.x * u.y + s * u.z, t * u.y * u.y + c, t * u.y * u.z - s * u.x, 0.0]
+        [t * u.x * u.z - s * u.y, t * u.y * u.z + s * u.x, t * u.z * u.z + c, 0.0]
+        [0.0, 0.0, 0.0, 1.0]
+    ] }
+}
+
+/// The axis that is up in a file.
+@derive(Copy, Eq)
+enum UpAxis {
+    X
+    Y
+    Z
+}
+
+/// Turn a point so that Z is up.
+fn UpAxis.stand(u: UpAxis, p: V3) -> V3 {
+    match u {
+        .X => v3(-p.z, p.y, p.x)
+        .Y => v3(p.x, -p.z, p.y)
+        .Z => p
+    }
+}
+
+/// Who writes the files. The version is that of the program whose files these are.
+const MAKER: str = "sculta-core 0.6.0"
+
+/// What a file with several objects gave.
+struct FileParts {
+    parts: Vec<LoadedPart>
+    unit: Option<Unit>
+    /// Whether Y is up, if the file says so.
+    is_y_up: Option<bool>
+}
+
+/// The formats that `read_file_parts` reads.
+const PARTED_FILES: str = "3mf dae amf x3d"
+
+/// The objects of a file. `y_up` is for formats that cannot say which axis is up.
+fn read_file_parts(bytes: [u8], ext: str, y_up: bool) -> FileParts needs { Libm } fails { Fault } {
+    match ext {
+        "dae" => read_dae(bytes)?
+        "amf" => read_amf(bytes)?
+        "x3d" => FileParts { parts: read_x3d(bytes, if y_up { .Y } else { .Z })?, unit: .None, is_y_up: .None }
+        _ => {
+            let (unit, parts) = read_threemf(bytes)?
+            FileParts { parts, unit: .Some(unit), is_y_up: .None }
+        }
+    }
+}
+
+/// All parts as one mesh.
+fn joined_parts(parts: [LoadedPart]) -> Mesh {
+    let out = parts[0].mesh.clone()
+    for p in parts[1..parts.len()] { out.append(p.mesh) }
+    out
+}
+
+/// The text of an element, which is gathered until its end.
+struct Heard {
+    tag: str
+    text: str
+}
+
+fn Heard.listen(mut h: Heard, tag: str) {
+    h.tag = tag.clone()
+    h.text = ""
+}
+
+fn Heard.hear(mut h: Heard, text: str, gap: str) {
+    if h.tag.is_empty() { return }
+    if !h.text.is_empty() { h.text.push(gap) }
+    h.text.push(text)
+}
+
+/// The text at the end of an element, if it was this one that was listened to.
+fn Heard.finish(mut h: Heard, tag: str) -> Option<str> {
+    if h.tag != tag { return .None }
+    h.tag = ""
+    .Some(h.text.clone())
+}
+
+/// The numbers of a list. What is no finite number is left out.
+fn numbers_in(text: str) -> Vec<f64> {
+    let out = Vec.new<f64>()
+    for w in words_in(text, true) {
+        if parse_real(w) is .Some(x) && x.is_finite() { out.push(x) }
+    }
+    out
+}
+
+/// The numbers of a list that are whole and have no sign.
+fn counts_in(text: str) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    for w in words_in(text, true) {
+        let n = try read_count(w, std.u64.MAX, "")
+        if n is .Ok(x) { out.push(x) }
+    }
+    out
+}
+
+fn points_in(list: [f64]) -> Vec<V3> { Vec.from_fn(list.len() / 3, { i => v3(list[3 * i], list[3 * i + 1], list[3 * i + 2]) }) }
+
+/// A number that is brought between 0 and 1.
+fn as_share(x: f64) -> f32 {
+    let y = x.to_f32()
+    if y < 0.0 { 0.0 } else if y > 1.0 { 1.0 } else { y }
+}
+
+/// A colour whose first three parts are in a list.
+fn color_of(list: [f64], alpha: f64) -> [f32; 4] { [as_share(list[0]), as_share(list[1]), as_share(list[2]), as_share(alpha)] }
+
+/// Polygons on points, which are put into place and turned upright.
+struct Polygons {
+    points: Vec<V3>
+    faces: Vec<Vec<u64>>
+    place: Mat4
+    up: UpAxis
+    paint: Option<Material>
+}
+
+/// A mesh of the polygons, or the error `missing` if a point is. `room` is how many faces may follow.
+fn Polygons.mesh(g: Polygons, kind: str, missing: str, mut room: u64) -> Mesh fails { Fault } {
+    let out = Mesh.new()
+    if g.paint is .Some(x) { out.materials.push(x.clone()) }
+    let tags = out.tag_set(["imported"])
+    let w = Welder.new()
+    let is_flipped = g.place.determinant() < 0.0
+    let ring = Vec.new<u32>()
+    for face in g.faces {
+        if room == 0 { fail fault("$kind exceeds max face budget ($MAX_FACES)") }
+        ring.clear()
+        for i in face {
+            if i >= g.points.len() { fail fault(missing) }
+            let v = w.exact(mut out, g.up.stand(g.place.apply(g.points[i])))
+            if ring.is_empty() || ring[ring.len() - 1] != v { ring.push(v) }
+        }
+        if ring.len() >= 3 && ring[0] == ring[ring.len() - 1] { let _ = ring.pop() ?? 0 }
+        if is_flipped { ring.reverse() }
+        if ring.len() >= 3 {
+            out.add_face(ring, tags, 0, NO_SURFACE)
+            room -= 1
+        }
+    }
+    if !out.faces.is_empty() { out.turn_outward_if_closed() }
+    out
+}
+
+/// The one colour that stands for all of a mesh.
+fn Mesh.main_color(m: Mesh) -> [f32; 4] {
+    if !m.materials.is_empty() { return m.materials[0].color }
+    if m.skin_of(0) is .Some(s) && !s.colors.is_empty() { return s.colors[0] }
+    Material {}.color
+}
+
+/// Which of some meshes have faces, or an error if none has.
+fn solid_ones(meshes: [Mesh], kind: str) -> Vec<u64> fails { Fault } {
+    let out = Vec.new<u64>()
+    for i in 0..meshes.len() {
+        if !meshes[i].verts.is_empty() && !meshes[i].faces.is_empty() { out.push(i) }
+    }
+    if out.is_empty() { fail fault("cannot export empty scene to $kind") }
+    out
+}
+
+fn color_text(c: f32) -> str { fixed(c.to_f64(), 5) }
+
+/// The coordinates of all vertices, divided by spaces.
+fn Mesh.put_points(m: Mesh, is_y_up: bool, mut out: std.bytes.Bytes) {
+    for i in 0..m.verts.len() {
+        let p = if is_y_up { y_up(m.verts[i]) } else { m.verts[i] }
+        if i > 0 { out.push_str(" ") }
+        out.push_str("${coordinate_text(p.x)} ${coordinate_text(p.y)} ${coordinate_text(p.z)}")
+    }
+}
+
+fn Mesh.all_triangles(m: Mesh) -> Vec<Tri> {
+    let out = Vec.new<Tri>()
+    for f in 0..m.faces.len() { m.triangulate(f, mut out) }
+    out
+}

@@ -287,6 +287,9 @@ Done, with corpus folder and kind of `fuzz.py`:
   of quads that is relaxed like a soap film. What it cannot do goes to the usual bevel, as upstream does. 2200 random scripts:
   two differences, both fixed. One was in a message (the hint about missing room also appears if only `segs=` was too high),
   the other in the last bit of `pow`, see below.
+- `.dae`, `.amf` (plain or zipped) and `.x3d`, to read and to write (`40-xml-models`, `models`, `conversions`): `xml_models` (places
+  of nodes, polygons, text of elements), `dae`, `amf`, `x3d`. `parity.py` writes them for every script of the corpus. 25,500 random
+  files brought into Collada at a millionth of a metre per unit, 250 scripts that load some and 100 sets of commands: no difference.
 - `power.blood`: the `pow` of `ucrtbase.dll` gives another last bit than the one that upstream has linked statically, for 267 of
   a million random pairs. All other functions of `Libm` agree (a million arguments each). Both are `pow.c` of Arm's
   optimized-routines with tables of 256 entries; the static one fuses multiplications with additions. `power` does the same: of two

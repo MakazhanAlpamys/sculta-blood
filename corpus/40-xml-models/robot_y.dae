@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+<asset><unit name="u" meter="0.0254"/><up_axis>Y_UP</up_axis></asset>
+<library_effects><effect id="red"><profile_COMMON><technique><lambert><diffuse><color>0.9 0.1 0.1 0.5</color></diffuse></lambert></technique></profile_COMMON></effect></library_effects><library_materials><material id="paint"><instance_effect url="#red"/></material></library_materials><library_geometries><geometry id="a" name="plate"><mesh><source id="ap"><float_array id="aa" count="24">0 0 0 2 0 0 2 3 0 0 3 0 0 0 1 2 0 1 2 3 1 0 3 1</float_array></source><source id="an"><float_array count="3">0 0 1</float_array></source><vertices id="av"><input semantic="POSITION" source="#ap"/></vertices><polylist material="paint" count="6"><input semantic="VERTEX" source="#av" offset="0"/><input semantic="NORMAL" source="#an" offset="1"/><vcount>4 4 4 4 4 4</vcount><p>0 0 3 0 2 0 1 0 4 0 5 0 6 0 7 0 0 0 1 0 5 0 4 0 1 0 2 0 6 0 5 0 2 0 3 0 7 0 6 0 3 0 0 0 4 0 7 0</p></polylist></mesh></geometry><geometry id="b" name="block"><mesh><source id="bp"><float_array id="ba" count="24">0 0 0 2 0 0 2 3 0 0 3 0 0 0 1 2 0 1 2 3 1 0 3 1</float_array></source><source id="bn"><float_array count="3">0 0 1</float_array></source><vertices id="bv"><input semantic="POSITION" source="#bp"/></vertices><polygons count="6"><input semantic="VERTEX" source="#bv" offset="0"/><p>0 3 2 1</p><p>4 5 6 7</p><p>0 1 5 4</p><p>1 2 6 5</p><p>2 3 7 6</p><p>3 0 4 7</p></polygons></mesh></geometry></library_geometries><library_visual_scenes><visual_scene id="S">
+<node id="arm" name="arm"><translate>10 0 0</translate><rotate>0 0 1 30</rotate><instance_geometry url="#a"/>
+ <node id="hand"><matrix>0 -1 0 5 1 0 0 0 0 0 1 2 0 0 0 1</matrix><scale>0.5 0.5 2</scale><instance_geometry url="#b"><bind_material><technique_common><instance_material symbol="x" target="#paint"/></technique_common></bind_material></instance_geometry></node>
+</node>
+<node name="arm"><scale>-1 1 1</scale><instance_geometry url="#a"/></node>
+<node name="ghost"><instance_geometry url="#nowhere"/></node>
+</visual_scene></library_visual_scenes>
+</COLLADA>

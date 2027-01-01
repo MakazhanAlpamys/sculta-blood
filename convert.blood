@@ -4,7 +4,7 @@ const CONVERT_FROM: str = ".glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .us
 const CONVERT_TO: str = ".glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .vox, .dxf, .step, .stp, .svg, .png, .blend, .fbx"
 
 /// What `convert` can write so far.
-const WRITTEN_FORMATS: str = "glb gltf obj stl 3mf ply off dxf svg png"
+const WRITTEN_FORMATS: str = "glb gltf obj stl 3mf ply off dae amf x3d dxf svg png"
 
 /// What `sculta convert` was asked for.
 struct Conversion {
@@ -214,10 +214,17 @@ fn Conversion.read_file(c: Conversion, mut s: Scene, format: str, mut warnings: 
     let parts = Vec.new<LoadedPart>()
     try {
         match format {
-            "3mf" => {
-                let (own, found) = read_threemf(bytes)?
-                unit = .Some(own)
-                parts = found
+            "3mf" | "dae" | "amf" | "x3d" => {
+                let found = read_file_parts(bytes, format, y_up)?
+                unit = found.unit
+                parts = std.mem.take(mut found.parts)
+                if format == "x3d" { return (parts, unit, y_up) }
+                if found.is_y_up is .Some(is_up) {
+                    // Such parts already stand as the file says.
+                    let wanted = c.from_y_up ?? is_up
+                    if wanted != is_up { for p in mut parts { if wanted { p.mesh.lay_down() } else { p.mesh.raise() } } }
+                    return (parts, unit, wanted)
+                }
             }
             "obj" if !c.merges => { parts = read_obj_parts(bytes, .None)? }
             _ => {
@@ -251,6 +258,9 @@ fn Scene.read_either(mut s: Scene, bytes: [u8], format: str, folder: str, c: Con
 
 /// Turn a mesh with Y up so that Z is up.
 fn Mesh.lay_down(mut m: Mesh) { for v in mut m.verts { v = v3(v.x, -v.z, v.y) } }
+
+/// Turn a mesh with Z up so that Y is up.
+fn Mesh.raise(mut m: Mesh) { for v in mut m.verts { v = y_up(v) } }
 
 /// Run a script and answer its parts and copies where they stand, and its unit.
 fn Conversion.run_script(c: Conversion, mut s: Scene) -> Vec<LoadedPart> needs { Libm, std.sys.Fs } fails { Fault } {
@@ -335,11 +345,15 @@ fn Converted.file(mut x: Converted, format: str, c: Conversion) -> std.bytes.Byt
         let all = x.scene.merged()?
         return if format == "dxf" { all.section_dxf(z)? } else { all.section_svg(z)? }
     }
+    if format is "dae" | "x3d" {
+        let (names, meshes) = x.scene.named_meshes()?
+        return if format == "dae" { write_dae(names, meshes, x.scene.state.unit, turns)? } else { write_x3d(names, meshes, turns)? }
+    }
     let s = x.scene.clone()
     if turns {
         for i in 0..s.state.parts.len() {
             let m = s.meshes.at(s.state.parts[i].mesh).to_owned()
-            for v in mut m.verts { v = y_up(v) }
+            m.raise()
             s.state.parts[i].mesh = s.meshes.put(move m)
         }
     }

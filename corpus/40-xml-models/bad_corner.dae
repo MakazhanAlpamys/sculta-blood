@@ -1,0 +1,5 @@
+<?xml version="1.0"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+<asset><unit name="u" meter="1"/><up_axis>Z_UP</up_axis></asset>
+<library_geometries><geometry id="a" name="x"><mesh><source id="ap"><float_array id="aa" count="24">0 0 0 2 0 0 2 3 0 0 3 0 0 0 1 2 0 1 2 3 1 0 3 1</float_array></source><source id="an"><float_array count="3">0 0 1</float_array></source><vertices id="av"><input semantic="POSITION" source="#ap"/></vertices><polylist count="6"><input semantic="VERTEX" source="#av" offset="0"/><input semantic="NORMAL" source="#an" offset="1"/><vcount>4 4 4 4 4 4</vcount><p>0 0 3 0 2 0 1 0 4 0 5 0 6 0 70 0 0 0 1 0 5 0 4 0 1 0 2 0 6 0 5 0 2 0 3 0 70 0 6 0 3 0 0 0 4 0 70 0</p></polylist></mesh></geometry></library_geometries>
+</COLLADA>

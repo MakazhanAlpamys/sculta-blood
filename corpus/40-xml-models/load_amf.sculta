@@ -1,0 +1,1 @@
+a = load("pair.amf", union=true) | scale(2)

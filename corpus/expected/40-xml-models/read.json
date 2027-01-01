@@ -1,0 +1,158 @@
+{
+ "exit": 0,
+ "runs": [
+  [
+   "convert robot.dae out.glb",
+   0,
+   "OK [ms] dae -> glb (cm -> cm, up z -> y) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[16.33,3.60,4.00] -> out.glb (3692 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert robot.dae out.glb --json",
+   0,
+   "{\"boundary_edges\":0,\"bytes_written\":3692,\"elapsed_ms\":0,\"faces\":18,\"input\":\"robot.dae\",\"input_format\":\"dae\",\"non_manifold_edges\":0,\"ok\":true,\"output\":\"out.glb\",\"output_format\":\"glb\",\"part_names\":[\"arm\",\"arm_2\",\"hand\"],\"parts\":3,\"size\":[16.330127018922195,3.598076211353316,4.0],\"source_unit\":\"cm\",\"source_up\":\"z\",\"target_unit\":\"cm\",\"target_up\":\"y\",\"tris\":36,\"verts\":24,\"warnings\":[],\"watertight\":true}\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert robot_y.dae out.glb",
+   0,
+   "OK [ms] dae -> glb (in -> in, up y -> y) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[16.33,4.00,3.60] -> out.glb (3684 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert robot_x.dae out.glb",
+   0,
+   "OK [ms] dae -> glb (m -> m, up z -> y) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[4.00,3.60,16.33] -> out.glb (3576 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert no_scene.dae out.glb",
+   0,
+   "OK [ms] dae -> glb (mm -> mm, up z -> y) parts=2 V=16 F=12 WT=ok NM=0 B=0 size=[2.00,3.00,1.00] -> out.glb (3304 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert pair.amf out.glb",
+   0,
+   "OK [ms] amf -> glb (in -> in, up z -> y) parts=2 V=16 F=24 WT=ok NM=0 B=0 size=[2.00,3.00,1.00] -> out.glb (3380 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert pair.amf out.glb --json",
+   0,
+   "{\"boundary_edges\":0,\"bytes_written\":3380,\"elapsed_ms\":0,\"faces\":24,\"input\":\"pair.amf\",\"input_format\":\"amf\",\"non_manifold_edges\":0,\"ok\":true,\"output\":\"out.glb\",\"output_format\":\"glb\",\"part_names\":[\"lid\",\"object_2\"],\"parts\":2,\"size\":[2.0,3.0,1.0],\"source_unit\":\"in\",\"source_up\":\"z\",\"target_unit\":\"in\",\"target_up\":\"y\",\"tris\":24,\"verts\":16,\"warnings\":[],\"watertight\":true}\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert packed.amf out.glb",
+   0,
+   "OK [ms] amf -> glb (in -> in, up z -> y) parts=2 V=16 F=24 WT=ok NM=0 B=0 size=[2.00,3.00,1.00] -> out.glb (3380 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert scene.x3d out.glb",
+   0,
+   "OK [ms] x3d -> glb (m -> m, up y -> y) parts=3 V=24 F=24 WT=ok NM=0 B=0 size=[7.23,1.96,6.00] -> out.glb (4668 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert scene.x3d out.glb --json",
+   0,
+   "{\"boundary_edges\":0,\"bytes_written\":4668,\"elapsed_ms\":0,\"faces\":24,\"input\":\"scene.x3d\",\"input_format\":\"x3d\",\"non_manifold_edges\":0,\"ok\":true,\"output\":\"out.glb\",\"output_format\":\"glb\",\"part_names\":[\"car\",\"car_2\",\"wheel\"],\"parts\":3,\"size\":[7.2345906623849485,1.958851077208406,6.0],\"source_unit\":\"m\",\"source_up\":\"y\",\"target_unit\":\"m\",\"target_up\":\"y\",\"tris\":36,\"verts\":24,\"warnings\":[],\"watertight\":true}\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert robot.dae out.obj --from-up y",
+   0,
+   "OK [ms] dae -> obj (cm -> cm, up y -> z) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[16.33,4.00,3.60] -> out.obj (1848 B)\n",
+   "",
+   [
+    "out.obj"
+   ]
+  ],
+  [
+   "convert robot_y.dae out.obj --from-up z --json",
+   0,
+   "{\"boundary_edges\":0,\"bytes_written\":1824,\"elapsed_ms\":0,\"faces\":18,\"input\":\"robot_y.dae\",\"input_format\":\"dae\",\"non_manifold_edges\":0,\"ok\":true,\"output\":\"out.obj\",\"output_format\":\"obj\",\"part_names\":[\"arm\",\"arm_2\",\"hand\"],\"parts\":3,\"size\":[16.330127018922195,3.598076211353316,4.0],\"source_unit\":\"in\",\"source_up\":\"z\",\"target_unit\":\"in\",\"target_up\":\"z\",\"tris\":36,\"verts\":24,\"warnings\":[],\"watertight\":true}\n",
+   "",
+   [
+    "out.obj"
+   ]
+  ],
+  [
+   "convert robot_y.dae out.obj --from-up y --merge",
+   0,
+   "OK [ms] dae -> obj (in -> in, up y -> z) parts=1 V=24 F=18 WT=ok NM=0 B=0 size=[16.33,4.00,3.60] -> out.obj (1555 B)\n",
+   "",
+   [
+    "out.obj"
+   ]
+  ],
+  [
+   "convert pair.amf out.ply --from-up y --ascii",
+   0,
+   "OK [ms] amf -> ply (in -> in, up y -> z) parts=2 V=16 F=24 WT=ok NM=0 B=0 size=[2.00,1.00,3.00] -> out.ply (1150 B)\n",
+   "",
+   [
+    "out.ply"
+   ]
+  ],
+  [
+   "convert scene.x3d out.obj --from-up z",
+   0,
+   "OK [ms] x3d -> obj (m -> m, up z -> z) parts=3 V=24 F=24 WT=ok NM=0 B=0 size=[7.23,6.00,1.96] -> out.obj (1915 B)\n",
+   "",
+   [
+    "out.obj"
+   ]
+  ],
+  [
+   "convert robot.dae out.glb --from-unit m --to-unit ft",
+   0,
+   "OK [ms] dae -> glb (m -> ft, up z -> y) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[53.58,11.80,13.12] -> out.glb (3640 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert pair.amf out.stl --to-unit mm --repair",
+   0,
+   "OK [ms] amf -> stl (in -> mm, up z -> z) parts=2 V=16 F=24 WT=ok NM=0 B=0 size=[50.80,76.20,25.40] -> out.stl (1284 B)\n",
+   "",
+   [
+    "out.stl"
+   ]
+  ]
+ ]
+}

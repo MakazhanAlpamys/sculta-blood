@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1"><asset><unit name="meter" meter="1"/><up_axis>W</up_axis></asset><effect id="e0"><profile_COMMON><technique sid="common"><phong><diffuse><color sid="c">1.077 0.566</color></diffuse></phong></technique></profile_COMMON></effect>
+<effect id="e1"><profile_COMMON><technique sid="common"><phong><diffuse><color sid="c">0.399 0.826</color></diffuse></phong></technique></profile_COMMON></effect>
+<material id="m0" name="x"><instance_effect url="#e2"/></material>
+<material id="m1" name="x"><instance_effect url="#e2"/></material>
+<geometry id="g0"><mesh><source id="g0-pos"><float_array id="g0-pos-a" count="24">0 0 0 0.73999999999999999 0 0 0 1.9199999999999999 0 0.73999999999999999 1.9199999999999999 0 0 0 1.6699999999999999 0.74 0 1.67 +2 1.92 1.67 0.73999999999999999 1.9199999999999999 1.67</float_array><technique_common><accessor source="#g0-pos-a" count="8" stride="3"/></technique_common></source><source id="g0-nrm"><float_array id="g0-nrm-a" count="27">0  	0  	1  	0  	0  	1  	0  	0  	1  	0  	0  	1  	0  	0  	1  	0  	0  	1  	0  	0  	1  	0  	0  	1  	0  	0  	1</float_array><technique_common><accessor source="#g0-nrm-a" count="9" stride="3"/></technique_common></source><vertices id="g0-v"><input semantic="POSITION" source="#g0-pos"/></vertices><triangles material="none" count="12"><input semantic="VERTEX" source="#g0-v" offset="1"/><input semantic="NORMAL" source="#g0-nrm" offset="0"/><p>0  	0  	0  	2  	0  	3  	0  	0  	0  	3  	0  	1  	0  	4  	0  	5  	0  	7  	0  	4  	0  	7  	0  	6  	0  	0  	0  	1  	0  	5  	0  	0  	0  	5  	0  	4  	0  	2  	0  	6  	0  	7  	0  	2  	0  	7  	0  	3  	0  	0  	0  	4  	0  	6  	0  	0  	0  	6  	0  	2  	0  	1  	0  	3  	0  	7  	0  	1  	0  	7  	0  	5</p></triangles></mesh></geometry>
+<geometry id="g1" name="  "><mesh><source id="g1-pos"><float_array id="g1-pos-a" count="48">0 0 0 0.23999999999999999 0 0 0 1.26 0 0.24 1.26 0 0 0 1.99 0.24 0 1.99 0 1.26 1.99 0.24 1.26 1.99 0.5 0.5 0.5 0.74 0.5 0.5 0.5 1.76 0.5 0.74 1.76 0.5 0.5 0.5 2.49 0.73999999999999999 0.5 2.49 0.5 1.76 2.49 0.73999999999999999 1.76 2.49</float_array><technique_common><accessor source="#g1-pos-a" count="16" stride="3"/></technique_common></source><vertices id="g1-v"><input semantic="POSITION" source="#g1-pos"/></vertices><polylist material="m1" count="24"><input semantic="VERTEX" source="#g1-v" offset="1"/><input semantic="NORMAL" source="#g1-nrm" offset="0"/><vcount>3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3</vcount><p>0, 0, 0, 2, 0, 3, 0, 0, 0, 3, 0, 1, 0, 4, 0, 5, 0, 7, 0, 4, 0, 7, 0, 6, 0, 0, 0, 1, 0, 5, 0, 0, 0, 5, 0, 4, 0, 2, 0, 6, 0, 7, 0, 2, 0, 7, 0, 3, 0, 0, 0, 4, 0, 6, 0, 0, 0, 6, 0, 2, 0, 1, 0, 3, 0, 7, 0, 1, 0, 7, 0, 5, 0, 8, 0, 10, 0, 11, 0, 8, 0, 11, 0, 9, 0, 12, 0, 13, 0, 15, 0, 12, 0, 15, 0, 14, 0, 8, 0, 9, 0, 13, 0, 8, 0, 13, 0, 12, 0, 10, 0, 14, 0, 15, 0, 10, 0, 15, 0, 11, 0, 8, 0, 12, 0, 14, 0, 8, 0, 14, 0, 10, 0, 9, 0, 11, 0, 15, 0, 9, 0, 15, 0, 13</p></polylist></mesh></geometry>
+<geometry id="g2" name="деталь"><mesh><source id="g2-pos"><float_array id="g2-pos-a" count="48">1
+0
+0
+0.707106781
+0.707106781
+0
+6.123234e-17
+1
+0
+-0.707106781
+0.70710678118654757
+0
+-1
+1.2246468e-16
+0
+-0.707107
+-0.70710678118654746
+0
+-1.8369701987210297e-16
+-1
+0
+0.707107
+-0.70710678118654768
+0
+1
+0
+0.67
+0.707107
+0.707107
+0.67000000000000004
+6.123234e-17
+1
+0.67
+-0.707106781
+0.707107
+0.67000000000000004
+-1
+1.2246468e-16
+0.67000000000000004
+-0.707106781
+-0.707107
+0.67
+-1.8369701987210297e-16
+-1
+0.67
+0.70710678118654735
+-0.70710678118654768
+0.67000000000000004</float_array><technique_common><accessor source="#g2-pos-a" count="16" stride="3"/></technique_common></source><source id="g2-nrm"><float_array id="g2-nrm-a" count="27">0
+0
+1
+0
+0
+1
+0
+0
+1
+0
+0
+1
+0
+0
+1
+0
+0
+1
+0
+0
+1
+0
+0
+1
+0
+0
+1</float_array><technique_common><accessor source="#g2-nrm-a" count="9" stride="3"/></technique_common></source><vertices id="g2-v"><input semantic="POSITION" source="#g2-pos"/></vertices><polylist material="e0" count="10"><input semantic="vertex" source="#g2-v" offset="1"/><input semantic="NORMAL" source="#g2-nrm" offset="2"/><vcount>8 8 4 4 4 4 4 4 4 4</vcount><p>0 7 0 0 6 0 0 5 0 0 4 0 0 3 0 0 2 0 0 1 0 0 0 0 0 8 0 0 9 0 0 10 0 0 11 0 0 12 0 0 13 0 0 14 0 0 15 0 0 0 0 0 1 0 0 9 0 0 8 0 0 1 0 0 2 0 0 10 0 0 9 0 0 2 0 0 3 0 0 11 0 0 10 0 0 3 0 0 4 0 0 12 0 0 11 0 0 4 0 0 5 0 0 13 0 0 12 0 0 5 0 0 6 0 0 14 0 0 13 0 0 6 0 0 7 0 0 15 0 0 14 0 0 7 0 0 0 0 0 8 0 0 15 0</p></polylist></mesh></geometry>
+<library_visual_scenes><visual_scene id="S"><node id="n3" name="Box"><instance_geometry url="#g0"></instance_geometry><node id="n2" name="  "><translate sid="t">1.36 -0.59 1.58</translate><translate sid="t">-2.73 2.6299999999999999 2.5800000000000001</translate></node><node id="n3" name="part 1"><matrix sid="t">6.123234e-17  	-1  	0  	-0.06  	1  	6.123234e-17  	0  	-0.66  	0  	0  	1  	2.25  	0  	0  	0  	1</matrix><matrix sid="t">2  	-0  	0  	1.45  	0  	1  	0  	-2.71  	0  	0  	1  	-1.77  	0  	0  	0  	1</matrix><scale sid="t">-1  	1  	1</scale><instance_geometry url="#g2"/></node></node></visual_scene></library_visual_scenes><scene><instance_visual_scene url="#S"/></scene></COLLADA>

@@ -1,0 +1,1 @@
+a = load("no_scene.dae", union=true) | cut(cyl(0.4, 9, segs=12) | move(1, 1, 0))

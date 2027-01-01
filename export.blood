@@ -208,8 +208,8 @@ fn Scene.obj(s: Scene) -> std.bytes.Bytes needs { Libm } fails { Fault } {
     out
 }
 
-/// Every part and copy as a layer of a DXF file.
-fn Scene.dxf(s: Scene) -> std.bytes.Bytes fails { Fault } {
+/// Every part and copy where it stands, with its name.
+fn Scene.named_meshes(s: Scene) -> (Vec<str>, Vec<Mesh>) fails { Fault } {
     let exports = s.exports()
     if exports.is_empty() { fail fault("scene has no parts to export") }
     let names = Vec.new<str>()
@@ -218,7 +218,21 @@ fn Scene.dxf(s: Scene) -> std.bytes.Bytes fails { Fault } {
         names.push(x.name.clone())
         meshes.push(s.meshes.at(x.mesh).placed(x.place))
     }
-    write_dxf(names, meshes) catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
+    (names, meshes)
+}
+
+/// The meshes as a file of a format that keeps their names.
+fn named_file(ext: str, names: [str], meshes: [Mesh], unit: Unit) -> std.bytes.Bytes fails { Fault } {
+    try {
+        match ext {
+            "dxf" => write_dxf(names, meshes)?
+            "dae" => write_dae(names, meshes, unit, false)?
+            "amf" => write_amf(names, meshes, unit)?
+            _ => write_x3d(names, meshes, true)?
+        }
+    } catch {
+        Fault { msg, .. } => fail fault("operation failed: $msg")
+    }
 }
 
 /// Every part and copy as an object of a 3MF file.
@@ -314,7 +328,7 @@ fn unknown_format(ext: str, whole_scene: bool) -> Fault {
 /// Why no file with this extension can be written. Upstream lists .pdf, but only draws it.
 fn refuse_format(ext: str, whole_scene: bool) -> Fault {
     if ext == "pdf" || !formats_of(whole_scene).contains(ext) { return fault("operation failed: ${unknown_format(ext, whole_scene).msg}") }
-    fault("operation failed: export to .$ext is not implemented in sculta-blood yet (only .glb, .gltf, .stl, .obj, .3mf, .ply, .off and .dxf)")
+    fault("operation failed: export to .$ext is not implemented in sculta-blood yet (only .glb, .gltf, .stl, .obj, .3mf, .ply, .off, .dae, .amf, .x3d and .dxf)")
 }
 
 /// Strict mode gives nothing away that a shifted Boolean went into.
@@ -376,7 +390,10 @@ fn Scene.file_for(mut s: Scene, path: str, part: Option<str>, whole_scene: bool)
                 try { if ext == "ply" { all.ply(false)? } else { all.off()? } } catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
             }
             "3mf" => s.threemf()?
-            "dxf" => s.dxf()?
+            "dxf" | "dae" | "amf" | "x3d" => {
+                let (names, meshes) = s.named_meshes()?
+                named_file(ext, names, meshes, s.state.unit)?
+            }
             "svg" => s.drawing(.None, true, Notes {})?
             _ => fail refuse_format(ext, true)
         }
@@ -395,7 +412,7 @@ fn Scene.file_for(mut s: Scene, path: str, part: Option<str>, whole_scene: bool)
             if m.faces.is_empty() || m.verts.is_empty() { fail fault("operation failed: cannot export empty mesh to 3MF") }
             write_threemf([name], [m.to_owned()], s.state.unit, false)
         }
-        "dxf" => write_dxf(["sculta_mesh"], [s.meshes.at(id).to_owned()]) catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
+        "dxf" | "dae" | "amf" | "x3d" => named_file(ext, [if ext == "dxf" { "sculta_mesh" } else { "mesh" }], [s.meshes.at(id).to_owned()], s.state.unit)?
         _ => fail refuse_format(ext, false)
     }
 }

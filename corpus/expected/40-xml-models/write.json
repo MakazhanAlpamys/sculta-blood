@@ -1,0 +1,104 @@
+{
+ "exit": 0,
+ "runs": [
+  [
+   "convert assembly.sculta -o a.dae,b.amf,c.x3d",
+   0,
+   "OK [ms] sculta -> dae (mm -> mm, up z -> z) parts=2 V=80 F=126 WT=ok NM=0 B=0 size=[40.00,30.00,14.00] -> a.dae (6354 B)\n   sculta -> amf (mm -> mm, up z -> z) parts=2 V=80 F=126 WT=ok NM=0 B=0 size=[40.00,30.00,14.00] -> b.amf (18338 B)\n   sculta -> x3d (mm -> mm, up z -> y) parts=2 V=80 F=126 WT=ok NM=0 B=0 size=[40.00,30.00,14.00] -> c.x3d (4632 B)\n",
+   "",
+   [
+    "a.dae",
+    "b.amf",
+    "c.x3d"
+   ]
+  ],
+  [
+   "convert assembly.sculta -o a.dae,b.amf,c.x3d --to-up y",
+   0,
+   "OK [ms] sculta -> dae (mm -> mm, up z -> y) parts=2 V=80 F=126 WT=ok NM=0 B=0 size=[40.00,30.00,14.00] -> a.dae (6358 B)\n   sculta -> amf (mm -> mm, up z -> y) parts=2 V=80 F=126 WT=ok NM=0 B=0 size=[40.00,30.00,14.00] -> b.amf (18342 B)\n   sculta -> x3d (mm -> mm, up z -> y) parts=2 V=80 F=126 WT=ok NM=0 B=0 size=[40.00,30.00,14.00] -> c.x3d (4632 B)\n",
+   "",
+   [
+    "a.dae",
+    "b.amf",
+    "c.x3d"
+   ]
+  ],
+  [
+   "convert assembly.sculta -o a.dae,b.amf,c.x3d --to-up z --to-unit in",
+   0,
+   "OK [ms] sculta -> dae (mm -> in, up z -> z) parts=2 V=80 F=126 WT=ok NM=0 B=0 size=[1.57,1.18,0.55] -> a.dae (6321 B)\n   sculta -> amf (mm -> in, up z -> z) parts=2 V=80 F=126 WT=ok NM=0 B=0 size=[1.57,1.18,0.55] -> b.amf (18304 B)\n   sculta -> x3d (mm -> in, up z -> z) parts=2 V=80 F=126 WT=ok NM=0 B=0 size=[1.57,1.18,0.55] -> c.x3d (4600 B)\n",
+   "",
+   [
+    "a.dae",
+    "b.amf",
+    "c.x3d"
+   ]
+  ],
+  [
+   "convert assembly.sculta -o a.dae,b.amf,c.x3d --merge --pivot base",
+   0,
+   "OK [ms] sculta -> dae (mm -> mm, up z -> z) parts=1 V=80 F=126 WT=ok NM=0 B=0 size=[40.00,30.00,14.00] -> a.dae (5345 B)\n   sculta -> amf (mm -> mm, up z -> z) parts=1 V=80 F=126 WT=ok NM=0 B=0 size=[40.00,30.00,14.00] -> b.amf (18154 B)\n   sculta -> x3d (mm -> mm, up z -> y) parts=1 V=80 F=126 WT=ok NM=0 B=0 size=[40.00,30.00,14.00] -> c.x3d (4382 B)\n",
+   "",
+   [
+    "a.dae",
+    "b.amf",
+    "c.x3d"
+   ]
+  ],
+  [
+   "convert robot.dae -o a.dae,b.amf,c.x3d",
+   0,
+   "OK [ms] dae -> dae (cm -> cm, up z -> z) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[16.33,3.60,4.00] -> a.dae (4687 B)\n   dae -> amf (cm -> cm, up z -> z) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[16.33,3.60,4.00] -> b.amf (5394 B)\n   dae -> x3d (cm -> cm, up z -> y) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[16.33,3.60,4.00] -> c.x3d (1956 B)\n",
+   "",
+   [
+    "a.dae",
+    "b.amf",
+    "c.x3d"
+   ]
+  ],
+  [
+   "convert robot_y.dae -o a.dae,b.amf,c.x3d",
+   0,
+   "OK [ms] dae -> dae (in -> in, up y -> z) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[16.33,4.00,3.60] -> a.dae (4699 B)\n   dae -> amf (in -> in, up y -> z) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[16.33,4.00,3.60] -> b.amf (5404 B)\n   dae -> x3d (in -> in, up y -> y) parts=3 V=24 F=18 WT=ok NM=0 B=0 size=[16.33,4.00,3.60] -> c.x3d (1938 B)\n",
+   "",
+   [
+    "a.dae",
+    "b.amf",
+    "c.x3d"
+   ]
+  ],
+  [
+   "convert pair.amf -o a.dae,b.amf,c.x3d",
+   0,
+   "OK [ms] amf -> dae (in -> in, up z -> z) parts=2 V=16 F=24 WT=ok NM=0 B=0 size=[2.00,3.00,1.00] -> a.dae (3317 B)\n   amf -> amf (in -> in, up z -> z) parts=2 V=16 F=24 WT=ok NM=0 B=0 size=[2.00,3.00,1.00] -> b.amf (3628 B)\n   amf -> x3d (in -> in, up z -> y) parts=2 V=16 F=24 WT=ok NM=0 B=0 size=[2.00,3.00,1.00] -> c.x3d (1452 B)\n",
+   "",
+   [
+    "a.dae",
+    "b.amf",
+    "c.x3d"
+   ]
+  ],
+  [
+   "convert scene.x3d -o a.dae,b.amf,c.x3d",
+   0,
+   "OK [ms] x3d -> dae (m -> m, up y -> z) parts=3 V=24 F=24 WT=ok NM=0 B=0 size=[7.23,1.96,6.00] -> a.dae (4675 B)\n   x3d -> amf (m -> m, up y -> z) parts=3 V=24 F=24 WT=ok NM=0 B=0 size=[7.23,1.96,6.00] -> b.amf (5384 B)\n   x3d -> x3d (m -> m, up y -> y) parts=3 V=24 F=24 WT=ok NM=0 B=0 size=[7.23,1.96,6.00] -> c.x3d (1975 B)\n",
+   "",
+   [
+    "a.dae",
+    "b.amf",
+    "c.x3d"
+   ]
+  ],
+  [
+   "convert packed.amf -o a.dae,b.amf,c.x3d",
+   0,
+   "OK [ms] amf -> dae (in -> in, up z -> z) parts=2 V=16 F=24 WT=ok NM=0 B=0 size=[2.00,3.00,1.00] -> a.dae (3317 B)\n   amf -> amf (in -> in, up z -> z) parts=2 V=16 F=24 WT=ok NM=0 B=0 size=[2.00,3.00,1.00] -> b.amf (3628 B)\n   amf -> x3d (in -> in, up z -> y) parts=2 V=16 F=24 WT=ok NM=0 B=0 size=[2.00,3.00,1.00] -> c.x3d (1452 B)\n",
+   "",
+   [
+    "a.dae",
+    "b.amf",
+    "c.x3d"
+   ]
+  ]
+ ]
+}

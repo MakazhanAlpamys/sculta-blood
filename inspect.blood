@@ -45,11 +45,12 @@ fn Scene.read_named(mut s: Scene, path: str, y_up: Option<bool>) -> Vec<LoadedPa
         let parts = try s.read_model_parts(path, ext, y_up)
         if parts is .Ok(found) { return found }
     }
-    if ext is "obj" | "3mf" {
+    if ext == "obj" || word_in(PARTED_FILES, ext) {
         let bytes = std.sys.Fs.read(path) catch { std.sys.IoError { kind, .. } => fail fault("read $path: ${failure_text(kind, path)}") }
         if ext == "obj" { return read_obj_parts(bytes, y_up)? }
-        let (unit, parts) = read_threemf(bytes)?
-        let k = unit.meters() / s.state.unit.meters()
+        let found = read_file_parts(bytes, ext, y_up ?? true)?
+        let parts = std.mem.take(mut found.parts)
+        let k = (found.unit ?? s.state.unit).meters() / s.state.unit.meters()
         if (k - 1.0).abs() > 1e-12 {
             for p in mut parts { p.mesh.scale(v3(k, k, k)) }
         }

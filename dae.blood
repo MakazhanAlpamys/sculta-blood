@@ -1,0 +1,324 @@
+namespace sculta
+
+/// A Collada file of some meshes.
+fn write_dae(names: [str], meshes: [Mesh], unit: Unit, is_y_up: bool) -> std.bytes.Bytes fails { Fault } {
+    let used = solid_ones(meshes, "DAE")?
+    let out = std.bytes.Bytes.new()
+    out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<COLLADA xmlns=\"http://www.collada.org/2005/11/COLLADASchema\" version=\"1.4.1\">\n")
+    out.push_str("  <asset>\n    <contributor><authoring_tool>$MAKER</authoring_tool></contributor>\n")
+    out.push_str("    <unit name=\"${unit.long_name()}\" meter=\"${num(unit.meters())}\"/>\n    <up_axis>${if is_y_up { "Y_UP" } else { "Z_UP" }}</up_axis>\n  </asset>\n")
+    out.push_str("  <library_effects>\n")
+    for k in 0..used.len() {
+        let c = meshes[used[k]].main_color()
+        out.push_str("    <effect id=\"eff_$k\">\n      <profile_COMMON><technique sid=\"common\"><lambert>\n")
+        out.push_str("        <diffuse><color>${color_text(c[0])} ${color_text(c[1])} ${color_text(c[2])} ${color_text(c[3])}</color></diffuse>\n")
+        out.push_str("      </lambert></technique></profile_COMMON>\n    </effect>\n")
+    }
+    out.push_str("  </library_effects>\n  <library_materials>\n")
+    for k in 0..used.len() { out.push_str("    <material id=\"mat_$k\" name=\"mat_$k\"><instance_effect url=\"#eff_$k\"/></material>\n") }
+    out.push_str("  </library_materials>\n  <library_geometries>\n")
+    for k in 0..used.len() {
+        let m = meshes[used[k]]
+        let tris = m.all_triangles()
+        out.push_str("    <geometry id=\"geo_$k\" name=\"${xml_text(names[used[k]])}\"><mesh>\n")
+        out.push_str("      <source id=\"pos_$k\"><float_array id=\"pos_arr_$k\" count=\"${m.verts.len() * 3}\">")
+        m.put_points(is_y_up, mut out)
+        out.push_str("</float_array>\n        <technique_common><accessor source=\"#pos_arr_$k\" count=\"${m.verts.len()}\" stride=\"3\">")
+        out.push_str("<param name=\"X\" type=\"float\"/><param name=\"Y\" type=\"float\"/><param name=\"Z\" type=\"float\"/></accessor></technique_common></source>\n")
+        out.push_str("      <vertices id=\"verts_$k\"><input semantic=\"POSITION\" source=\"#pos_$k\"/></vertices>\n")
+        out.push_str("      <triangles material=\"mat_$k\" count=\"${tris.len()}\"><input semantic=\"VERTEX\" source=\"#verts_$k\" offset=\"0\"/><p>")
+        for i in 0..tris.len() { out.push_str("${if i > 0 { " " } else { "" }}${tris[i].a} ${tris[i].b} ${tris[i].c}") }
+        out.push_str("</p></triangles>\n    </mesh></geometry>\n")
+    }
+    out.push_str("  </library_geometries>\n  <library_visual_scenes>\n    <visual_scene id=\"Scene\" name=\"Scene\">\n")
+    for k in 0..used.len() {
+        out.push_str("      <node id=\"node_$k\" name=\"${xml_text(names[used[k]])}\"><instance_geometry url=\"#geo_$k\"><bind_material><technique_common>")
+        out.push_str("<instance_material symbol=\"mat_$k\" target=\"#mat_$k\"/></technique_common></bind_material></instance_geometry></node>\n")
+    }
+    out.push_str("    </visual_scene>\n  </library_visual_scenes>\n  <scene><instance_visual_scene url=\"#Scene\"/></scene>\n</COLLADA>\n")
+    out
+}
+
+/// Polygons of a Collada file on points of their own.
+struct DaeShape {
+    name: str
+    points: Vec<V3>
+    faces: Vec<Vec<u64>>
+    material: Option<str>
+}
+
+/// A shape where a node puts it.
+struct DaeUse {
+    name: str
+    shape: str
+    place: Mat4
+    material: Option<str>
+}
+
+/// The element with lists of corners that is read: triangles, a polylist or polygons.
+struct DaeFaces {
+    kind: str
+    /// Where the number of the point is among those of a corner, and the last place that is used.
+    offset: u64
+    last: u64
+    sizes: Vec<u64>
+    lists: Vec<Vec<u64>>
+}
+
+/// What is known inside a Collada file. An empty name stands for an element that is not open.
+struct DaeReader {
+    unit: Unit
+    up: str
+    /// The colours of effects, and the effects of materials.
+    colors: Map<str, [f32; 4]>
+    effects: Map<str, str>
+    effect: Option<str>
+    is_diffuse: bool
+    material: Option<str>
+    shapes: Map<str, DaeShape>
+    order: Vec<str>
+    shape: Option<str>
+    shape_name: str
+    shape_material: Option<str>
+    /// Lists of numbers in the open shape, and which was the first.
+    sources: Map<str, Vec<f64>>
+    first: str
+    source: Option<str>
+    /// The sources that lists of vertices name.
+    vertices: Map<str, str>
+    vertex: Option<str>
+    open: Option<DaeFaces>
+    faces: Vec<Vec<u64>>
+    /// The source of the points.
+    points: str
+    is_scene: bool
+    nodes: Vec<(str, Mat4)>
+    uses: Vec<DaeUse>
+    heard: Heard
+    room: u64
+}
+
+fn without_hash(s: str) -> str {
+    let n: u64 = 0
+    while n < s.len() && s.byte(n) == '#' { n += 1 }
+    s[n..].clone()
+}
+
+/// The place where things in the open node are.
+fn DaeReader.place(r: DaeReader) -> Mat4 { if r.nodes.is_empty() { MAT4_AT_REST } else { r.nodes[r.nodes.len() - 1].1 } }
+
+fn DaeReader.start(mut r: DaeReader, t: XmlTag) {
+    match t.name {
+        "unit" => if parse_real(t.attribute("meter") ?? "") is .Some(k) && k.is_finite() && k > 0.0 { r.unit = nearest_unit(k) }
+        "instance_effect" => if r.material is .Some(id) && t.attribute("url") is .Some(url) { r.effects.insert(id.clone(), without_hash(url)) }
+        "geometry" => {
+            r.shape = t.attribute("id")
+            r.shape_name = t.attribute("name") ?? t.attribute("id") ?? "mesh"
+            r.shape_material = .None
+            r.clear_shape()
+        }
+        "source" => { r.source = t.attribute("id") }
+        "vertices" => { r.vertex = t.attribute("id") }
+        "input" => r.add_input(t)
+        "visual_scene" => { r.is_scene = true }
+        "instance_geometry" => if r.is_scene && t.attribute("url") is .Some(url) {
+            let name = if r.nodes.is_empty() { "mesh" } else { r.nodes[r.nodes.len() - 1].0.clone() }
+            r.uses.push(DaeUse { name, shape: without_hash(url), place: r.place(), material: .None })
+        }
+        "instance_material" => if r.is_scene && !r.uses.is_empty() && t.attribute("target") is .Some(target) {
+            let i = r.uses.len() - 1
+            if r.uses[i].material is .None { r.uses[i].material = .Some(without_hash(target)) }
+        }
+        _ => {}
+    }
+    if t.is_closed { return }
+    match t.name {
+        "up_axis" | "float_array" | "vcount" | "p" => r.heard.listen(t.name)
+        "effect" => { r.effect = t.attribute("id") }
+        "diffuse" => if r.effect is .Some(_) { r.is_diffuse = true }
+        "color" => if r.is_diffuse { r.heard.listen(t.name) }
+        "material" => { r.material = t.attribute("id") }
+        "triangles" | "polylist" | "polygons" => {
+            r.open = .Some(DaeFaces { kind: t.name.clone(), offset: 0, last: 0, sizes: [], lists: [] })
+            if r.shape_material is .None { r.shape_material = t.attribute("material") }
+        }
+        "node" => if r.is_scene { r.nodes.push((t.attribute("name") ?? t.attribute("id") ?? "node", r.place())) }
+        "matrix" | "translate" | "scale" | "rotate" => if r.is_scene { r.heard.listen(t.name) }
+        _ => {}
+    }
+}
+
+fn DaeReader.clear_shape(mut r: DaeReader) {
+    r.sources = Map.new()
+    r.vertices = Map.new()
+    r.faces = []
+    r.points = ""
+}
+
+fn DaeReader.add_input(mut r: DaeReader, t: XmlTag) {
+    let what = std.text.ascii_upper_str(t.attribute("semantic") ?? "")
+    let source = without_hash(t.attribute("source") ?? "")
+    if r.vertex is .Some(id) {
+        if what == "POSITION" { r.vertices.insert(id.clone(), source) }
+        return
+    }
+    let .Some(given) = r.open.take() else { return }
+    let f = move given
+    let offset = t.count("offset", MAX_U32) ?? 0
+    f.last = std.num.max(f.last, offset)
+    if what == "VERTEX" {
+        f.offset = offset
+        if r.vertices.lookup(source) is .Some(points) { r.points = points }
+    } else if what == "POSITION" {
+        f.offset = offset
+        r.points = source
+    }
+    r.open = .Some(move f)
+}
+
+/// The faces of an element at its end.
+fn DaeReader.add_faces(mut r: DaeReader, f: DaeFaces) fails { Fault } {
+    let step = f.last + 1
+    for list in f.lists {
+        // How many corners a face has if the file does not say it, and how many faces there are.
+        let (usual, count): (u64, u64) = match f.kind {
+            "triangles" => (3, list.len() / (3 * step))
+            "polylist" => (0, f.sizes.len())
+            _ => (list.len() / step, 1)
+        }
+        let at: u64 = 0
+        for i in 0..count {
+            let n = if usual > 0 { usual } else if i < f.sizes.len() { f.sizes[i] } else { 0 }
+            if n > list.len() || at + n * step > list.len() { break }
+            if n >= 3 {
+                if r.room == 0 { fail fault("DAE exceeds max face budget ($MAX_FACES)") }
+                r.room -= 1
+                r.faces.push(Vec.from_fn(n, { k => list[at + k * step + f.offset] }))
+            }
+            at += n * step
+        }
+    }
+}
+
+fn DaeReader.add_shape(mut r: DaeReader) {
+    if r.shape.take() is .Some(id) {
+        let list = r.sources.lookup(r.points) ?? r.sources.lookup(r.first) ?? []
+        let points = points_in(list)
+        if !points.is_empty() && !r.faces.is_empty() {
+            r.order.push(id.clone())
+            r.shapes.insert(id, DaeShape { name: r.shape_name.clone(), points, faces: r.faces.clone(), material: r.shape_material.take() })
+            r.shape_name = ""
+        }
+    }
+    r.clear_shape()
+}
+
+/// Move the open node by one of its elements.
+fn DaeReader.move_node(mut r: DaeReader, tag: str, n: [f64]) needs { Libm } {
+    if r.nodes.is_empty() { return }
+    let by = match tag {
+        "matrix" if n.len() == 16 => Mat4 { r: [[n[0], n[1], n[2], n[3]], [n[4], n[5], n[6], n[7]], [n[8], n[9], n[10], n[11]], [n[12], n[13], n[14], n[15]]] }
+        "translate" if n.len() >= 3 => Mat4.moving(n)
+        "scale" if n.len() >= 3 => Mat4.scaling(n)
+        "rotate" if n.len() >= 4 => Mat4.turning(v3(n[0], n[1], n[2]), to_radians(n[3]))
+        _ => return
+    }
+    let i = r.nodes.len() - 1
+    r.nodes[i].1 = r.nodes[i].1.times(by)
+}
+
+fn DaeReader.end(mut r: DaeReader, tag: str) needs { Libm } fails { Fault } {
+    if r.heard.finish(tag) is .Some(text) {
+        match tag {
+            "up_axis" => { r.up = std.text.ascii_upper_str(bare(text)) }
+            "color" => if r.is_diffuse && r.effect is .Some(id) {
+                let c = numbers_in(text)
+                if c.len() >= 3 { r.colors.insert(id.clone(), color_of(c, if c.len() > 3 { c[3] } else { 1.0 })) }
+            }
+            "float_array" => if r.source is .Some(id) {
+                let list = numbers_in(text)
+                if list.len() / 3 > MAX_FACES * 3 { fail fault("DAE exceeds max vertex budget (${MAX_FACES * 3})") }
+                if r.sources.len() == 0 { r.first = id.clone() }
+                r.sources.insert(id.clone(), list)
+            }
+            "vcount" | "p" => if r.open.take() is .Some(given) {
+                let f = move given
+                if tag == "p" { f.lists.push(counts_in(text)) } else { f.sizes = counts_in(text) }
+                r.open = .Some(move f)
+            }
+            _ => r.move_node(tag, numbers_in(text))
+        }
+    }
+    match tag {
+        "diffuse" => { r.is_diffuse = false }
+        "effect" => {
+            r.effect = .None
+            r.is_diffuse = false
+        }
+        "material" => { r.material = .None }
+        "source" => { r.source = .None }
+        "vertices" => { r.vertex = .None }
+        "triangles" | "polylist" | "polygons" => if r.open.take() is .Some(f) { r.add_faces(f)? }
+        "geometry" => r.add_shape()
+        "node" => if r.is_scene { let _ = r.nodes.pop() ?? ("", MAT4_AT_REST) }
+        "visual_scene" => { r.is_scene = false }
+        _ => {}
+    }
+}
+
+/// The unit that is nearest to some metres.
+fn nearest_unit(meters: f64) -> Unit {
+    let best = Unit.Meter
+    let least = INF
+    for u in [Unit.Micrometer, Unit.Millimeter, Unit.Centimeter, Unit.Meter, Unit.Inch, Unit.Foot] {
+        let error = ((meters - u.meters()) / u.meters()).abs()
+        if error < least {
+            least = error
+            best = u
+        }
+    }
+    best
+}
+
+/// The shapes of a Collada file where its scene puts them.
+fn read_dae(bytes: [u8]) -> FileParts needs { Libm } fails { Fault } {
+    let r = DaeReader {
+        unit: .Meter, up: "Y_UP", colors: Map.new(), effects: Map.new(), effect: .None, is_diffuse: false, material: .None
+        shapes: Map.new(), order: [], shape: .None, shape_name: "", shape_material: .None, sources: Map.new(), first: "", source: .None, vertices: Map.new(), vertex: .None
+        open: .None, faces: [], points: "", is_scene: false, nodes: [], uses: [], heard: Heard { tag: "", text: "" }, room: MAX_FACES
+    }
+    for event in read_xml(xml_of(bytes, "DAE")?)? {
+        match event {
+            .Text(text) => r.heard.hear(text, " ")
+            .Tag(t) => if t.is_end { r.end(t.name)? } else { r.start(t) }
+        }
+    }
+    let up: UpAxis = match r.up {
+        "Y_UP" => .Y
+        "X_UP" => .X
+        _ => .Z
+    }
+    if r.uses.is_empty() {
+        for id in r.order {
+            let .Some(s) = r.shapes.lookup(id) else { continue }
+            r.uses.push(DaeUse { name: s.name.clone(), shape: id.clone(), place: MAT4_AT_REST, material: s.material.clone() })
+        }
+    }
+    let parts = Vec.new<LoadedPart>()
+    let used = Set.new<str>()
+    for u in r.uses {
+        let .Some(s) = r.shapes.lookup(u.shape) else { continue }
+        let paint = Option<Material>.None
+        let material = if u.material is .Some(_) { u.material } else { s.material }
+        if material is .Some(name) {
+            let color: Option<[f32; 4]> = if r.effects.lookup(name) is .Some(e) { r.colors.lookup(e) } else { .None }
+            if color is .None { color = r.colors.lookup(name) }
+            if color is .Some(c) { paint = .Some(Material { name, color: c }) }
+        }
+        let room: u64 = MAX_FACES
+        let mesh = Polygons { points: s.points.clone(), faces: s.faces.clone(), place: u.place, up, paint }.mesh("DAE", "DAE face vertex index out of bounds", mut room)?
+        if !mesh.faces.is_empty() { parts.push(LoadedPart { name: unique_name(.Some(u.name.clone()), "part", mut used), group: "", mesh }) }
+    }
+    if parts.is_empty() { fail fault("DAE contained no valid geometry") }
+    FileParts { parts, unit: .Some(r.unit), is_y_up: .Some(up == .Y) }
+}

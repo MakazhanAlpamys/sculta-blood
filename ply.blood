@@ -73,7 +73,7 @@ fn Mesh.ply(m: Mesh, as_text: bool) -> std.bytes.Bytes fails { Fault } {
         for t in tris { rings.push([t.a, t.b, t.c]) }
     }
     let out = std.bytes.Bytes.new()
-    out.push_str("ply\nformat ${if as_text { "ascii" } else { "binary_little_endian" }} 1.0\ncomment Exported by sculta-core 0.6.0\n")
+    out.push_str("ply\nformat ${if as_text { "ascii" } else { "binary_little_endian" }} 1.0\ncomment Exported by $MAKER\n")
     out.push_str("element vertex ${m.verts.len()}\nproperty float x\nproperty float y\nproperty float z\n")
     if colors is .Some(_) { out.push_str("property uchar red\nproperty uchar green\nproperty uchar blue\nproperty uchar alpha\n") }
     out.push_str("element face ${rings.len()}\nproperty list uchar int vertex_indices\nend_header\n")

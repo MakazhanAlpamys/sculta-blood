@@ -36,7 +36,7 @@ OURS = ROOT / ("sculta.exe" if sys.platform == "win32" else "sculta")
 ORACLE_MCP = [str(ROOT / "oracle" / "sculta-mcp.exe")]
 OURS_MCP = [str(OURS), "mcp"]
 TOL = 1e-6
-FORMATS = ["glb", "stl", "obj", "gltf", "ply", "off", "3mf", "dxf"]
+FORMATS = ["glb", "stl", "obj", "gltf", "ply", "off", "3mf", "dae", "amf", "x3d", "dxf"]
 DRAWINGS = ["svg", "pdf"]
 BUILT, WRITTEN = [], []  # Scripts with a model and files of the reference that were compared.
 PICTURES = ["", "--scene --view iso --size 300 --aa", "--mode wire --view left --size 256", "--scene --mode scale",
@@ -125,7 +125,7 @@ def explain(kind, want, got):
                 far = max(abs(p - q) for p, q in zip(x, y))
                 found.append(f"accessor {i}: {len(x)} and {len(y)} numbers, up to {far} apart")
         return "; ".join(found[:3]) or "the same content, written differently"
-    if kind in (".obj", ".dxf", ".svg"):
+    if kind in (".obj", ".dxf", ".svg", ".dae", ".amf", ".x3d"):
         a, b = want.split(b"\n"), got.split(b"\n")
         lines = [f"line {i + 1}: {x.decode()} != {y.decode()}" for i, (x, y) in enumerate(zip(a, b)) if x != y]
         return f"{len(lines)} lines, {lines[:1]}" if lines else f"{len(a)} and {len(b)} lines"

@@ -1,4 +1,4 @@
-"""Random model files (GLB, glTF, OBJ, STL, PLY, OFF, 3MF, DXF, SVG) for fuzz.py: many layouts that the formats allow, and broken ones."""
+"""Random model files (GLB, glTF, OBJ, STL, PLY, OFF, 3MF, DAE, AMF, X3D, DXF, SVG) for fuzz.py: many layouts that the formats allow, and broken ones."""
 import base64
 import json
 import math
@@ -558,6 +558,209 @@ def threemf(r):
     return data
 
 
+def polygons(r):
+    """Points and faces, which are not all triangles."""
+    if r.random() < 0.5:
+        pts, faces = shape(r)
+        return pts, [list(f) for f in faces]
+    x, y, z = (round(r.uniform(0.2, 2), 2) for _ in range(3))
+    pts = [(x * (i & 1), y * (i >> 1 & 1), z * (i >> 2)) for i in range(8)]
+    faces = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]]
+    if r.random() < 0.3:
+        n = r.randint(3, 9)
+        ring = [(math.cos(2 * math.pi * i / n), math.sin(2 * math.pi * i / n)) for i in range(n)]
+        pts = [(a, b, 0.0) for a, b in ring] + [(a, b, z) for a, b in ring]
+        faces = [list(range(n))[::-1], list(range(n, 2 * n))] + [[i, (i + 1) % n, n + (i + 1) % n, n + i] for i in range(n)]
+    if r.random() < 0.15:
+        faces.pop(r.randrange(len(faces)))
+    if r.random() < 0.15:
+        f = r.choice(faces)
+        f.insert(r.randrange(len(f) + 1), r.choice(f + [99] * (r.random() < 0.2)))
+    if r.random() < 0.1:
+        faces.append([0, 1])
+    return pts, faces
+
+
+NAMES = ["Box", "Box", "part 1", "a &amp; b", "", "  ", "деталь", "&lt;x&gt;", "Box_2"]
+
+
+def numbers(r, list_, digits=None):
+    gap = r.choice([" ", " ", " ", "\n", ", ", "  \t"])
+    words = [f"{x:.{digits or r.choice([6, 9, 17])}g}" if isinstance(x, float) else str(x) for x in list_]
+    if words and r.random() < 0.03:
+        words[r.randrange(len(words))] = r.choice(["x", "nan", "1e400", "-", "+2", "1.5", "-1", "0x3", ""])
+    return gap.join(words)
+
+
+def spoilt(r, text):
+    """The text with a flaw now and then."""
+    for _ in range(r.random() < 0.12):
+        at = r.randrange(len(text))
+        text = text[:at] + r.choice(["", "<", ">", '"', "&", "/", " ", "'", "-", "<!--", "]]>"]) + text[at + r.choice([0, 1, 1, 9]):]
+    return text.encode()
+
+
+def prefixed(r, text, prefix):
+    return re.sub(r"<(/?)(\w)", lambda m: f"<{m[1]}{prefix}{m[2]}", text) if r.random() < 0.06 else text
+
+
+def dae(r):
+    """Shapes with several lists of numbers, materials, and nodes inside others."""
+    out = []
+    effects = r.randint(0, 3)
+    color = lambda: numbers(r, [round(r.uniform(-0.1, 1.1), 3) for _ in range(r.choice([4, 4, 4, 3, 2]))])
+    for i in range(effects):
+        shine = f"<ambient><color>{color()}</color></ambient>" * (r.random() < 0.3)
+        look = f"<diffuse><color sid=\"c\">{color()}</color></diffuse>" if r.random() < 0.9 else '<diffuse><texture texture="t"/></diffuse>'
+        out.append(f'<effect id="e{i}"><profile_COMMON><technique sid="common"><phong>{shine}{look}</phong></technique></profile_COMMON></effect>')
+    materials = [(f"m{i}", f"e{r.randrange(effects + 1)}") for i in range(effects)]
+    out += [f'<material id="{m}" name="x"><instance_effect url="#{e}"/></material>' for m, e in materials]
+    pick = lambda: r.choice([m for m, _ in materials] + ["e0", "none"])
+    ids = []
+    for i in range(r.choice([1, 1, 2, 3])):
+        pts, faces = polygons(r)
+        ids.append(f"g{i}" if r.random() < 0.95 else "g0")
+        inner = ""
+        lists = ["pos", "nrm"] if r.random() < 0.5 else ["pos"]
+        if r.random() < 0.2:
+            lists = lists[::-1]
+        for s in lists:
+            values = [float(c) for p in (pts if s == "pos" else [(0.0, 0.0, 1.0)] * r.choice([1, 9])) for c in p]
+            inner += f'<source id="g{i}-{s}"><float_array id="g{i}-{s}-a" count="{len(values)}">{numbers(r, values)}</float_array><technique_common><accessor source="#g{i}-{s}-a" count="{len(values) // 3}" stride="3"/></technique_common></source>'
+        direct = r.random() < 0.1  # The points are named by the faces, not by a list of vertices.
+        if not direct:
+            inner += f'<vertices id="g{i}-v"><input semantic="POSITION" source="#g{i}-pos"/></vertices>'
+        cut = r.randrange(len(faces)) if r.random() < 0.2 else 0
+        for group in [faces[:cut], faces[cut:]]:
+            if not group:
+                continue
+            kind = r.choice(["triangles", "polylist", "polylist", "polygons"])
+            fans = [[f[0], f[k], f[k + 1]] for f in group for k in range(1, len(f) - 1)] if kind == "triangles" else group
+            at = r.choice([0, 0, 0, 1])
+            extra = r.choice([0, 0, 1, 2])
+            stride = max(at, extra) + 1
+            corner = lambda v: [v if k == at else 0 for k in range(stride)]
+            inputs = [f'<input semantic="{"POSITION" if direct else r.choice(["VERTEX"] * 9 + ["vertex"])}" source="#g{i}-{"pos" if direct else "v"}" offset="{at}"/>']
+            if extra != at:
+                inputs.append(f'<input semantic="NORMAL" source="#g{i}-nrm" offset="{extra}"/>')
+            if r.random() < 0.3:
+                inputs = inputs[::-1]
+            words = lambda fs: numbers(r, [x for f in fs for v in f for x in corner(v)])
+            body = "".join(inputs)
+            if kind == "polylist":
+                sizes = [len(f) for f in fans] + [3] * (r.random() < 0.05)
+                body += f"<vcount>{numbers(r, sizes)}</vcount>"
+            body += "".join(f"<p>{words([f])}</p>" for f in fans) if kind == "polygons" else f"<p>{words(fans)}</p>"
+            look = f' material="{pick()}"' if r.random() < 0.6 else ""
+            inner += f'<{kind}{look} count="{len(fans)}">{body}</{kind}>'
+        label = f' name="{r.choice(NAMES)}"' if r.random() < 0.7 else ""
+        out.append(f'<geometry id="{ids[-1]}"{label}><mesh>{inner}</mesh></geometry>')
+    def move():
+        k = r.choice(["matrix", "translate", "rotate", "scale", "scale"])
+        v = lambda: round(r.uniform(-3, 3), 2)
+        if k == "matrix":
+            a, s = r.choice([0, 0.5, math.pi / 2]), r.choice([1, 1, 2, -1])
+            values = [math.cos(a) * s, -math.sin(a), 0, v(), math.sin(a) * s, math.cos(a), 0, v(), 0, 0, 1, v(), 0, 0, 0, 1][:r.choice([16] * 19 + [12])]
+        else:
+            values = {"translate": [v(), v(), v()], "rotate": [*r.choice([(1, 0, 0), (0, 0, 1), (1, 2, 3), (0, 0, 0)]), r.choice([90, 30, -45, 12.5])], "scale": r.choice([[2, 2, 2], [0.5, 1, 3], [-1, 1, 1]])}[k]
+        return f'<{k} sid="t">{numbers(r, [float(x) for x in values])}</{k}>'
+    def node(depth, n=[0]):
+        n[0] += 1
+        inner = "".join(move() for _ in range(r.choice([0, 1, 1, 2, 3])))
+        if r.random() < 0.8:
+            bind = f'<bind_material><technique_common><instance_material symbol="s" target="#{pick()}"/></technique_common></bind_material>' if r.random() < 0.5 else ""
+            link = f'url="#{r.choice(ids + ["g9"] * (r.random() < 0.1))}"'
+            inner += f"<instance_geometry {link}>{bind}</instance_geometry>" if bind or r.random() < 0.5 else f"<instance_geometry {link}/>"
+        if depth < 2:
+            inner += "".join(node(depth + 1) for _ in range(r.choice([0, 0, 1, 2])))
+        return f'<node id="n{n[0]}"' + (f' name="{r.choice(NAMES)}"' if r.random() < 0.7 else "") + f">{inner}</node>"
+    if r.random() < 0.85:
+        out.append(f'<library_visual_scenes><visual_scene id="S">{"".join(node(0) for _ in range(r.randint(1, 3)))}</visual_scene></library_visual_scenes>')
+    if r.random() < 0.1:
+        r.shuffle(out)
+    unit = r.choice(["", '<unit name="meter" meter="1"/>', '<unit meter="0.01" name="centimeter"/>', '<unit name="mm" meter="0.001"/>', '<unit name="in" meter="0.0254"/>', '<unit meter="0.3"/>', '<unit meter="-1"/>', '<unit meter="x"/>'])
+    up = r.choice(["", "<up_axis>Z_UP</up_axis>", "<up_axis>Z_UP</up_axis>", "<up_axis>Y_UP</up_axis>", "<up_axis> y_up </up_axis>", "<up_axis>X_UP</up_axis>", "<up_axis/>", "<up_axis>W</up_axis>"])
+    space = r.choice(["", "\n", "<!-- a -->"])
+    text = '<?xml version="1.0" encoding="utf-8"?>' + space + f'<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1"><asset>{unit}{up}</asset>{space.join(out)}<scene><instance_visual_scene url="#S"/></scene></COLLADA>'
+    return spoilt(r, prefixed(r, text, "c:"))
+
+
+def amf(r):
+    """Objects with volumes, and colours of their own or of materials."""
+    share = lambda: r.choice([f"{r.uniform(0, 1):.3f}", "1", "0", "1.5", "-0.2", "x"] if r.random() < 0.3 else ["0.25", "0.8"])
+    color = lambda: "<color>" + "".join(f"<{c}>{share()}</{c}>" for c in "rgba"[:r.choice([3, 4, 4])]) + "</color>"
+    out = []
+    count = r.randint(0, 2)
+    for i in range(count):
+        out.append(f'<material id="{i + 1}"><metadata type="name">M{i}</metadata>{color() if r.random() < 0.9 else ""}</material>')
+    for i in range(r.choice([1, 1, 2, 3])):
+        pts, tris = shape(r)
+        space = r.choice(["", "", "\n  "])
+        digits = r.choice([6, 9, 17])
+        point = lambda p: "<vertex><coordinates>" + "".join(f"<{n}>{space}{c:.{digits}g}{space}</{n}>" for n, c in zip("xyz", p)) + "</coordinates></vertex>"
+        rows = [point(p) for p in pts]
+        if r.random() < 0.04:
+            k = r.randrange(len(rows))
+            rows[k] = re.sub(r"<y>.*</y>", r.choice(["", "<y/>", "<y></y>", "<y>a</y>", "<y>inf</y>", "<y>1<b/>2</y>"]), rows[k], flags=re.S)
+        cut = r.randrange(1, len(tris)) if r.random() < 0.3 else len(tris)
+        body = ""
+        for part in [tris[:cut], tris[cut:]]:
+            look = f' materialid="{r.randint(1, 3)}"' if r.random() < 0.5 else ""
+            faces = [f"<triangle><v1>{a}</v1><v2>{b}</v2><v3>{c}</v3></triangle>" for a, b, c in part]
+            if faces and r.random() < 0.03:
+                k = r.randrange(len(faces))
+                faces[k] = re.sub(r"<v2>.*</v2>", r.choice(["", "<v2></v2>", "<v2>-1</v2>", "<v2>999</v2>", "<v2>1.5</v2>"]), faces[k])
+            body += f"<volume{look}>{color() if r.random() < 0.3 else ''}{''.join(faces)}</volume>" if part else ""
+        label = f'<metadata type="{r.choice(["name", "Name", "other"])}">{r.choice(NAMES)}</metadata>' if r.random() < 0.7 else ""
+        number = f' id="{r.choice([i + 1, i + 1, 7])}"' if r.random() < 0.9 else ""
+        out.append(f"<object{number}>{label}{color() if r.random() < 0.2 else ''}<mesh><vertices>{''.join(rows)}</vertices>{body}</mesh></object>")
+    if r.random() < 0.2:
+        out = out[count:] + out[:count]
+    unit = r.choice(["", ' unit="millimeter"', ' unit="inch"', ' unit="feet"', ' unit="Meter"', ' unit="micron"', ' unit="cm"'])
+    text = f'<?xml version="1.0"?>\n<amf{unit} version="1.1">{"".join(out)}</amf>'
+    data = spoilt(r, prefixed(r, text, "a:"))
+    if r.random() < 0.2:
+        return zipped(r, [(r.choice(["thing.amf", "thing.AMF", "a/b.xml", "a.txt"]), data)] + [("readme.txt", b"hello")] * (r.random() < 0.3))
+    return data
+
+
+def x3d(r):
+    """Shapes inside transforms and groups."""
+    label = lambda: f' DEF="{r.choice(NAMES)}"' if r.random() < 0.6 else ""
+    def geometry():
+        pts, faces = polygons(r)
+        points = f'<Coordinate point="{numbers(r, [float(c) for p in pts for c in p])}"/>'
+        if r.random() < 0.05:
+            points = ""
+        if r.random() < 0.25:
+            list_ = [v for f in faces for k in range(1, len(f) - 1) for v in (f[0], f[k], f[k + 1])]
+            return f'<IndexedTriangleSet index="{numbers(r, list_)}">{points}</IndexedTriangleSet>'
+        list_ = [v for f in faces for v in f + [-1]]
+        return f'<IndexedFaceSet solid="true" coordIndex="{numbers(r, list_[:r.choice([-1, None])])}">{points}</IndexedFaceSet>'
+    def part():
+        color = numbers(r, [round(r.uniform(-0.1, 1.1), 3) for _ in range(r.choice([3, 3, 3, 3, 2]))])
+        look = f'<Appearance><Material diffuseColor="{color}"{r.choice(["", "", " transparency=" + chr(34) + "0.25" + chr(34), " transparency=" + chr(34) + "x" + chr(34)])}/></Appearance>' if r.random() < 0.6 else ""
+        return f"<Shape{label()}>" + (look + geometry() if r.random() < 0.9 else geometry() + look) + "</Shape>"
+    def node(depth):
+        inner = "".join(part() for _ in range(r.choice([0, 1, 1, 2])))
+        if depth < 2:
+            inner += "".join(node(depth + 1) for _ in range(r.choice([0, 0, 1, 2])))
+        if r.random() < 0.3:
+            return f"<Group{label()}>{inner}</Group>"
+        v = lambda: round(r.uniform(-3, 3), 2)
+        moves = ""
+        if r.random() < 0.5:
+            moves += f' translation="{numbers(r, [v(), v(), v()])}"'
+        if r.random() < 0.4:
+            moves += f' rotation="{numbers(r, [*r.choice([(1, 0, 0), (0, 0, 1), (1, 2, 3), (0, 0, 0)]), r.choice([1.5707963, 0.3, -2])])}"'
+        if r.random() < 0.3:
+            moves += f' scale="{numbers(r, r.choice([[2, 2, 2], [0.5, 1, 3], [-1, 1, 1], [2]]))}"'
+        return f"<Transform{label()}{moves}>{inner}</Transform>"
+    inner = "".join(r.choice([node, node, lambda d: part()])(0) for _ in range(r.randint(1, 3)))
+    text = f'<?xml version="1.0" encoding="UTF-8"?>\n<X3D profile="Interchange" version="3.3"><head><meta name="a" content="b"/></head><Scene>{inner}</Scene></X3D>'
+    return spoilt(r, prefixed(r, text, "x:"))
+
+
 def outline(r, k=1.0, at=(0.0, 0.0)):
     """Points around `at`, at most `k` away from it."""
     n, turn = r.choice([3, 4, 4, 5, 8, 20]), r.choice([0, 0.3, r.uniform(0, 6)])
@@ -712,4 +915,4 @@ def svg(r):
     return re.sub(r"([zZ][\s,]*)(?=[^A-Za-z\s,\"'<>/])", r"\1M", text).encode()
 
 
-WRITERS = {"glb": glb, "gltf": gltf, "obj": obj, "stl": stl, "ply": ply, "off": off, "3mf": threemf, "dxf": dxf, "svg": svg}
+WRITERS = {"glb": glb, "gltf": gltf, "obj": obj, "stl": stl, "ply": ply, "off": off, "3mf": threemf, "dae": dae, "amf": amf, "x3d": x3d, "dxf": dxf, "svg": svg}

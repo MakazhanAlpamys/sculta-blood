@@ -1,0 +1,1 @@
+a = load("bad_corner.dae")

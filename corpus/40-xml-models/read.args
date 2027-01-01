@@ -1,0 +1,19 @@
+# Scenes of several shapes
+convert robot.dae out.glb
+convert robot.dae out.glb --json
+convert robot_y.dae out.glb
+convert robot_x.dae out.glb
+convert no_scene.dae out.glb
+convert pair.amf out.glb
+convert pair.amf out.glb --json
+convert packed.amf out.glb
+convert scene.x3d out.glb
+convert scene.x3d out.glb --json
+# Axes, units and options
+convert robot.dae out.obj --from-up y
+convert robot_y.dae out.obj --from-up z --json
+convert robot_y.dae out.obj --from-up y --merge
+convert pair.amf out.ply --from-up y --ascii
+convert scene.x3d out.obj --from-up z
+convert robot.dae out.glb --from-unit m --to-unit ft
+convert pair.amf out.stl --to-unit mm --repair
