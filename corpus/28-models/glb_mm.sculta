@@ -1,3 +1,0 @@
-units("mm")
-a = load("corpus/28-models/quads.glb")
-b = load("corpus/28-models/box.obj")

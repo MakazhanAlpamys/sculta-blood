@@ -1,2 +1,0 @@
-units("mm")
-a = load_solid("corpus/28-models/stairs.glb") | cut(box(500))

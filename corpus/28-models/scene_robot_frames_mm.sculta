@@ -1,3 +1,0 @@
-units("mm")
-load_scene("corpus/28-models/robot.glb", frames=true)
-group("robot/arm", ["hand"], pivot="center")

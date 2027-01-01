@@ -1,2 +1,0 @@
-load_scene("corpus/28-models/looks.glb")
-b = box(1, at=(0, 5, 0)) | box_uv(scale=1) | mat("painted", texture="corpus/28-models/checker.png")

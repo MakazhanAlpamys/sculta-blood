@@ -1,2 +1,0 @@
-# flags: --max-faces 8
-a = load("corpus/28-models/quads.glb")

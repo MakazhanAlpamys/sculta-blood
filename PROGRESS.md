@@ -264,10 +264,10 @@ Done, with corpus folder and kind of `fuzz.py`:
   `read_stl`, `read_text`. `picture` keeps images for `mat(texture=)` and for loaded materials; they are never decoded. `fuzz.py models` writes files
   with `scripts/models.py`: all layouts that we know of, and damaged ones. 5900 files and 870 more that the reference exported
   give the same messages, meshes and exported files, except two: one has vertices at 1e29 next to others at 1, the other a sign of zero.
-  **`28-models` tests nothing but a missing file.** Its 97 scripts that load something name the files from the root of the
-  repository, but scripts run in their own folder, so both programs failed with the same message and "1030/1030" of commit
-  `bcf5000` was empty for them. `29-models` has the same scripts with paths that work (97/97, 48 make a model). The old ones
-  stay because nothing in `corpus/expected` may be changed; the owner can decide to delete them. `parity.py` now prints how many
+  `28-models` holds the model files and three scripts that load nothing. Until January 2027 it also had 97 scripts that named
+  the files from the root of the repository. Scripts run in their own folder, so 95 of them only tested a missing file, and
+  "1030/1030" of commit `bcf5000` was empty for them. `29-models` has the same 97 scripts with paths that work (97/97, 48 make
+  a model). The owner agreed to delete the old ones. `parity.py` now prints how many
   scripts make a model and how many files were compared.
 - Formats (`30-formats`, `models`): `.gltf`, `.3mf`, `.ply` and `.off`, reading and writing: `threemf`, `ply`, `off`, with `zip`,
   `inflate` and `xml` below them (own ones, because the messages about damaged files have to be those of upstream).

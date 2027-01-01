@@ -1,2 +1,0 @@
-# flags: --max-import-bytes 100
-a = load("corpus/28-models/box.obj")

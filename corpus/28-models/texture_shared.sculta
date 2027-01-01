@@ -1,3 +1,0 @@
-a = box(2) | box_uv(scale=1) | mat("wood", map="corpus/28-models/checker.png")
-b = cyl(1, 2, at=(5, 0, 0)) | box_uv(scale=1) | mat("wood", map="corpus/28-models/checker.png") | mat("lamp", emissive_map="corpus/28-models/checker.png", faces="top")
-c = box(1, at=(9, 0, 0)) | mat("wood", map="corpus/28-models/checker.png")

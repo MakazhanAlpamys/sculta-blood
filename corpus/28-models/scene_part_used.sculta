@@ -1,5 +1,0 @@
-base = 3
-load_scene("corpus/28-models/robot.glb")
-hand = hand | cut(box(0.5, at=(-1, -1, 1)))
-n = size_x(base)
-assert n > 2

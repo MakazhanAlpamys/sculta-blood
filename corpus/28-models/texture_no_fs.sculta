@@ -1,2 +1,0 @@
-# flags: --no-fs
-a = box(2) | mat("wood", texture="corpus/28-models/checker.png")

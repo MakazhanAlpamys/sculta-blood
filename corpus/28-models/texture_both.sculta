@@ -1,1 +1,0 @@
-a = box(2) | box_uv(scale=1) | mat("wood", color=(1, 1, 1), texture="corpus/28-models/checker.png", emissive=(1, 1, 1), emissive_texture="corpus/28-models/glow.png")

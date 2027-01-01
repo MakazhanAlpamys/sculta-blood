@@ -1,2 +1,0 @@
-# flags: --max-faces 4
-a = load("corpus/28-models/box.obj")
