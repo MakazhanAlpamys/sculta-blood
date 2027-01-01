@@ -1,56 +1,203 @@
+<div align="center">
+
 # sculta-blood
 
-A headless 3D modelling engine for scripts and agents, written in [Blood](https://github.com/anomalyco/blood).
-It is a rewrite of [Sculta](https://github.com/wrong-nebula/sculta) v0.6.0 and runs the same Sculta-Pipe scripts:
+**3D modelling from text, for scripts and coding agents.**<br>
+One native program, written from scratch in the [Blood](https://github.com/anomalyco/blood) language.
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-2b579a)](LICENSE)
+[![Written in Blood 0.0.28](https://img.shields.io/badge/written_in-Blood_0.0.28-a4262c)](https://github.com/anomalyco/blood)
+![Platform: Windows x64](https://img.shields.io/badge/platform-Windows_x64-555)
+[![Corpus: 1383 of 1383 match](https://img.shields.io/badge/same_as_the_original-1383_of_1383-2e7d32)](#the-same-results-as-the-original)
+
+<img src="docs/images/chess.png" width="720" alt="Chess pieces on a board, drawn by sculta render">
+
+<sub>Every picture on this page was drawn by the program itself, from the scripts in <a href="examples">examples/</a>.</sub>
+
+</div>
+
+A short script describes solids, and `sculta` builds them, checks that they are closed, measures them, draws them and exports
+them. There is no window and nothing to click, so a program or an AI agent can use it as well as a person can.
+
+This is a rewrite of [Sculta](https://github.com/wrong-nebula/sculta) v0.6.0, which is written in Rust. It runs the same
+scripts and aims to give the same answers, down to the last bit of a coordinate.
+
+## A first part
 
 ```
-wall = box(4, 0.2, 2.5, z0=0)
-door = box(0.9, 0.4, 2, at=(0.8, 0, 0), z0=0)
+units("mm")
+
+plate = box(80, 60, 10, z0=0) | bevel(vertical, 8, segs=6)
+plate = plate | cut(cyl(3.3, 30), at=[(x, y, 0) for x in [-30, 30] for y in [-20, 20]])
 ```
 
 ```
-sculta eval wall.sculta                          # check the parts and print their statistics
-sculta eval wall.sculta --scene --out wall.glb   # also export them; .gltf .stl .obj .3mf .ply .off work too
-sculta render wall.sculta --scene --out wall.png # draw a preview; see --view and --mode
-sculta draw wall.sculta --callouts --out wall.pdf # a technical drawing with sizes, also as .svg
-sculta render wall.sculta --scene --turntable 36 # 36 pictures from all around; --camera FILE looks from one place
-sculta lint wall.sculta                          # look for probable mistakes and for parts that collide
-sculta convert part.3mf part.glb                 # from one format to another; also takes scripts
-sculta inspect part.stl                          # measure a model file: parts, planes, round holes and walls
-sculta eval --dialect compact part.txt           # the short dialect: new a box 1 1 1
-sculta spec                                      # describe the language; also: sculta spec patterns
+> sculta eval plate.sculta --out plate.glb
+> sculta render plate.sculta --out plate.png
+> sculta draw plate.sculta --callouts --out plate.svg
 ```
 
-Scripts can load `.glb`, `.gltf`, `.obj`, `.stl`, `.3mf`, `.ply`, `.off`, `.dae`, `.amf`, `.x3d`, `.wrl`, `.vox`, `.usda`, `.usdz` and `.fbx` files with `load`, and the parts of
-`.glb` files with `load_scene` and `load_solid`.
-STEP files for CAD programs (`.step`, only to write) have exact cylinders, cones, spheres and circles where the script made them.
-`load` also makes solids of the outlines in `.dxf` and `.svg` files.
+`eval` reports volume, size, and whether the part is a sound solid. A script that would make a broken one is refused, with a
+message that says where and why. `sculta spec` describes the language.
 
-`sculta mcp` serves the engine to a coding agent with the Model Context Protocol over standard input and output. The
-agent gets the tools `eval`, `inspect`, `tx` and `export` for one scene that it changes step by step:
+<table>
+<tr>
+<td width="50%"><img src="docs/images/planetary_gears.png" alt="A planetary gear set"></td>
+<td width="50%"><img src="docs/images/bracket.png" alt="A bracket for a shaft"></td>
+</tr>
+<tr>
+<td align="center"><a href="examples/planetary_gears.sculta">planetary_gears.sculta</a>, 19 lines</td>
+<td align="center"><a href="examples/bracket.sculta">bracket.sculta</a>, 12 lines</td>
+</tr>
+</table>
+
+The same bracket as a technical drawing, with sizes, holes and a fit:
+
+```
+sculta draw examples/bracket.sculta --callouts --fit 20=H7 --out bracket.svg
+```
+
+<div align="center">
+<img src="docs/images/bracket_drawing.svg" width="760" alt="Technical drawing of the bracket with four views">
+</div>
+
+## What it can do
+
+| | |
+|---|---|
+| **Shapes** | boxes, round shapes, gears, threads, text, sweeps, lofts, 2D sketches, Bézier and NURBS curves |
+| **Solids** | union, cut and intersection, bevels, shells, subdivision, deformation, remeshing, repair |
+| **Language** | variables, macros, comprehensions, conditions, included files, a compact dialect |
+| **Looks** | materials, textures, vertex colours, UV unwrapping, cameras and lights |
+| **Checks** | open or overlapping surfaces, parts that collide, gaps, clearances, thin walls |
+| **Output** | previews as PNG, turntables, technical drawings as SVG and PDF |
+
+| Command | |
+|---|---|
+| `sculta eval` | run a script, report its parts, export them |
+| `sculta render` | draw a preview, a turntable, or the view of a camera |
+| `sculta draw` | make a technical drawing |
+| `sculta lint` | look for probable mistakes and for parts that collide |
+| `sculta convert` | turn one model format into another, with repair if asked |
+| `sculta inspect` | measure a model file: parts, planes, round holes, walls |
+| `sculta mcp` | serve the engine to a coding agent |
+| `sculta ledger` | count the tokens of an agent's session |
+| `sculta spec` | describe the language |
+
+**Formats.** Writes `.glb` `.gltf` `.stl` `.obj` `.3mf` `.step` `.ply` `.off` `.dae` `.amf` `.x3d` `.wrl` `.usda` `.usdz`
+`.vox` `.dxf`. Reads the same ones except `.step`, and `.fbx`; outlines in `.dxf` and `.svg` files become solids. In STEP files,
+cylinders, cones and balls stay exact where the script made them so.
+
+## For coding agents
+
+`sculta mcp` speaks the [Model Context Protocol](https://modelcontextprotocol.io) over standard input and output. The agent gets
+four tools, `eval`, `inspect`, `tx` and `export`, and one scene that it changes step by step. Work that was done once is
+remembered, so sending a script again after a small change is quick.
 
 ```json
-{ "mcpServers": { "sculta": { "command": "C:/path/to/sculta.exe", "args": ["mcp", "--root", "C:/path/to/project"] } } }
+{
+  "mcpServers": {
+    "sculta": {
+      "command": "C:/path/to/sculta.exe",
+      "args": ["mcp", "--root", "C:/path/to/project"]
+    }
+  }
+}
 ```
 
-`--root` limits the folders that the agent may write to, and `--log FILE` keeps a journal of all calls.
+`--root` limits the folders that the agent may use, and `--log FILE` keeps a journal of all calls.
 
-The goal is a smaller engine that behaves exactly like the original. `corpus/` holds scripts whose results are
-compared with the original binary. `PROGRESS.md` says what works, what differs and why.
+## Build
 
-## Build and test
-Needs Blood 0.0.28 and, on Windows, Clang 16+ with the MSVC build tools.
+You need Windows 10 or 11, [Blood 0.0.28](https://github.com/anomalyco/blood/releases), Clang 16 or later and the C++ build tools of
+Visual Studio.
 
 ```
-blood build                       # makes sculta.exe
+blood build      # makes sculta.exe
 blood test
-python scripts/parity.py          # compare with the reference in oracle/
-python scripts/fuzz.py exports 500 --text    # the same for random scripts
-python scripts/show.py FILE       # where the report of one script differs
-python scripts/bench.py FILE...   # time both programs
+blood lint
 ```
 
-## Credits
-Sculta was made by its upstream authors and is under the MIT licence, see `LICENSE.sculta`. The algorithms, the
-language and the messages here follow it.
-`power.blood` follows `pow` of Arm's optimized-routines (MIT, see `LICENSE.optimized-routines`).
+There are no other dependencies. Blood is young: a newer version may not accept this code.
+
+## The same results as the original
+
+The original program is the judge. `corpus/` holds 1383 scripts, sessions and command lines, and both programs have to answer
+each of them alike:
+
+- the reports, warnings and error messages, character by character;
+- the 22,933 exported files, byte by byte;
+- the previews, pixel by pixel.
+
+All of them match. So do 12,000 random scripts of 28 kinds, a good part of them broken on purpose.
+
+<details>
+<summary><b>Compare with the original yourself</b></summary>
+<br>
+
+The original and its source are not in this repository. This fetches both (PowerShell, in the root folder):
+
+```powershell
+git clone --depth 1 --branch v0.6.0 https://github.com/wrong-nebula/sculta reference/sculta
+Invoke-WebRequest https://github.com/wrong-nebula/sculta/releases/download/v0.6.0/sculta-windows-x86_64.zip -OutFile oracle.zip
+Expand-Archive oracle.zip oracle
+```
+
+Then, with Python 3 and no packages:
+
+```
+python scripts/parity.py corpus/03-booleans    # one folder, or all without a name
+python scripts/fuzz.py booleans 200            # random scripts of one kind
+python scripts/show.py FILE                    # where the reports of one script differ
+python scripts/bench.py FILE...                # time both programs
+```
+
+</details>
+
+**What differs**
+
+- Not here: `doctor`, `.blend` files, writing `.fbx`, the CAD, print, sheet metal and FEM tools, the HTTP server and WebAssembly.
+- If the program crashes inside a tool call, the MCP server ends. The original answers with an error.
+- Errors of the operating system have the wording of Unix.
+- Models of extreme size can differ, such as parts 10<sup>13</sup> times as large as their thinnest side.
+
+[PROGRESS.md](PROGRESS.md) has the whole list, with reasons.
+
+## Speed
+
+Time in milliseconds on the same computer, best of several runs. Compare within a row.
+
+| | Original | sculta-blood |
+|---|---:|---:|
+| 100 holes in a plate | 99 | 122 |
+| 72 holes in a flange | 114 | 149 |
+| 500 holes that touch each other | 1442 | 1199 |
+| Agent session: 9 previews of 1024 pixels | 247 | 237 |
+| Agent session: 20 changed plates with 81 holes | 2037 | 2818 |
+| Agent session: 60 scripts with balls inside balls | 6668 | 643 |
+| UV unwrapping, 558 charts | 268 | 102 |
+
+Most scripts with booleans take 1.2 to 1.9 times as long as in the original, 1.36 times in the middle.
+
+## Repository
+
+| | |
+|---|---|
+| [`src/`](src) | the program, about 51,000 lines of Blood; tests are next to what they test |
+| &emsp;`lang` | the script language: words, values, calls, operations, the scene |
+| &emsp;`shapes` `modify` `boolean` | making shapes, changing them, joining and cutting them |
+| &emsp;`mesh` `core` | meshes, and the maths, search trees and threads below everything |
+| &emsp;`checks` `uv` `render` | finding mistakes, unwrapping, previews and drawings |
+| &emsp;`formats` | one file or more for every format |
+| &emsp;`cli` `mcp` | the command line and the server for agents |
+| [`examples/`](examples) | the scripts of the pictures above |
+| [`corpus/`](corpus) | scripts with the recorded answers of the original |
+| [`scripts/`](scripts) | comparison, random scripts, timing |
+| [`spike/`](spike) | the first speed test of Blood against Rust |
+| [`PROGRESS.md`](PROGRESS.md) | how each part works, what differs, problems met in Blood |
+
+## Licence
+
+[MIT](LICENSE). The algorithms, the language and the messages follow Sculta by wrong-nebula and its contributors, MIT, see
+[LICENSE.sculta](LICENSE.sculta). `src/core/power.blood` follows `pow` of Arm's optimized-routines, MIT, see
+[LICENSE.optimized-routines](LICENSE.optimized-routines). The notes in `.claude/skills/blood` come with Blood, MIT.

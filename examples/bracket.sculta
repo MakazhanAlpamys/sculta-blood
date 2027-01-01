@@ -1,0 +1,12 @@
+# A bracket for a 20 mm shaft that is bolted to a wall.
+units("mm")
+
+_holes = [(x, y, 0) for x in [-30, 30] for y in [-20, 20]]
+_base = box(80, 60, 10, z0=0) | bevel(vertical, 8, segs=6)
+_base = _base | cut(cyl(3.3, 30, segs=32), at=_holes) | cut(cyl(6, 8, segs=32, z0=6), at=_holes)
+
+_eye = extrude2d([(-22, 8), (22, 8), (17.5, 50), (-17.5, 50)], -8, 8, plane="xz")
+_eye = _eye | add(cyl(18, 16, segs=64, axis=y) | move(0, 0, 50))
+
+bracket = _base | add(_eye) | cut(cyl(10, 40, segs=64, axis=y) | move(0, 0, 50))
+bracket = bracket | mat("orange", color=(0.93, 0.42, 0.13), roughness=0.45)

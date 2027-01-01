@@ -2,6 +2,9 @@
 
 State of the Blood rewrite of Sculta v0.6.0. Read this first, then `git log`.
 
+Files are named here without their folder, such as `lex.blood` or only `lex` for `src/lang/lex.blood`. `README.md` says what each
+folder is for.
+
 ## Phases
 | Phase | State |
 |---|---|

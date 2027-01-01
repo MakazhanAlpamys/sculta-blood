@@ -1,0 +1,19 @@
+# A planetary gear set of module 2 mm: a sun with 20 teeth, three planets with 16, a ring with 52.
+units("mm")
+m = 2
+apart = m * (20 + 16) / 2
+turns = [0, 120, 240]
+
+ring = cyl(62, 12, segs=96) | cut(gear(52, m=m, h=20) | scale(1.012, 1.012, 1) | rot(0, 0, 180 / 52))
+ring = ring | cut([cyl(2.2, 20, segs=24, at=(58.2, 0, 0)) | rot(0, 0, i * 45) for i in range(8)])
+ring = ring | bevel(outer_rim, 1.2, segs=3) | mat("blue", color=(0.16, 0.34, 0.62), metallic=0.4, roughness=0.35)
+
+sun = gear(20, m=m, h=14, bore=5) | scale(0.97, 0.97, 1) | mat("brass", color=(0.86, 0.62, 0.22), metallic=0.9, roughness=0.3)
+
+# Half a tooth further, so that the teeth of a planet meet the gaps of the sun.
+_planet = gear(16, m=m, h=12, bore=4) | scale(0.97, 0.97, 1) | rot(0, 0, 180 / 16)
+planets = inst(_planet | mat("steel", color=(0.62, 0.66, 0.72), metallic=0.8, roughness=0.35), at=[(36, 0, 0), (-18, 31.177, 0), (-18, -31.177, 0)])
+
+_arms = [box(apart, 9, 3, at=(apart / 2, 0, 0), z0=-10.5) | rot(0, 0, a) for a in turns]
+_pins = [cyl(3.8, 19, segs=32, at=(apart, 0, 0), z0=-10.5) | rot(0, 0, a) for a in turns]
+carrier = cyl(7, 3, z0=-10.5) | add(_arms) | add(_pins) | mat("dark", color=(0.14, 0.15, 0.18), metallic=0.5, roughness=0.5)
