@@ -2,45 +2,79 @@
 
 # sculta-blood
 
-**3D modelling from text, for scripts and coding agents.**<br>
-One native program, written in the [Blood](https://github.com/anomalyco/blood) language.
+**A 3D modelling engine for coding agents, rewritten from Rust to [Blood](https://github.com/anomalyco/blood).**<br>
+The same script gives the same model, down to the last bit.
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-2b579a)](LICENSE)
+[![Corpus: 1383 of 1383 match](https://img.shields.io/badge/same_as_the_original-1383_of_1383-2e7d32)](#the-same-results-as-the-original)
 [![Written in Blood 0.0.28](https://img.shields.io/badge/written_in-Blood_0.0.28-a4262c)](https://github.com/anomalyco/blood)
 ![Platform: Windows x64](https://img.shields.io/badge/platform-Windows_x64-555)
-[![Corpus: 1383 of 1383 match](https://img.shields.io/badge/same_as_the_original-1383_of_1383-2e7d32)](#the-same-results-as-the-original)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2b579a)](LICENSE)
 
-<img src="docs/images/chess.png" width="720" alt="Chess pieces on a board, drawn by sculta render">
+[Try it](#try-it) · [For agents](#for-coding-agents) · [The proof](#the-same-results-as-the-original) · [Speed](#speed) · [What Blood was like](#what-blood-was-like) · [How it was made](#how-it-was-made)
 
-<sub>Every picture on this page was drawn by the program itself, from the scripts in <a href="examples">examples/</a>.</sub>
+<img src="docs/images/rust_and_blood.webp" width="100%" alt="The same chess board turning twice, side by side: drawn by the original in Rust and by this program in Blood">
+
+<sub>One script, <a href="examples/chess.sculta">chess.sculta</a>, drawn by both programs: 120 frames, 0 different pixels.</sub>
 
 </div>
 
-A short script describes solids, and `sculta` builds them, checks that they are closed, measures them, draws them and exports
-them. There is no window and nothing to click, so a program or an AI agent can use it as well as a person can.
+[Sculta](https://github.com/wrong-nebula/sculta) is a 3D engine without a window: a short script goes in, and a checked model, a
+picture or a drawing comes out. That suits AI agents well. The original is written in Rust. This is its core, written again in
+Blood, a language that had its first public release in December 2026, to find out how far such a young language can carry a real program.
 
-This is a rewrite of [Sculta](https://github.com/wrong-nebula/sculta) v0.6.0, which is written in Rust. It runs the same
-scripts and aims to give the same answers, down to the last bit of a coordinate.
+| | |
+|---|---|
+| **1383 of 1383** | test scripts and sessions with the same answers as the original |
+| **22,933** | exported files with the same bytes, or the same pixels for pictures |
+| **12,000** | random scripts on top, a good part of them broken on purpose, without a difference |
+| **1.36 times** | the time of the original for a typical script with booleans, [sometimes less](#speed) |
+| **0** | ways to reach the network: the compiler refuses to build them |
 
-## A first part
+## Try it
 
+On Windows, in PowerShell:
+
+```powershell
+iwr https://github.com/MakazhanAlpamys/sculta-blood/releases/download/v0.1.0/sculta-blood-0.1.0-windows-x86_64.zip -OutFile sculta.zip
+Expand-Archive sculta.zip . ; cd sculta-blood-0.1.0-windows-x86_64
+.\sculta.exe render examples\chess.sculta --scene --view iso --size 1024 --aa --out chess.png
 ```
+
+Now `chess.png` shows the chess board. There is nothing to install, `sculta.exe` is [the whole program](#install).
+
+## A script and its model
+
+<table>
+<tr>
+<td width="58%">
+
+```python
 units("mm")
+corners = [(x, y, 0) for x in [-30, 30] for y in [-20, 20]]
 
-plate = box(80, 60, 10, z0=0) | bevel(vertical, 8, segs=6)
-plate = plate | cut(cyl(3.3, 30), at=[(x, y, 0) for x in [-30, 30] for y in [-20, 20]])
+plate = box(80, 60, 10, z0=0)
+  | bevel(vertical, 8, segs=6)
+  | cut(cyl(3.3, 30), at=corners)
+  | mat("red", color=(0.64, 0.15, 0.17))
 ```
+
+</td>
+<td width="42%"><img src="docs/images/plate.png" alt="A red plate with rounded corners and four holes"></td>
+</tr>
+</table>
+
+Save it as `plate.sculta`. Then make a model, a picture and a technical drawing of it:
 
 ```
 sculta eval plate.sculta --out plate.glb
-sculta render plate.sculta --out plate.png
+sculta render plate.sculta --view iso --out plate.png
 sculta draw plate.sculta --callouts --out plate.svg
 ```
 
 Each of them reports what the script has made:
 
 ```
-OK [6.58ms] parts=1 unit=mm
+OK [5.62ms] parts=1 unit=mm
 - plate: V=312 F=636 WT=ok NM=0 B=0 g=4 vol=46068.029 bbox=[-40.00,-30.00,0.00]..[40.00,30.00,10.00] size=[80.00,60.00,10.00]
   tags: bevel(380) bottom(162) side(312) top(162)
 ```
@@ -48,7 +82,7 @@ OK [6.58ms] parts=1 unit=mm
 `WT=ok` means that the part is watertight, `NM` and `B` count bad and open edges, and `g=4` says that four holes go through it.
 A script that would make a broken part is refused, with a message that says where and why. `sculta spec` describes the language.
 
-`sculta` stands for the program that you [download or build](#install): call it as `.\sculta.exe` in its folder, or put it on your `PATH`.
+`sculta` stands for the program that you have downloaded: call it as `.\sculta.exe` in its folder, or put it on your `PATH`.
 The original has the same name; `sculta version` tells which one you run.
 
 <table>
@@ -111,6 +145,14 @@ files become solids. In STEP files, cylinders, cones and balls stay exact where 
 four tools, `eval`, `inspect`, `tx` and `export`, and one scene that it changes step by step. Work that was done once is
 remembered, so sending a script again after a small change is quick.
 
+For Claude Code, one command is enough:
+
+```
+claude mcp add sculta -- C:/path/to/sculta.exe mcp --root C:/path/to/project
+```
+
+Most other agents take a file like this one:
+
 ```json
 {
   "mcpServers": {
@@ -134,33 +176,14 @@ The agent then calls `eval` with a script in `code` and, if it wants files, thei
 touch: files, the console, environment variables, threads, and 14 maths functions of the C library. The Blood compiler refuses
 to build code that goes beyond the list, such as opening a network connection or starting another program.
 
-## Install
-
-Download the ZIP file from [Releases](https://github.com/MakazhanAlpamys/sculta-blood/releases) and unpack it. `sculta.exe` is the
-whole program. It needs 64-bit Windows 10 or 11, a processor with AVX2 (most since 2013), and the
-[Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe), which most computers already have.
-
-### Build it yourself
-
-You need Windows 10 or 11, [Blood 0.0.28](https://github.com/anomalyco/blood/releases), Clang 16 or later and the C++ build tools of
-Visual Studio.
-
-```
-blood build      # makes sculta.exe
-blood test
-blood lint
-```
-
-There are no other dependencies. Blood is young: a newer version may not accept this code.
-
 ## The same results as the original
 
 The original program is the judge. `corpus/` holds 1383 scripts, sessions and command lines, and both programs have to answer
 each of them alike:
 
 - the reports, warnings and error messages, character by character;
-- the 22,933 exported files, byte by byte;
-- the previews, pixel by pixel.
+- the 22,933 exported files, byte by byte, and the PNG pictures among them pixel by pixel, because the two programs compress
+  them differently.
 
 All of them match. So do 12,000 random scripts of 28 kinds, a good part of them broken on purpose.
 
@@ -214,6 +237,56 @@ Most scripts with booleans take 1.2 to 1.9 times as long as in the original, 1.3
 
 The large difference for balls inside balls comes from a slow path in v0.6.0 that only its MCP server takes, see
 [wrong-nebula/sculta#1007](https://github.com/wrong-nebula/sculta/issues/1007). It is not a merit of the language.
+
+## What Blood was like
+
+Blood is pre-alpha. About 51,000 lines of it later, this is what we can say from our own measurements:
+
+- **Plain number work is as fast as in Rust.** Areas of 2 million triangles, ten times: 82 to 92 ms in Blood, 93 ms in Rust.
+- **Maps are quick.** Joining 6 million points through a map: 148 to 177 ms, against 311 to 334 ms with the standard map of Rust
+  and its safer hash function.
+- **Sorting is slow.** 2 million numbers with a closure: 563 to 631 ms, against 87 to 91 ms. The hot places sort packed keys instead.
+- **Floating point is predictable.** Blood never joined a multiplication and an addition behind our back, which is why the results
+  can be equal to the last bit. Its own `sin` and `cos` differ from the C library in the last bit for 2% of arguments, so the
+  program calls the C library.
+- **Capabilities are the best surprise.** A list of four words in [`package.blood`](package.blood) keeps the network and other
+  programs out of the whole code, and the compiler checks it.
+- **Nothing in the compiler stopped the work**, on native Windows, which Blood itself calls experimental.
+
+[PROGRESS.md](PROGRESS.md) has the details and the rest of the measurements.
+
+## How it was made
+
+Claude (Opus, in Claude Code) wrote the code. A person set the goal and the rules and made the decisions. From the first commit to
+the first release it took about 28 hours.
+
+The rules did most of the work:
+
+1. The original program is the judge, not the opinion of a model.
+2. Never edit a recorded answer, never loosen a tolerance, never treat one test in a special way.
+3. If something cannot match, say so and say why.
+
+The four parts of the original that this covers have about 126,000 lines of Rust. They do more than this program does, so the two
+numbers of lines do not compare the languages.
+
+## Install
+
+Download the ZIP file from [Releases](https://github.com/MakazhanAlpamys/sculta-blood/releases) and unpack it. `sculta.exe` is the
+whole program. Windows may warn about it, because it is not signed. It needs 64-bit Windows 10 or 11, a processor with AVX2 (most since 2013), and the
+[Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe), which most computers already have.
+
+### Build it yourself
+
+You need Windows 10 or 11, [Blood 0.0.28](https://github.com/anomalyco/blood/releases), Clang 16 or later and the C++ build tools of
+Visual Studio.
+
+```
+blood build      # makes sculta.exe
+blood test
+blood lint
+```
+
+There are no other dependencies. Blood is young: a newer version may not accept this code.
 
 ## Repository
 

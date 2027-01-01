@@ -1,0 +1,8 @@
+# A plate with rounded corners and four holes.
+units("mm")
+corners = [(x, y, 0) for x in [-30, 30] for y in [-20, 20]]
+
+plate = box(80, 60, 10, z0=0)
+  | bevel(vertical, 8, segs=6)
+  | cut(cyl(3.3, 30), at=corners)
+  | mat("red", color=(0.64, 0.15, 0.17))

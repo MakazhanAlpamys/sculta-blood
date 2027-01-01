@@ -4,6 +4,7 @@
 corpus/** -text linguist-detectable=false
 corpus/expected/** text eol=lf linguist-generated
 *.png binary
+*.webp binary
 
 # GitHub does not know Blood, so it would call this a Python project.
 scripts/** linguist-detectable=false
