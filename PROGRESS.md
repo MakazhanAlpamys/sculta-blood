@@ -78,16 +78,18 @@ Known differences:
 `blood-lint.json` allows `large_copy_struct` (surfaces and boxed triangles are plain numbers of 96 and 120 bytes)
 and lists `Query` as a type that is not copied. Everything else in `blood lint` is clean.
 
-Speed (`python scripts/bench.py FILE...`, best of 7, evaluation only). Upstream uses several threads and SIMD for this:
+Speed (`python scripts/bench.py FILE...`, best of 7, evaluation only). Upstream uses several threads and SIMD for this.
+Measured again after phase 6; the computer ran slower than in earlier measurements, so compare only within a row:
 
 | Script | Reference | Ours |
 |---|---|---|
-| `05-upstream/bench_csg_flange72_batch` | 41 ms | 77 ms |
-| `05-upstream/bench_csg_plate100_batch` | 33 ms | 60 ms |
-| `05-upstream/bench_csg_chain40_holes` | 24 ms | 38 ms |
-| 400 holes in a plate | 95 ms | 149 ms |
-| Two spheres of 256 segments, cut | 12 ms | 26 ms |
-| All 28 measured scripts | 1 | 1.3 to 2.2 times as long, 1.55 in the middle |
+| `05-upstream/bench_csg_flange72_batch` | 114 ms | 149 ms |
+| `05-upstream/bench_csg_plate100_batch` | 99 ms | 122 ms |
+| `05-upstream/bench_csg_chain40_holes` | 65 ms | 89 ms |
+| 400 holes in a plate | 264 ms | 371 ms |
+| 500 holes that touch each other | 1442 ms | 1199 ms |
+| Two balls of 96 segments, cut (whole process) | 39 ms | 50 ms |
+| All 31 scripts of `05-upstream` | 1 | 1.2 to 1.9 times as long, 1.36 in the middle |
 
 `blood profile` cannot sample on Windows (it needs `perf`, `xctrace` or a separately built `libprof.so`).
 On Linux `package.blood` and `geom.blood` need `hypot` instead of `_hypot`; with that the build works in WSL.
@@ -200,24 +202,35 @@ Known differences:
 - If the program itself crashes in a tool call, the server ends. Upstream catches that and answers with an error.
 - Messages of the operating system are worded as on Unix ("No such file or directory"); upstream shows those of Windows.
 
-Speed (wall time in ms, best of 3 to 5 runs, upstream uses several threads):
+Speed (wall time in ms, best of 3 to 5 runs, upstream uses several threads; the computer ran slower for the second half):
 
 | | upstream | ours |
 |---|---|---|
 | start and an empty script | 4 | 5 |
-| `lint`, 400 parts | 7 | 9 |
-| `lint`, 400 copies that overlap | 15 | 29 |
 | `lint --report-disjoint`, 4096 pairs | 8 | 7 |
 | session: 50 small edits next to a plate with 81 holes | 46 | 71 |
 | session: 20 calls in a scene with 2000 parts | 131 | 103 |
-| boolean with 500 touching cylinders that fails after all retries | 13058 | 21712 |
-| session: 20 changed plates with 81 holes | 694 | 1206 |
-| session: 9 previews | 119 | 184 |
 | session: 20,000 pings | 51 | 65 |
-| session: the same plate sent 30 times | 150 | 185 |
 | session: a plate and two other parts, sent 30 times with a change at the end | 178 | 232 |
 | session: the same with a change at the start | 189 | 237 |
-| session: 60 scripts with balls in balls, 30 MB of results | 1997 | 3193 |
+| `lint`, 400 parts | 18 | 20 |
+| `lint`, 400 balls that overlap | 69 | 99 |
+| `lint`, 8 balls in balls | 22 | 25 |
+| session: the same plate sent 30 times | 206 | 209 |
+| session: 20 changed plates with 81 holes | 2037 | 2818 |
+| session: 60 scripts with 8 balls in balls | 6668 | 643 |
+| session: 9 previews of 1024 pixels | 226 | 189 |
+| `uv()` of 558 charts | 268 | 102 |
+| `uv()` of a cut ball | 126 | 86 |
+
+Threads (`threads.blood`): what needs them says `needs { Engine }`, which is `Libm` and `std.tasks.PoolTasks`. Shared are the
+pairs of parts in `lint`, the views of a preview, the triangles of large booleans, the check for faces that pass through each
+other, the trees over many boxes, the charts of a ball, and the ways to pack charts.
+- A result never depends on threads: items have numbers, and the answers are put together in that order.
+- Small jobs stay on one thread, because the first use of the pool costs about 1 ms. Most scripts of the corpus are small. So
+  after a change to shared code, build once with all limits lowered (`portions`, `share_of`, `Body.run`, `Shelf.pack`, and 20 in
+  `Bvh.build_shared`, whose branches must have more than 4 boxes) and run `parity.py` and `fuzz.py` on that build. Done for
+  the whole corpus and 2,100 random scripts: no difference.
 
 ## Phase 6
 The owner wants the work to go on without stops. Order: the operations of `spec` that are missing, then UV and
