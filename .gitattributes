@@ -1,6 +1,9 @@
 * text=auto eol=lf
 
 # Inputs of tests are kept byte for byte: some test line ends, broken text or binary files.
-corpus/** -text
+corpus/** -text linguist-detectable=false
 corpus/expected/** text eol=lf linguist-generated
 *.png binary
+
+# GitHub does not know Blood, so it would call this a Python project.
+scripts/** linguist-detectable=false
