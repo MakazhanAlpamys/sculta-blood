@@ -1,0 +1,423 @@
+namespace sculta
+
+/// How many bytes of meshes a session remembers, how many checked parts, and how many pairs of them.
+const MEMORY_BYTES: u64 = 33_554_432
+const MEMORY_CHECKS: u64 = 256
+const MEMORY_MEETINGS: u64 = 4096
+/// A mesh that was made by more operations than this is not worth a fingerprint.
+const PRINT_IDS: u64 = 512
+
+/// The operations that take long enough to remember what they made.
+const COSTLY: str = "add union cut sub diff intersect smooth_add sadd smooth_cut scut smooth_intersect sintersect bevel bisect decimate deform extrude imprint inset lod remesh repair shell solidify subdiv subsurf unwrap uv"
+
+/// Stands for everything that a result depends on.
+@derive(Copy, Eq, Hash)
+struct Fingerprint {
+    a: u64
+    b: u64
+}
+
+/// Turns inputs into a fingerprint. Operations count up through a session, so the same script gets other
+/// numbers each time. Only their order matters to a result.
+struct PrintMaker {
+    a: u64
+    b: u64
+    /// The operations that made the faces, in the order in which they appear.
+    ids: Vec<u32>
+    /// Something cannot be described.
+    is_lost: bool
+}
+
+fn PrintMaker.new() -> PrintMaker { PrintMaker { a: 0x243F_6A88_85A3_08D3, b: 0x1319_8A2E_0370_7344, ids: [], is_lost: false } }
+
+@inline
+fn PrintMaker.word(mut k: PrintMaker, x: u64) {
+    k.a = (k.a ^ x).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+    k.a ^= k.a >> 32
+    k.b = (k.b.wrapping_add(x) ^ (k.b >> 29)).wrapping_mul(0xC2B2_AE3D_27D4_EB4F)
+}
+
+fn PrintMaker.pair(mut k: PrintMaker, a: u32, b: u32) { k.word(a.to_u64() << 32 | b.to_u64()) }
+
+fn PrintMaker.flag(mut k: PrintMaker, x: bool) { k.word(if x { 1 } else { 0 }) }
+
+fn PrintMaker.real(mut k: PrintMaker, x: f64) { k.word(x.to_bits()) }
+
+fn PrintMaker.maybe(mut k: PrintMaker, x: Option<f64>) {
+    k.flag(x is .Some(_))
+    k.real(x ?? 0.0)
+}
+
+fn PrintMaker.point(mut k: PrintMaker, p: V3) {
+    k.real(p.x)
+    k.real(p.y)
+    k.real(p.z)
+}
+
+fn PrintMaker.place(mut k: PrintMaker, p: Placement) {
+    k.point(p.at)
+    for x in p.turn { k.real(x) }
+    k.point(p.scale)
+}
+
+fn PrintMaker.text(mut k: PrintMaker, s: str) {
+    k.word(s.len())
+    for i in 0..s.len() { k.word(s.byte(i).to_u64()) }
+}
+
+/// The place of an operation among those seen so far.
+fn PrintMaker.slot(mut k: PrintMaker, op: u32) -> u32 {
+    for i in 0..k.ids.len() {
+        if k.ids[i] == op { return i.to_u32() }
+    }
+    if k.ids.len() == PRINT_IDS { k.is_lost = true } else { k.ids.push(op) }
+    (k.ids.len() - 1).to_u32()
+}
+
+fn PrintMaker.mesh(mut k: PrintMaker, m: Mesh) {
+    k.word(m.verts.len())
+    for p in m.verts { k.point(p) }
+    k.word(m.loops.len())
+    for v in m.loops { k.word(v.to_u64()) }
+    k.word(m.faces.len())
+    let op = NONE
+    let slot: u32 = 0
+    for f in m.faces {
+        if f.op != op || slot == 0 {
+            op = f.op
+            slot = k.slot(op) + 1
+        }
+        k.pair(f.end, f.tags)
+        k.pair(f.surf, f.skin)
+        k.word(f.lineage)
+        k.word(slot.to_u64() << 32 | f.mat.to_u64() << 1 | (if f.same_sense { 1 } else { 0 }))
+    }
+    k.word(m.tag_sets.len())
+    for set in m.tag_sets {
+        k.word(set.len())
+        for tag in set { k.text(tag) }
+    }
+    k.word(m.surfaces.len())
+    for s in m.surfaces {
+        k.word(match s.kind {
+            .Plane => 0
+            .Cylinder => 1
+            .Cone => 2
+            .Sphere => 3
+            .Torus => 4
+        })
+        k.point(s.origin)
+        k.point(s.axis)
+        k.point(s.ref_dir)
+        k.real(s.radius)
+        k.real(s.extra)
+    }
+    k.word(m.materials.len())
+    for x in m.materials { k.material(x) }
+    k.word(m.skins.len())
+    for s in m.skins {
+        k.word(s.uvs.len())
+        for uv in s.uvs { k.pair(uv[0].to_bits(), uv[1].to_bits()) }
+        k.word(s.colors.len())
+        for c in s.colors {
+            k.pair(c[0].to_bits(), c[1].to_bits())
+            k.pair(c[2].to_bits(), c[3].to_bits())
+        }
+    }
+    k.look(m)
+    k.word(m.next_lineage)
+    k.word(m.placements)
+    k.word(m.intents.to_u64())
+    k.flag(m.is_clear)
+    if m.shift is .Some(_) { k.is_lost = true }
+}
+
+/// How a mesh is shaded, and its frames.
+fn PrintMaker.look(mut k: PrintMaker, m: Mesh) {
+    k.maybe(m.smooth_angle)
+    k.flag(m.weighted_normals)
+    k.word(m.smooth_spans.len())
+    for s in m.smooth_spans {
+        k.word(s.face_end)
+        k.maybe(s.angle)
+        k.flag(s.weighted)
+    }
+    k.text(if m.pivot is .Some(p) { p.label() } else { "" })
+    if m.pivot is .Some(.Point(p)) { k.point(p) }
+    k.word(match m.tangents {
+        .None => 0
+        .Some(.Picture) => 1
+        .Some(.Around(_, _)) => 2
+    })
+    if m.tangents is .Some(.Around(p, dir)) {
+        k.point(p)
+        k.point(dir)
+    }
+    k.word(m.decals.len())
+    for d in m.decals {
+        k.text(d.name)
+        k.point(d.at)
+        k.point(d.normal)
+        k.point(d.up)
+        k.point(d.size)
+        k.text(d.mode ?? "\0")
+    }
+}
+
+/// Pictures have numbers that change when the scene is reset, so a material with one is lost.
+fn PrintMaker.material(mut k: PrintMaker, m: Material) {
+    k.text(m.name)
+    for x in m.color { k.word(x.to_bits().to_u64()) }
+    for x in m.emissive { k.word(x.to_bits().to_u64()) }
+    for x in [m.metallic, m.roughness, m.emissive_strength, m.transmission, m.ior] { k.word(x.to_bits().to_u64()) }
+    k.flag(m.double_sided)
+    if m.color_map is .Some(_) || m.glow_map is .Some(_) { k.is_lost = true }
+}
+
+fn PrintMaker.value(mut k: PrintMaker, v: Val, meshes: Meshes) {
+    match v {
+        .Num(x) => {
+            k.word(1)
+            k.real(x)
+        }
+        .Triple(p) => {
+            k.word(2)
+            k.point(p)
+        }
+        .Bool(b) => {
+            k.word(3)
+            k.flag(b)
+        }
+        .Str(s) => {
+            k.word(4)
+            k.text(s)
+        }
+        .Axis(s) => {
+            k.word(5)
+            k.text(s)
+        }
+        .List(xs) => {
+            k.word(6)
+            k.word(xs.len())
+            for x in xs { k.value(x, meshes) }
+        }
+        .Mesh(id) => {
+            k.word(7)
+            k.mesh(meshes.at(id))
+        }
+        // It can read variables that the print would miss.
+        .Lambda(_) => k.is_lost = true
+    }
+}
+
+/// The print, when `count` operations have run so far.
+fn PrintMaker.done(mut k: PrintMaker, count: u32) -> Option<Fingerprint> {
+    if k.is_lost { return .None }
+    k.word(k.ids.len())
+    for i in 0..k.ids.len() {
+        let id = k.ids[i]
+        let rank: u64 = 0
+        for other in k.ids { if other < id { rank += 1 } }
+        // The next operations get the numbers above the count, where a face may have one already.
+        k.pair(rank.to_u32(), if id > count { id - count } else { 0 })
+        k.flag(id == 0)
+    }
+    .Some(Fingerprint { a: k.a, b: k.b })
+}
+
+/// What an operation made.
+struct KeptStep {
+    mesh: Mesh
+    /// The operations of its inputs and how many had run, in the numbers of that time.
+    ids: Vec<u32>
+    count: u32
+    /// How many ran in it.
+    runs: u32
+    /// What it told besides, and the place in the script that these texts can name.
+    told: Told
+    place: str
+    size: u64
+}
+
+/// Messages of an operation.
+struct Told {
+    warnings: Vec<str>
+    notes: Vec<str>
+    ridges: Vec<str>
+}
+
+/// How many messages there are.
+fn Scene.told(s: Scene) -> [u64; 3] { [s.warnings.len(), s.notes.len(), s.ridges.len()] }
+
+fn Scene.told_since(s: Scene, n: [u64; 3]) -> Told {
+    Told { warnings: s.warnings[n[0]..].to_vec(), notes: s.notes[n[1]..].to_vec(), ridges: s.ridges[n[2]..].to_vec() }
+}
+
+fn Told.is_empty(t: Told) -> bool { t.warnings.is_empty() && t.notes.is_empty() && t.ridges.is_empty() }
+
+/// What a session remembers, so that a script that is sent again with a small change is quick. Marks
+/// describe inputs completely: an entry can become useless, but not wrong.
+struct Memory {
+    /// Only a session gains by it.
+    is_on: bool
+    steps: Map<Fingerprint, KeptStep>
+    /// When each step was needed last.
+    used: Map<Fingerprint, u64>
+    checks: Map<Fingerprint, Stats>
+    /// How two parts are placed to each other.
+    meetings: Map<Fingerprint, (Meeting, f64)>
+    size: u64
+    clock: u64
+}
+
+fn Memory.new(on: bool) -> Memory { Memory { is_on: on, steps: Map.new(), used: Map.new(), checks: Map.new(), meetings: Map.new(), size: 0, clock: 0 } }
+
+/// An operation that is about to run.
+struct Step {
+    print: Fingerprint
+    place: str
+    /// How many messages there were.
+    told: [u64; 3]
+    ids: Vec<u32>
+    count: u32
+}
+
+/// About how many bytes a mesh takes.
+fn Mesh.weight(m: Mesh) -> u64 { m.verts.len() * 24 + m.loops.len() * 4 + m.faces.len() * 40 + m.surfaces.len() * 96 + m.skins.len() * 120 + 1024 }
+
+/// The print of an operation, if it is worth one and the scene has a memory.
+fn Scene.step_of(s: Scene, op: str, id: u32, a: Args, place: str) -> Option<Step> {
+    if !s.memory.is_on || !word_in(COSTLY, op) { return .None }
+    let k = PrintMaker.new()
+    k.text(op)
+    k.mesh(s.meshes.at(id))
+    k.flag(s.meshes.is_named(id))
+    k.word(a.pos.len())
+    for v in a.pos { k.value(v, s.meshes) }
+    k.word(a.kw.len())
+    for x in a.kw {
+        k.text(x.key)
+        k.value(x.val, s.meshes)
+    }
+    k.flag(s.strict)
+    k.word(s.max_faces)
+    k.maybe(s.chord_tol)
+    let count = s.state.ops
+    let .Some(print) = k.done(count) else { return .None }
+    .Some(Step { print, place: place.clone(), told: s.told(), ids: move k.ids, count })
+}
+
+/// What the operation made when it ran before, with the numbers that it would give now.
+fn Scene.recall(mut s: Scene, step: Step) -> Option<Mesh> {
+    let .Some(kept) = s.memory.steps.get_view(step.print) else { return .None }
+    if !kept.told.is_empty() && kept.place != step.place { return .None }
+    let m = kept.mesh.clone()
+    let old = NONE
+    let now: u32 = 0
+    for f in mut m.faces {
+        if f.op != old || now == 0 {
+            old = f.op
+            if old > kept.count {
+                now = step.count + (old - kept.count)
+            } else {
+                for i in 0..kept.ids.len() {
+                    if kept.ids[i] == old { now = step.ids[i] }
+                }
+            }
+        }
+        f.op = now
+    }
+    for text in kept.told.warnings { s.warnings.push(text.clone()) }
+    for text in kept.told.notes { s.notes.push(text.clone()) }
+    for text in kept.told.ridges { s.ridges.push(text.clone()) }
+    s.state.ops = step.count + kept.runs
+    s.memory.clock += 1
+    s.memory.used.insert(step.print, s.memory.clock)
+    .Some(m)
+}
+
+/// Remember what an operation made. Not if a face has a number that could not be translated, or if a
+/// tool was shifted, which the scene has to know.
+fn Scene.remember(mut s: Scene, step: Step, m: Mesh) {
+    let size = m.weight()
+    if size > MEMORY_BYTES / 2 || m.shift is .Some(_) { return }
+    let last = NONE
+    for f in m.faces {
+        if f.op == last { continue }
+        last = f.op
+        if last <= step.count && !step.ids.contains(last) { return }
+    }
+    if s.memory.steps.remove(step.print) is .Some(x) { s.memory.size -= x.size }
+    s.memory.clock += 1
+    s.memory.size += size
+    s.memory.steps.insert(step.print, KeptStep { mesh: m.clone(), ids: step.ids.clone(), count: step.count, runs: s.state.ops - step.count, told: s.told_since(step.told), place: step.place.clone(), size })
+    s.memory.used.insert(step.print, s.memory.clock)
+    while s.memory.size > MEMORY_BYTES { s.memory.forget_oldest() }
+}
+
+/// Drop the step that was not needed for the longest time.
+fn Memory.forget_oldest(mut y: Memory) {
+    let oldest: Option<Fingerprint> = .None
+    let least = std.u64.MAX
+    for k in y.used.keys_view() {
+        let at = y.used.lookup(k) ?? 0
+        if at < least {
+            oldest = .Some(k)
+            least = at
+        }
+    }
+    let .Some(k) = oldest else {
+        y.size = 0
+        return
+    }
+    let _ = y.used.remove(k)
+    if y.steps.remove(k) is .Some(x) { y.size -= x.size }
+}
+
+/// The print of a part that is to be checked.
+fn Scene.check_print(s: Scene, id: u32) -> Option<Fingerprint> {
+    if !s.memory.is_on { return .None }
+    let k = PrintMaker.new()
+    k.mesh(s.meshes.at(id))
+    k.flag(s.strict)
+    k.flag(s.meshes.apart[id.to_u64()])
+    k.done(std.u32.MAX)
+}
+
+/// Remember that a part with this print has passed its checks.
+fn Scene.remember_check(mut s: Scene, print: Fingerprint, stats: Stats) {
+    if s.memory.checks.len() >= MEMORY_CHECKS { s.memory.checks = Map.new() }
+    s.memory.checks.insert(print, stats.clone())
+}
+
+/// `Scene.meeting`, unless a session has seen this pair before.
+fn Scene.known_meeting(mut s: Scene, mut bodies: Vec<PlacedPart>, i: u64, k: u64, o: LintOptions) -> (Meeting, f64) needs { Libm } {
+    let print = s.pair_print(mut bodies, i, k, o)
+    if print is .Some(p) && s.memory.meetings.lookup(p) is .Some(known) { return known }
+    let found = s.meeting(mut bodies, i, k, o)
+    if print is .Some(p) {
+        if s.memory.meetings.len() >= MEMORY_MEETINGS { s.memory.meetings = Map.new() }
+        s.memory.meetings.insert(p, found)
+    }
+    found
+}
+
+fn Scene.pair_print(s: Scene, mut bodies: Vec<PlacedPart>, i: u64, k: u64, o: LintOptions) -> Option<Fingerprint> {
+    if !s.memory.is_on { return .None }
+    let both = PrintMaker.new()
+    for at in [i, k] {
+        if bodies[at].print is .None {
+            let own = PrintMaker.new()
+            own.mesh(s.meshes.at(bodies[at].mesh))
+            own.place(bodies[at].place)
+            bodies[at].print = own.done(std.u32.MAX)
+        }
+        let .Some(p) = bodies[at].print else { return .None }
+        both.word(p.a)
+        both.word(p.b)
+    }
+    both.maybe(o.tolerance)
+    both.real(o.small_gap)
+    both.flag(o.lists_apart)
+    both.done(0)
+}

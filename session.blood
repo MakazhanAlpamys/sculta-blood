@@ -17,7 +17,10 @@ fn Scene.restore(mut s: Scene, move p: Savepoint) {
     s.checkpoints = move p.checkpoints
     s.undo = move p.undo
     s.revision = p.revision
-    s.forget_messages()
+    s.warnings.clear()
+    s.notes.clear()
+    s.sections.clear()
+    // Upstream leaves `ridges`, so `lint` reports them even when the script has failed.
 }
 
 const MAX_UNDO: u64 = 64
@@ -92,8 +95,10 @@ fn Scene.why_not(mut s: Scene, src: str, deadline: u64) -> Option<str> needs { L
     let saved = s.savepoint()
     let tol = s.chord_tol
     let is_capped = s.chord_capped
+    let ridges = s.ridges.clone()
     let done = try s.run(src, .Pipe)
     s.restore(move saved)
+    s.ridges = move ridges
     s.chord_tol = tol
     s.chord_capped = is_capped
     if done is .Err(problem) { .Some(problem.msg) } else { .None }

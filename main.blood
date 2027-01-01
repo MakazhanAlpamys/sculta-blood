@@ -160,7 +160,7 @@ fn evaluate(o: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, Li
 }
 
 /// What a finished script prints.
-fn Scene.answer(s: Scene, r: Report, o: Options) -> str needs { Libm } {
+fn Scene.answer(mut s: Scene, r: Report, o: Options) -> str needs { Libm } {
     if !o.critique { return if o.json { s.json(r) } else { r.text.clone() } }
     let findings = s.lint(o.lint)
     if o.verb == .Lint {

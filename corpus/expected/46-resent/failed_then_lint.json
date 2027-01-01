@@ -1,0 +1,18 @@
+{
+ "answers": [
+  "{\"id\":0,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"LINT: 1 finding(s)\\n- [WARN|EMPTY_SCENE] scene: no parts or instances to check\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: line 1: invariant violation on 'a': self-intersecting surface on result (faces of one shell pass through each other) near (-11.396, -9.688, 5.125); reduce bevel/shell/solidify thickness or widen overlap/clearance (auto-rolled back)\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"LINT: 2 finding(s)\\n- [WARN|SUBSURF_SEAM_WRINKLE] scene: subsurf: smooth subdivision creased/wrinkled a seam (89 new sharp convex edges >15\u00b0); pass crease=true or crease=20 to keep boolean seams clean\\n- [WARN|EMPTY_SCENE] scene: no parts or instances to check\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: line 2: unknown identifier 'nothing'\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":4,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"LINT: 2 finding(s)\\n- [WARN|SUBSURF_SEAM_WRINKLE] scene: subsurf: smooth subdivision creased/wrinkled a seam (160 new sharp convex edges >15\u00b0); pass crease=true or crease=20 to keep boolean seams clean\\n- [WARN|EMPTY_SCENE] scene: no parts or instances to check\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":5,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: line 1: bx(): unknown function 'bx' (did you mean 'box'?); fix: a = box(1)\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":6,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"LINT: 1 finding(s)\\n- [WARN|EMPTY_SCENE] scene: no parts or instances to check\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":7,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: line 1: | subsurf(): unknown keyword argument 'creas' \u2014 did you mean 'crease'? (valid: levels, level, n, crease); fix: a = sphere(2, segs=32) | cut(box(1, 9, 1)) | subsurf(1, crease=1)\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":8,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"LINT: 1 finding(s)\\n- [WARN|EMPTY_SCENE] scene: no parts or instances to check\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":9,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- a: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=1.000 bbox=[-0.50,-0.50,-0.50]..[0.50,0.50,0.50] size=[1.00,1.00,1.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\ndiff: +a (vol=1.000)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":10,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK lint: 0 findings\",\"type\":\"text\"}],\"isError\":false}}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

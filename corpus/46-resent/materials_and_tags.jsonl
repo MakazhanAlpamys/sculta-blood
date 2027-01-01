@@ -1,0 +1,6 @@
+{"jsonrpc": "2.0", "id": 0, "method": "tools/call", "params": {"name": "eval", "arguments": {"code": "a = box(2, 2, 2) | mat(\"red\", color=(1, 0, 0)) | cut(cyl(0.5, 3) | mat(\"blue\", color=(0, 0, 1)))\n"}}}
+{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "eval", "arguments": {"code": "a = box(2, 2, 2) | mat(\"red\", color=(1, 0, 0)) | cut(cyl(0.5, 3) | mat(\"green\", color=(0, 1, 0)))\n"}}}
+{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "eval", "arguments": {"code": "a = box(2, 2, 2) | mat(\"red\", color=(1, 0, 0)) | cut(cyl(0.5, 3) | mat(\"blue\", color=(0, 0, 1)))\n", "out": ["a.glb"]}}}
+{"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "eval", "arguments": {"code": "a = box(2, 2, 2) | mat(\"body\") | cut(cyl(0.5, 3))\n"}}}
+{"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "eval", "arguments": {"code": "a = box(2, 2, 2) | mat(\"shell\") | cut(cyl(0.5, 3))\n", "out": ["a.glb"]}}}
+{"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "inspect", "arguments": {}}}

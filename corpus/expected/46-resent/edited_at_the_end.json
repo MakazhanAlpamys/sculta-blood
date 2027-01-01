@@ -1,0 +1,17 @@
+{
+ "answers": [
+  "{\"id\":0,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- p: V=1612 F=2512 WT=ok NM=0 B=0 g=25 vol=698.524 bbox=[-10.00,-10.00,-1.00]..[10.00,10.00,1.00] size=[20.00,20.00,2.00]\\n  tags: bevel(4) bottom(852) side(804) top(852)\\ndiff: +p (vol=698.524)\\nWARN: line 1 ('p'): bevel: top_rim skipped 25 hole rims; use between(top, sides) to bevel hole rims too\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=2\\n- b: V=144 F=292 WT=ok NM=0 B=0 g=2 vol=27.600 bbox=[-4.00,-2.00,4.50]..[4.00,2.00,7.50] size=[8.00,4.00,3.00]\\n  tags: back(36) bool:cavity(78) bottom(4) front(36) left(2) right(2) side(204) top(8)\\n- p: V=1612 F=2512 WT=ok NM=0 B=0 g=25 vol=698.524 bbox=[-10.00,-10.00,-1.00]..[10.00,10.00,1.00] size=[20.00,20.00,2.00]\\n  tags: bevel(4) bottom(852) side(804) top(852)\\ndiff: +b (vol=27.600)\\nWARN: line 1 ('p'): bevel: top_rim skipped 25 hole rims; use between(top, sides) to bevel hole rims too\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=3\\n- z: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=1.000 bbox=[-0.50,-0.50,-0.50]..[0.50,0.50,0.50] size=[1.00,1.00,1.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\nunchanged(2): b, p (all WT=ok)\\ndiff: +z (vol=1.000)\\nWARN: line 1 ('p'): bevel: top_rim skipped 25 hole rims; use between(top, sides) to bevel hole rims too\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=3\\n- b: V=144 F=292 WT=ok NM=0 B=0 g=2 vol=35.472 bbox=[-4.00,-2.00,4.50]..[4.00,2.00,7.50] size=[8.00,4.00,3.00]\\n  tags: back(36) bool:cavity(78) bottom(4) front(36) left(2) right(2) side(204) top(8)\\nunchanged(2): p, z (all WT=ok)\\ndiff: b: vol +7.872 -> 35.472 | F +0\\nWARN: line 1 ('p'): bevel: top_rim skipped 25 hole rims; use between(top, sides) to bevel hole rims too\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":4,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK lint: 0 findings\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":5,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=3\\n- b: V=144 F=292 WT=ok NM=0 B=0 g=2 vol=27.600 bbox=[-4.00,-2.00,4.50]..[4.00,2.00,7.50] size=[8.00,4.00,3.00]\\n  tags: back(36) bool:cavity(78) bottom(4) front(36) left(2) right(2) side(204) top(8)\\n- z: V=482 F=512 WT=ok NM=0 B=0 g=0 vol=4.122 bbox=[19.00,-1.00,-1.00]..[21.00,1.00,1.00] size=[2.00,2.00,2.00]\\n  tags: surface(512)\\nunchanged(1): p (all WT=ok)\\ndiff: b: vol -7.872 -> 27.600 | F +0; z: vol +3.122 -> 4.122 | F +506\\nWARN: line 1 ('p'): bevel: top_rim skipped 25 hole rims; use between(top, sides) to bevel hole rims too\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":6,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=3\\nunchanged(3): b, p, z (all WT=ok)\\nOK exported multi-node scene 's.glb' (128716 bytes, parts=3)\\nOK exported multi-node scene 's.step' (2007414 bytes, parts=3)\",\"type\":\"text\"}],\"isError\":false}}"
+ ],
+ "exit": 0,
+ "files": [
+  "s.glb",
+  "s.step"
+ ],
+ "messages": ""
+}

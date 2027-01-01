@@ -1,0 +1,15 @@
+{
+ "answers": [
+  "{\"id\":0,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- a: V=184 F=368 WT=ok NM=0 B=0 g=1 vol=0.247 bbox=[-0.44,-0.44,-0.39]..[0.44,0.44,0.39] size=[0.88,0.88,0.79]\\n  tags: back(32) bottom(72) front(32) left(32) right(32) side(96) top(72)\\ndiff: +a (vol=0.247)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1 unit=mm\\n- a: V=184 F=368 WT=ok NM=0 B=0 g=1 vol=0.247 bbox=[-0.44,-0.44,-0.39]..[0.44,0.44,0.39] size=[0.88,0.88,0.79]\\n  tags: back(32) bottom(72) front(32) left(32) right(32) side(96) top(72)\\nWARN: units(\\\"mm\\\"): unit metadata changed after parts were created; existing geometry is not rescaled\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1 unit=mm\\n- a: V=184 F=368 WT=ok NM=0 B=0 g=1 vol=0.247 bbox=[-0.44,-0.44,-0.39]..[0.44,0.44,0.39] size=[0.88,0.88,0.79]\\n  tags: back(32) bottom(72) front(32) left(32) right(32) side(96) top(72)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1 unit=mm\\n- a: V=184 F=368 WT=ok NM=0 B=0 g=1 vol=0.247 bbox=[-0.44,-0.44,-0.39]..[0.44,0.44,0.39] size=[0.88,0.88,0.79]\\n  tags: back(32) bottom(72) front(32) left(32) right(32) side(96) top(72)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":4,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: line 1: | shell(): shell thickness exceeds part dimensions\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":5,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"ERR: line 1: | shell(): shell thickness exceeds part dimensions\",\"type\":\"text\"}],\"isError\":true}}",
+  "{\"id\":6,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1 unit=mm\\n- a: V=24 F=18 WT=ok NM=0 B=0 g=0 vol=0.424 bbox=[-0.50,-0.50,-0.50]..[0.50,0.50,0.50] size=[1.00,1.00,1.00]\\n  tags: back(1) bool:cavity(5) bottom(2) front(1) left(1) right(1) side(4) top(8)\\ndiff: a: vol +0.177 -> 0.424 | F -350\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":7,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1 unit=mm\\n- a: V=24 F=18 WT=ok NM=0 B=0 g=0 vol=0.424 bbox=[-0.50,-0.50,-0.50]..[0.50,0.50,0.50] size=[1.00,1.00,1.00]\\n  tags: back(1) bool:cavity(5) bottom(2) front(1) left(1) right(1) side(4) top(8)\",\"type\":\"text\"}],\"isError\":false}}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

@@ -1,0 +1,18 @@
+{
+ "answers": [
+  "{\"id\":0,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- p: V=1612 F=2512 WT=ok NM=0 B=0 g=25 vol=698.524 bbox=[-10.00,-10.00,-1.00]..[10.00,10.00,1.00] size=[20.00,20.00,2.00]\\n  tags: bevel(4) bottom(852) side(804) top(852)\\ndiff: +p (vol=698.524)\\nWARN: line 1 ('p'): bevel: top_rim skipped 25 hole rims; use between(top, sides) to bevel hole rims too\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK checkpoint 't' saved (parts=1, rev=r1)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- p: V=1884 F=3134 WT=ok NM=0 B=0 g=24 vol=752.463 bbox=[-10.00,-10.00,-3.00]..[10.00,10.00,3.00] size=[20.00,20.00,6.00]\\n  tags: bevel(4) bottom(991) side(1148) top(991)\\ndiff: p: vol +53.939 -> 752.463 | F +622\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK undo\\nOK [ms] parts=1\\n- p: V=1612 F=2512 WT=ok NM=0 B=0 g=25 vol=698.524 bbox=[-10.00,-10.00,-1.00]..[10.00,10.00,1.00] size=[20.00,20.00,2.00]\\n  tags: bevel(4) bottom(852) side(804) top(852)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":4,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- p: V=1884 F=3134 WT=ok NM=0 B=0 g=24 vol=752.463 bbox=[-10.00,-10.00,-3.00]..[10.00,10.00,3.00] size=[20.00,20.00,6.00]\\n  tags: bevel(4) bottom(991) side(1148) top(991)\\ndiff: p: vol +53.939 -> 752.463 | F +622\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":5,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK rolled back to 't'\\nOK [ms] parts=1\\n- p: V=1612 F=2512 WT=ok NM=0 B=0 g=25 vol=698.524 bbox=[-10.00,-10.00,-1.00]..[10.00,10.00,1.00] size=[20.00,20.00,2.00]\\n  tags: bevel(4) bottom(852) side(804) top(852)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":6,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- p: V=1884 F=3134 WT=ok NM=0 B=0 g=24 vol=752.463 bbox=[-10.00,-10.00,-3.00]..[10.00,10.00,3.00] size=[20.00,20.00,6.00]\\n  tags: bevel(4) bottom(991) side(1148) top(991)\\ndiff: p: vol +53.939 -> 752.463 | F +622\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":7,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK scene reset\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":8,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- p: V=1884 F=3134 WT=ok NM=0 B=0 g=24 vol=752.463 bbox=[-10.00,-10.00,-3.00]..[10.00,10.00,3.00] size=[20.00,20.00,6.00]\\n  tags: bevel(4) bottom(991) side(1148) top(991)\\ndiff: +p (vol=752.463)\\nWARN: line 1 ('p'): bevel: top_rim skipped 25 hole rims; use between(top, sides) to bevel hole rims too\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":9,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK lint: 0 findings\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":10,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- p: V=1884 F=3134 WT=ok NM=0 B=0 g=24 vol=752.463 bbox=[-10.00,-10.00,-3.00]..[10.00,10.00,3.00] size=[20.00,20.00,6.00]\\n  tags: bevel(4) bottom(991) side(1148) top(991)\\nsync: rev=r1 render=none export=none\",\"type\":\"text\"}],\"isError\":false}}"
+ ],
+ "exit": 0,
+ "files": [],
+ "messages": ""
+}

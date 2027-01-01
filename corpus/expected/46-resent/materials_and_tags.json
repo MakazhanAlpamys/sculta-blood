@@ -1,0 +1,15 @@
+{
+ "answers": [
+  "{\"id\":0,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- a: V=136 F=272 WT=ok NM=0 B=0 g=1 vol=6.439 bbox=[-1.00,-1.00,-1.00]..[1.00,1.00,1.00] size=[2.00,2.00,2.00]\\n  tags: back(2) bottom(68) front(2) left(2) right(2) side(128) top(68)\\ndiff: +a (vol=6.439)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- a: V=136 F=272 WT=ok NM=0 B=0 g=1 vol=6.439 bbox=[-1.00,-1.00,-1.00]..[1.00,1.00,1.00] size=[2.00,2.00,2.00]\\n  tags: back(2) bottom(68) front(2) left(2) right(2) side(128) top(68)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- a: V=136 F=272 WT=ok NM=0 B=0 g=1 vol=6.439 bbox=[-1.00,-1.00,-1.00]..[1.00,1.00,1.00] size=[2.00,2.00,2.00]\\n  tags: back(2) bottom(68) front(2) left(2) right(2) side(128) top(68)\\nOK exported 'a.glb' V=136 F=272 WT=ok NM=0 vol=6.439\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- a: V=72 F=144 WT=ok NM=0 B=0 g=1 vol=6.439 bbox=[-1.00,-1.00,-1.00]..[1.00,1.00,1.00] size=[2.00,2.00,2.00]\\n  tags: back(2) bottom(36) front(2) left(2) right(2) side(64) top(36)\\ndiff: a: vol +0.000 -> 6.439 | F -128\\nsync: rev=r4 render=none export=r3(stale)\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":4,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- a: V=72 F=144 WT=ok NM=0 B=0 g=1 vol=6.439 bbox=[-1.00,-1.00,-1.00]..[1.00,1.00,1.00] size=[2.00,2.00,2.00]\\n  tags: back(2) bottom(36) front(2) left(2) right(2) side(64) top(36)\\nsync: rev=r5 render=none export=r3(stale)\\nOK exported 'a.glb' V=72 F=144 WT=ok NM=0 vol=6.439\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":5,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- a: V=72 F=144 WT=ok NM=0 B=0 g=1 vol=6.439 bbox=[-1.00,-1.00,-1.00]..[1.00,1.00,1.00] size=[2.00,2.00,2.00]\\n  tags: back(2) bottom(36) front(2) left(2) right(2) side(64) top(36)\\nsync: rev=r5 render=none export=r5(ok)\",\"type\":\"text\"}],\"isError\":false}}"
+ ],
+ "exit": 0,
+ "files": [
+  "a.glb"
+ ],
+ "messages": ""
+}

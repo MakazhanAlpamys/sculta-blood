@@ -14,7 +14,7 @@ struct Server {
     has_warned: bool
 }
 
-fn new_server() -> Server { Server { scene: Scene.new(), roots: [], folder: .None, journal: .None, calls: 0, failed_last: false, has_warned: false } }
+fn new_server() -> Server { Server { scene: Scene { memory: Memory.new(true), ..Scene.new() }, roots: [], folder: .None, journal: .None, calls: 0, failed_last: false, has_warned: false } }
 
 /// The values of the option `flag`, written as `--flag VALUE` or `--flag=VALUE`. One without a value
 /// answers `None`.

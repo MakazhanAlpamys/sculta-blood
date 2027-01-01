@@ -130,8 +130,11 @@ fn Eval.pipe_op(mut e: Eval, op: str, move target: Val, a: Args, line: u64, pair
 
 fn Eval.pipe_step(mut e: Eval, op: str, id: u32, a: Args, line: u64) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
     a.check(pipe_rule(op))?
+    let step = e.scene.step_of(op, id, a, "$line ${a.ctx} ${e.target}")
+    if step is .Some(p) && e.scene.recall(p) is .Some(m) { return .Mesh(e.scene.meshes.put(move m)) }
     let op_id = if op is "move" | "translate" | "align_z0" | "mat" | "material" { 0 } else { e.scene.next_op() }
     let made = if op is "add" | "union" | "cut" | "sub" | "diff" | "intersect" { e.apply_boolean(op, id, a, op_id)? } else { e.change(op, id, a, op_id, line)? }
+    if step is .Some(p) && e.nested is .None { e.scene.remember(p, made) }
     .Mesh(e.scene.meshes.put(move made))
 }
 

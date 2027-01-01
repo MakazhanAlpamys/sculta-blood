@@ -185,6 +185,8 @@ struct PlacedPart {
     box: Bounds
     /// The placed mesh and its triangles, made when they are needed.
     solid: Option<Solid>
+    /// Stands for the mesh and its place in the memory of a session.
+    print: Option<Fingerprint> = .None
 }
 
 struct Solid {
@@ -198,13 +200,19 @@ fn Scene.solid_of(s: Scene, b: PlacedPart) -> Solid {
     Solid { mesh: move mesh, block: Block.new(move panels, b.box) }
 }
 
-/// How `a` and `b` meet, where gaps below `small` count as near.
-fn meeting_of(mut a: Solid, mut b: Solid, small: f64, scale: f64) -> (Meeting, f64) needs { Libm } {
+/// How `a` and `b` meet, where gaps below `small` count as near. The distance between parts that
+/// are further apart is exact only if `is_exact`.
+fn meeting_of(mut a: Solid, mut b: Solid, small: f64, scale: f64, is_exact: bool) -> (Meeting, f64) needs { Libm } {
     let box_a = a.block.box
     let box_b = b.block.box
     let touch = (1e-5 * box_a.size().length().max(box_b.size().length()).max(1e-12)).min(1e-5)
-    let has_index = b.block.panels.len() > 24 && a.block.panels.len() > 8
-    let sq = smallest_gap(a.block.panels, b.block.panels, if has_index { .Some(b.block.tree.clone()) } else { .None }, box_b).sq
+    let sq: f64 = 0.0
+    if a.block.panels.len() > 24 && b.block.panels.len() > 24 {
+        let limit = (small * small).max(touch * touch)
+        sq = a.block.gap_sq(b.block, if is_exact || !limit.is_finite() { INF } else { std.f64.from_bits(limit.to_bits() + 2) }, touch * touch)
+    } else {
+        sq = smallest_gap(a.block.panels, b.block.panels, if b.block.panels.len() > 24 && a.block.panels.len() > 8 { .Some(b.block.tree.clone()) } else { .None }, box_b).sq
+    }
     let meets = sq < touch * touch
     if !meets && sq.is_finite() && box_a.overlaps(box_b, 0.0) {
         meets = a.mesh.has_piece_within(b.block.panels, box_b) || b.mesh.has_piece_within(a.block.panels, box_a)
@@ -233,7 +241,7 @@ fn Scene.meeting(s: Scene, mut bodies: Vec<PlacedPart>, i: u64, k: u64, o: LintO
     if apart > small * small { return (.Apart, apart.sqrt()) }
     let a = bodies[i].solid.take() ?? s.solid_of(bodies[i])
     let b = bodies[k].solid.take() ?? s.solid_of(bodies[k])
-    let found = meeting_of(mut a, mut b, small, scale)
+    let found = meeting_of(mut a, mut b, small, scale, o.lists_apart)
     bodies[i].solid = .Some(move a)
     bodies[k].solid = .Some(move b)
     found
@@ -312,7 +320,7 @@ fn Scene.bodies(s: Scene) -> Vec<PlacedPart> {
 }
 
 /// Look for shapes that are probably mistakes, and for parts that overlap or almost touch.
-fn Scene.lint(s: Scene, o: LintOptions) -> LintReport needs { Libm } {
+fn Scene.lint(mut s: Scene, o: LintOptions) -> LintReport needs { Libm } {
     let out = Vec.new<Finding>()
     if s.state.is_shifted { out.push(warning("SCULTA_BOOLEAN_APPROXIMATE", "scene", "A Boolean used a shifted tool. Its displacement does not bound the output error.")) }
     for text in s.ridges { out.push(warning("SUBSURF_SEAM_WRINKLE", "scene", text)) }
@@ -354,7 +362,7 @@ fn Scene.lint(s: Scene, o: LintOptions) -> LintReport needs { Libm } {
     })
     let relations = Vec.new<Relation>()
     for (i, k) in pairs.list {
-        let (meeting, distance) = s.meeting(mut bodies, i, k, o)
+        let (meeting, distance) = s.known_meeting(mut bodies, i, k, o)
         let a = bodies[i].name.clone()
         let b = bodies[k].name.clone()
         let intents = s.meshes.at(bodies[i].mesh).intents | s.meshes.at(bodies[k].mesh).intents

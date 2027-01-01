@@ -11,7 +11,7 @@ With --resize the parts of a script are made much larger or smaller and then cha
 With --bits they are made 1e11 times as large at the end, so that the files, which have 32-bit
 numbers or six decimals, show every bit of the coordinates.
 The kind `mistakes` damages scripts to compare messages, and `sessions` sends random calls to both
-MCP servers. `conversions` runs random `convert` and
+MCP servers, and `edits` sends them one script many times with small changes. `conversions` runs random `convert` and
 `inspect` commands on random models. The kind `models` writes files with `models.py` and loads them.
 Scripts that differ are kept in the folder that is printed at the end.
 """
@@ -627,6 +627,49 @@ def sessions(r):
         out.append(json.dumps({"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": name, "arguments": arguments}}, ensure_ascii=r.random() < 0.5))
     return "\n".join(out) + "\n"
 
+def edits(r):
+    """A session that sends one script again and again, with small changes, as an agent does."""
+    kinds = r.choices([booleans, reshape, hollow, bevel, warps, remakes, bisect, coats, unwraps, rounds, assembly, exports], k=r.randint(1, 3))
+    lines = [line for kind in kinds for line in kind(r).splitlines() if not line.startswith("#")]
+    out = []
+    def send(name, arguments):
+        out.append(json.dumps({"jsonrpc": "2.0", "id": len(out), "method": "tools/call", "params": {"name": name, "arguments": arguments}}))
+    def changed():
+        now, way = list(lines), r.random()
+        at = r.randrange(len(now)) if now else 0
+        if way < 0.3 or not now:
+            pass
+        elif way < 0.5:
+            found = list(re.finditer(r"(?<![\w.\"#])\d+(\.\d+)?(?![\w.])", now[at]))
+            if found:
+                m = r.choice(found)
+                now[at] = now[at][:m.start()] + str(round(float(m[0]) * r.choice([1, 1.1, 2]), 3)).removesuffix(".0") + now[at][m.end():]
+        elif way < 0.6:
+            del now[at]
+        elif way < 0.75:
+            now.insert(at, r.choice(['z0 = box(1, 2, 3) | bevel("sharp", 0.1)', "z0 = sphere(1) | cut(box(1, 1, 3))", 'z0 = box(1, 1, 1) | mat("#ff8800")', "smooth(20)", 'pivot("min")', 'units("mm")', "chord_tol(0.01)"]))
+        elif way < 0.9:
+            names = re.findall(r"^([a-z]\w*) = ", "\n".join(now), re.M) or ["a"]
+            now.append(r.choice(names) + " | " + r.choice(['bevel("sharp", 0.02)', "cut(box(0.3, 9, 0.3))", "add(box(0.3, 9, 0.3))", "shell(0.05)", "subdiv(1)", 'mat("#336699") | cut(cyl(0.2, 9))', "move(1, 2, 3) | cut(sphere(0.5))", 'intent("seated") | add(box(1, 1, 1))']))
+        else:
+            now = now[:at + 1]
+        if r.random() < 0.3:
+            lines[:] = now
+        return "\n".join(now) + "\n"
+    for _ in range(r.randint(3, 9)):
+        way = r.random()
+        if way < 0.72:
+            found = {"code": changed()}
+            if r.random() < 0.15: found["strict"] = False
+            if r.random() < 0.3: found["out"] = [r.choice(["a", "b"]) + r.choice([".glb", ".glb", ".step", ".3mf", ".obj", ".ply"])]
+            if r.random() < 0.3: found["scene"] = True
+            send("eval", found)
+        elif way < 0.82:
+            send("inspect", r.choice([{"lint": True}, {"lint": True}, {}]))
+        else:
+            send("tx", r.choice([{"action": "reset"}, {"action": "reset"}, {"action": "undo"}, {"action": "checkpoint", "tag": "t"}, {"action": "rollback", "tag": "t"}]))
+    return "\n".join(out) + "\n"
+
 def models(r):
     """A model file in one of the formats and a script that loads it."""
     kind = r.choice(["glb", "glb", "glb", "gltf", "obj", "stl", "ply", "ply", "off", "3mf", "3mf", "dxf", "dxf", "svg", "svg", "dae", "dae", "amf", "amf", "x3d", "x3d", "wrl", "wrl", "vox", "usda", "usda", "usdz", "fbx", "fbx", "fbx"])
@@ -944,7 +987,10 @@ def check(script):
     return want["exit"], out
 
 KINDS = {"models": models, "rounds": rounds, "cameras": cameras, "compact": compact, "profiles": profiles, "blueprints": blueprints, "unwraps": unwraps, "booleans": booleans, "reshape": reshape, "hollow": hollow, "bevel": bevel, "forms": forms, "sketches": sketches, "curves": curves, "warps": warps, "remakes": remakes, "drawings": drawings, "queries": queries, "fits": fits, "exports": exports, "coats": coats, "bisect": bisect,
-         "assembly": assembly, "mistakes": mistakes, "sessions": sessions, "conversions": conversions, "journals": journals}
+         "assembly": assembly, "mistakes": mistakes, "sessions": sessions, "edits": edits, "conversions": conversions, "journals": journals}
+
+# The kinds that talk to the MCP servers.
+SESSIONS = (sessions, edits)
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
@@ -954,7 +1000,7 @@ def main():
     folder = pathlib.Path(tempfile.mkdtemp(prefix="sculta-fuzz-"))
     scripts = []
     for seed in range(first, first + count):
-        path = folder / f"{args[0]}{seed}.{'jsonl' if kind is sessions else 'sculta'}"
+        path = folder / f"{args[0]}{seed}.{'jsonl' if kind in SESSIONS else 'sculta'}"
         made = kind(random.Random(seed))
         if RESIZE and kind not in (*COMMANDS, compact):
             made = resized(made, random.Random(seed))
@@ -979,7 +1025,7 @@ def main():
                 shutil.rmtree(path.parent)
             else:
                 path.unlink()
-    ran = "" if kind in (sessions, *COMMANDS) else f", {solids} scripts run without an error"
+    ran = "" if kind in (*SESSIONS, *COMMANDS) else f", {solids} scripts run without an error"
     print(f"\n{count - failed}/{count} match{ran}, {len(parity.WRITTEN)} files compared" + (f"; the others are in {folder}" if failed else ""))
     if not failed:
         folder.rmdir()

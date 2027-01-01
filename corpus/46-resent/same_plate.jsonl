@@ -1,0 +1,6 @@
+{"jsonrpc": "2.0", "id": 0, "method": "tools/call", "params": {"name": "eval", "arguments": {"code": "p = box(20, 20, 2) | cut(cyl(0.8, 5), at=[(x * 4 - 8, y * 4 - 8, 0) for x in range(5) for y in range(5)]) | bevel(\"top_rim\", 0.2)\n"}}}
+{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "eval", "arguments": {"code": "p = box(20, 20, 2) | cut(cyl(0.8, 5), at=[(x * 4 - 8, y * 4 - 8, 0) for x in range(5) for y in range(5)]) | bevel(\"top_rim\", 0.2)\n"}}}
+{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "eval", "arguments": {"code": "p = box(20, 20, 2) | cut(cyl(0.8, 5), at=[(x * 4 - 8, y * 4 - 8, 0) for x in range(5) for y in range(5)]) | bevel(\"top_rim\", 0.2)\n"}}}
+{"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "inspect", "arguments": {}}}
+{"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "eval", "arguments": {"code": "p = box(20, 20, 2) | cut(cyl(0.8, 5), at=[(x * 4 - 8, y * 4 - 8, 0) for x in range(5) for y in range(5)]) | bevel(\"top_rim\", 0.2)\n", "out": ["p.glb"]}}}
+{"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "eval", "arguments": {"code": "p = box(20, 20, 2) | cut(cyl(0.8, 5), at=[(x * 4 - 8, y * 4 - 8, 0) for x in range(5) for y in range(5)]) | bevel(\"top_rim\", 0.2)\n", "out": ["p.glb"]}}}

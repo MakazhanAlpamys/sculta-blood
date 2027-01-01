@@ -1,0 +1,15 @@
+{
+ "answers": [
+  "{\"id\":0,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- p: V=1612 F=2512 WT=ok NM=0 B=0 g=25 vol=698.524 bbox=[-10.00,-10.00,-1.00]..[10.00,10.00,1.00] size=[20.00,20.00,2.00]\\n  tags: bevel(4) bottom(852) side(804) top(852)\\ndiff: +p (vol=698.524)\\nWARN: line 1 ('p'): bevel: top_rim skipped 25 hole rims; use between(top, sides) to bevel hole rims too\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- p: V=1612 F=2512 WT=ok NM=0 B=0 g=25 vol=698.524 bbox=[-10.00,-10.00,-1.00]..[10.00,10.00,1.00] size=[20.00,20.00,2.00]\\n  tags: bevel(4) bottom(852) side(804) top(852)\\nWARN: line 1 ('p'): bevel: top_rim skipped 25 hole rims; use between(top, sides) to bevel hole rims too\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- p: V=1612 F=2512 WT=ok NM=0 B=0 g=25 vol=698.524 bbox=[-10.00,-10.00,-1.00]..[10.00,10.00,1.00] size=[20.00,20.00,2.00]\\n  tags: bevel(4) bottom(852) side(804) top(852)\\nWARN: line 1 ('p'): bevel: top_rim skipped 25 hole rims; use between(top, sides) to bevel hole rims too\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- p: V=1612 F=2512 WT=ok NM=0 B=0 g=25 vol=698.524 bbox=[-10.00,-10.00,-1.00]..[10.00,10.00,1.00] size=[20.00,20.00,2.00]\\n  tags: bevel(4) bottom(852) side(804) top(852)\\nsync: rev=r3 render=none export=none\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":4,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- p: V=1612 F=2512 WT=ok NM=0 B=0 g=25 vol=698.524 bbox=[-10.00,-10.00,-1.00]..[10.00,10.00,1.00] size=[20.00,20.00,2.00]\\n  tags: bevel(4) bottom(852) side(804) top(852)\\nWARN: line 1 ('p'): bevel: top_rim skipped 25 hole rims; use between(top, sides) to bevel hole rims too\\nOK exported 'p.glb' V=1612 F=2512 WT=ok NM=0 vol=698.524\",\"type\":\"text\"}],\"isError\":false}}",
+  "{\"id\":5,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"OK [ms] parts=1\\n- p: V=1612 F=2512 WT=ok NM=0 B=0 g=25 vol=698.524 bbox=[-10.00,-10.00,-1.00]..[10.00,10.00,1.00] size=[20.00,20.00,2.00]\\n  tags: bevel(4) bottom(852) side(804) top(852)\\nWARN: line 1 ('p'): bevel: top_rim skipped 25 hole rims; use between(top, sides) to bevel hole rims too\\nsync: rev=r5 render=none export=r4(stale)\\nOK exported 'p.glb' V=1612 F=2512 WT=ok NM=0 vol=698.524\",\"type\":\"text\"}],\"isError\":false}}"
+ ],
+ "exit": 0,
+ "files": [
+  "p.glb"
+ ],
+ "messages": ""
+}

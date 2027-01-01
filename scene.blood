@@ -168,6 +168,7 @@ pub struct Scene {
     disk: Disk
     /// The images that materials refer to. Rolling back leaves them here.
     pictures: Vec<Picture>
+    memory: Memory
 }
 
 const MAX_FACES: u64 = 200_000
@@ -209,6 +210,7 @@ pub fn Scene.new() -> Scene {
         max_faces: MAX_FACES
         disk: Disk.new()
         pictures: []
+        memory: Memory.new(false)
     }
 }
 
@@ -277,6 +279,11 @@ pub fn Scene.set_part(mut s: Scene, name: str, id: u32) needs { Libm } fails { F
 
 /// Turn a mesh right side out, check it, and keep it. `what` names it in messages.
 fn Scene.admit(mut s: Scene, name: str, id: u32, what: str) -> (u32, Stats) needs { Libm } fails { Fault } {
+    let print = s.check_print(id)
+    if print is .Some(k) && s.memory.checks.lookup(k) is .Some(stats) {
+        s.accept(id)
+        return (id, stats)
+    }
     let stats = s.meshes.at(id).stats()
     let place = id
     if stats.boundary_edges == 0 && stats.signed_volume < 0.0 {
@@ -287,11 +294,20 @@ fn Scene.admit(mut s: Scene, name: str, id: u32, what: str) -> (u32, Stats) need
     }
     if s.strict {
         if flaw_of(s.meshes.at(place), stats, what, s.meshes.apart[place.to_u64()]) is .Some(why) { fail Fault { msg: broken_promise(name, why), strict: true } }
-        s.meshes.items[place.to_u64()].is_clear = true
-        s.meshes.apart[place.to_u64()] = true
     }
-    s.meshes.named[place.to_u64()] = true
+    s.accept(place)
+    if print is .Some(k) && place == id { s.remember_check(k, stats) }
     (place, move stats)
+}
+
+/// Give a mesh that has passed its checks to a name.
+fn Scene.accept(mut s: Scene, id: u32) {
+    let i = id.to_u64()
+    if s.strict {
+        s.meshes.items[i].is_clear = true
+        s.meshes.apart[i] = true
+    }
+    s.meshes.named[i] = true
 }
 
 const OVERLAP_HINT: str = "Split the shells into separate parts or use union=true with mirror, array or radial."

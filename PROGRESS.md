@@ -11,7 +11,7 @@ State of the Blood rewrite of Sculta v0.6.0. Read this first, then `git log`.
 | 3. GLB, STL, OBJ | done, the files are equal byte for byte |
 | 4. PNG preview | done, all pixels are equal |
 | 5. lint, spec, MCP | done, see its list of known differences |
-| 6. The rest | in work: the rest of the language of `spec` first, see its section |
+| 6. The rest | done, except what was not planned (CAD suite, print, FEM, sheet metal, server, WASM), see its section |
 
 ## Spike (`spike/`)
 `cd spike && blood build -o spike.exe && ./spike.exe`. The same work in Rust (`-O`, overflow checks on, x86-64-v3) for comparison:
@@ -197,8 +197,6 @@ Known differences:
   in sculta-blood yet". `doctor` is refused with exit code 2.
 - With `--root` we also refuse `a.stl:stream` and take `C:a.stl` relative to the first root folder.
 - If the program itself crashes in a tool call, the server ends. Upstream catches that and answers with an error.
-- Upstream remembers finished operations (32 MB), so a script that is sent again with a small change only redoes what
-  changed. We run it again completely, see the table.
 - Messages of the operating system are worded as on Unix ("No such file or directory"); upstream shows those of Windows.
 
 Speed (wall time in ms, best of 3 to 5 runs, upstream uses several threads):
@@ -213,7 +211,10 @@ Speed (wall time in ms, best of 3 to 5 runs, upstream uses several threads):
 | session: 20 changed plates with 81 holes | 694 | 1206 |
 | session: 9 previews | 119 | 184 |
 | session: 20,000 pings | 51 | 65 |
-| session: the same plate sent 30 times | 73 | 1787 |
+| session: the same plate sent 30 times | 150 | 185 |
+| session: a plate and two other parts, sent 30 times with a change at the end | 178 | 232 |
+| session: the same with a change at the start | 189 | 237 |
+| session: 60 scripts with balls in balls, 30 MB of results | 1997 | 3193 |
 
 ## Phase 6
 The owner wants the work to go on without stops. Order: the operations of `spec` that are missing, then UV and
@@ -313,6 +314,15 @@ Done, with corpus folder and kind of `fuzz.py`:
 - `fuzz.py --bits` makes every part 1e11 times as large at the end, so that the files show all bits of the coordinates (GLB has
   32-bit numbers and OBJ six decimals, which hid the above). 4000 scripts of 19 kinds: no difference.
 
+- A session remembers up to 32 MB of finished operations, as upstream does (`46-resent`, `edits`): `memory` describes all that
+  goes into an operation with 128 bits (`Fingerprint`) and keeps what came out, with its messages. The numbers of operations in
+  faces (`Face.op`) go up through a session, so only their order is described, and they are translated when a result is used
+  again. Checked parts and pairs of parts in `lint` are remembered, too. Only `mcp` does this, where it can help. 10,000 random
+  sessions of `edits` (one script, sent again and again with changes): no difference but one that was older. After a script
+  that failed, `lint` still has to report the wrinkles of its `subsurf`.
+- `lint` looks for the distance of two parts in two trees at once (`Block.gap_sq`), and only as far as it matters, as upstream
+  does. With parts inside each other this is up to 40 times as fast as before.
+
 Known differences of phase 6:
 - Booleans of parts that are 1e13 times as large as their thinnest side or as the tool: one program may refuse the result as
   lost where the other returns it (4 of 400 scripts made for this case). Coordinates have no digits left there.
@@ -331,5 +341,5 @@ leaves them in shows in answers: the closest points of `clearance` and the numbe
 ## Notes on upstream
 - `docs/upstream-boolean-map.md`: call map of `boolean.rs`, made by a small model. Check a line before relying on it.
 - `corpus/expected` compares exact counts of vertices, edges, faces, triangles and tags. The boolean kernel therefore has to be ported step by step, not only be correct.
-- Upstream's op cache, buffer pools and threads only save time. We leave them out. Its certificates (what is known about a
+- Upstream's buffer pools and threads only save time. We leave them out. Its certificates (what is known about a
   mesh) can change an answer, so `Mesh.is_clear` follows them.

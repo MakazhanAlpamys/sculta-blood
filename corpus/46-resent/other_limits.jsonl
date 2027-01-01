@@ -1,0 +1,8 @@
+{"jsonrpc": "2.0", "id": 0, "method": "tools/call", "params": {"name": "eval", "arguments": {"code": "a = box(1, 1, 1) | subdiv(2) | cut(cyl(0.2, 3))\n"}}}
+{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "eval", "arguments": {"code": "units(\"mm\")\na = box(1, 1, 1) | subdiv(2) | cut(cyl(0.2, 3))\n"}}}
+{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "eval", "arguments": {"code": "chord_tol(0.001)\na = box(1, 1, 1) | subdiv(2) | cut(cyl(0.2, 3))\n"}}}
+{"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "eval", "arguments": {"code": "a = box(1, 1, 1) | subdiv(2) | cut(cyl(0.2, 3))\n"}}}
+{"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "eval", "arguments": {"code": "a = box(1, 1, 1) | shell(0.6)\n", "strict": false}}}
+{"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "eval", "arguments": {"code": "a = box(1, 1, 1) | shell(0.6)\n"}}}
+{"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "eval", "arguments": {"code": "a = box(1, 1, 1) | shell(0.1)\n", "strict": false}}}
+{"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "eval", "arguments": {"code": "a = box(1, 1, 1) | shell(0.1)\n"}}}

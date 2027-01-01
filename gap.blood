@@ -180,6 +180,71 @@ fn smallest_gap(a: [Panel], b: [Panel], index: Option<Bvh>, box: Bounds) -> Clos
     best
 }
 
+/// A piece of a tree: an inner node, or a leaf with `count` entries from `first`.
+@derive(Copy)
+struct Branch {
+    first: u32
+    count: u32 = 0
+    box: Bounds
+}
+
+/// Branches of two trees, and a lower bound on the squared distance between them.
+@derive(Copy)
+struct Couple {
+    least: f64
+    a: Branch
+    b: Branch
+}
+
+/// The closest couple is the greatest.
+impl std.Ord for Couple {
+    fn cmp(a: Couple, b: Couple) -> Ordering { if a.least < b.least { .Greater } else if a.least > b.least { .Less } else { .Equal } }
+    fn unordered(v: Couple) -> bool { false }
+}
+
+fn Bounds.extent(b: Bounds) -> f64 { b.max.x - b.min.x + (b.max.y - b.min.y) + (b.max.z - b.min.z) }
+
+/// The squared distances from `b` to the children of a node.
+@inline
+fn BvhNode.gaps_sq(n: BvhNode, b: Bounds) -> [f64; 4] {
+    let none = std.simd.f64x4.splat(0.0)
+    let x = std.simd.f64x4.max(std.simd.f64x4.max(std.simd.f64x4.from_array(n.lo_x) - std.simd.f64x4.splat(b.max.x), std.simd.f64x4.splat(b.min.x) - std.simd.f64x4.from_array(n.hi_x)), none)
+    let y = std.simd.f64x4.max(std.simd.f64x4.max(std.simd.f64x4.from_array(n.lo_y) - std.simd.f64x4.splat(b.max.y), std.simd.f64x4.splat(b.min.y) - std.simd.f64x4.from_array(n.hi_y)), none)
+    let z = std.simd.f64x4.max(std.simd.f64x4.max(std.simd.f64x4.from_array(n.lo_z) - std.simd.f64x4.splat(b.max.z), std.simd.f64x4.splat(b.min.z) - std.simd.f64x4.from_array(n.hi_z)), none)
+    // A little less, so that rounding cannot hide a leaf.
+    std.simd.f64x4.to_array((x * x + y * y + z * z) * std.simd.f64x4.splat(1.0 - 1e-12))
+}
+
+/// The smallest squared distance between two surfaces if it is below `limit`, or else `limit`. Any
+/// distance below `enough` will do as an answer.
+fn Block.gap_sq(a: Block, b: Block, limit: f64, enough: f64) -> f64 {
+    let best = Closest { sq: limit, a: ZERO, b: ZERO }
+    if a.tree.nodes.is_empty() || b.tree.nodes.is_empty() { return limit }
+    let queue = std.BinaryHeap.new<Couple>()
+    queue.push(Couple { least: a.tree.root.gap_sq(b.tree.root), a: Branch { first: 0, box: a.tree.root }, b: Branch { first: 0, box: b.tree.root } })
+    while queue.pop() is .Some(c) {
+        if c.least >= best.sq { break }
+        if c.a.count > 0 && c.b.count > 0 {
+            for i in c.a.first..c.a.first + c.a.count {
+                let s = a.panels[a.tree.order[i.to_u64()].to_u64()]
+                for k in c.b.first..c.b.first + c.b.count {
+                    if best.lower(s, b.panels[b.tree.order[k.to_u64()].to_u64()]) || best.sq < enough { return best.sq }
+                }
+            }
+            continue
+        }
+        let opens_a = c.b.count > 0 || (c.a.count == 0 && c.a.box.extent() >= c.b.box.extent())
+        let n = if opens_a { a.tree.nodes[c.a.first.to_u64()] } else { b.tree.nodes[c.b.first.to_u64()] }
+        let least = n.gaps_sq(if opens_a { c.b.box } else { c.a.box })
+        for lane in 0..4 {
+            if n.first[lane] == NONE || least[lane] >= best.sq { continue }
+            let child = Branch { first: n.first[lane], count: n.count[lane], box: Bounds { min: v3(n.lo_x[lane], n.lo_y[lane], n.lo_z[lane]), max: v3(n.hi_x[lane], n.hi_y[lane], n.hi_z[lane]) } }
+            queue.push(if opens_a { Couple { least: least[lane], a: child, b: c.b } } else { Couple { least: least[lane], a: c.a, b: child } })
+        }
+    }
+    best.sq
+}
+
 /// Whether `p` is inside a closed surface.
 fn has_inside(panels: [Panel], p: V3) -> bool needs { Libm } {
     let sum: f64 = 0.0

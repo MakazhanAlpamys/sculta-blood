@@ -267,7 +267,9 @@ fn Server.travel(mut v: Server, args: Json) -> Answer needs { Libm } fails { Ref
         "reset" => {
             let max_faces = v.scene.max_faces
             let disk = v.scene.disk.clone()
+            let memory = std.mem.replace(mut v.scene.memory, Memory.new(false))
             v.scene = Scene.new()
+            v.scene.memory = move memory
             v.scene.max_faces = max_faces
             v.scene.disk = disk
             answer_of("OK scene reset")
