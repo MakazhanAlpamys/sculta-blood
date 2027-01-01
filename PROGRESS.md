@@ -279,6 +279,9 @@ Done, with corpus folder and kind of `fuzz.py`:
   (the sheet with its four views, sizes and labels of holes), `hidden` (which parts of a line are behind the model), `pdf` (the
   finished SVG as a page, as upstream does it), `dxf`. `parity.py` and `fuzz.py --files` now write a drawing of every script
   as SVG and PDF, and the model as DXF. 500 random sets of commands and 1150 random scripts: no byte differs.
+- Reading `.dxf` and `.svg`, `convert --extrude` and `--section` (`37-outlines`, `models`, `conversions`): `contour` (sections as
+  files, solids from outlines inside of each other), `read_dxf`, `read_svg`. 15,000 random files and 700 random sets of commands:
+  no difference. One known: after a number behind the `Z` of a path (`... Z 5 5`) upstream never returns; we end the path there.
 
 Known differences of phase 6:
 - The sign of a zero in the bounding box of `--json`, where some vertices have 0 and others -0 (8 of 6000 mirrored parts that

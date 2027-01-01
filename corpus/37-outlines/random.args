@@ -1,0 +1,13 @@
+# Random files
+convert random0.svg out.glb --extrude 2
+convert random1.dxf out.glb --extrude 2
+convert random2.svg out.glb --extrude 2
+convert random3.dxf out.glb --extrude 2
+convert random4.svg out.glb --extrude 2
+convert random5.dxf out.glb --extrude 2
+convert random6.svg out.glb --extrude 2
+convert random7.dxf out.glb --extrude 2
+convert random8.svg out.glb --extrude 2
+convert random9.dxf out.glb --extrude 2
+convert random10.svg out.glb --extrude 2
+convert random11.dxf out.glb --extrude 2

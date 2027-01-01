@@ -1,0 +1,236 @@
+namespace sculta
+
+/// A group of a DXF file: what it says, and its code.
+struct DxfGroup {
+    code: i64
+    text: str
+}
+
+/// A corner of a line, and how round the way to the next one is.
+@derive(Copy)
+struct DxfCorner {
+    at: P2
+    bulge: f64
+}
+
+/// What is drawn in a DXF file.
+struct DxfDrawing {
+    loops: Vec<Vec<P2>>
+    /// Lines that have to find each other.
+    sides: Vec<(P2, P2)>
+}
+
+/// The closed outlines in a DXF file as a solid of this height.
+fn read_dxf(bytes: [u8], height: f64) -> Mesh needs { Libm } fails { Fault } {
+    if bytes.len() > MAX_IMPORT { fail fault("DXF exceeds max size ($MAX_IMPORT bytes)") }
+    let text = std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => fail fault("DXF invalid UTF-8: ${utf8_error(bytes)}") }
+    let groups = dxf_groups(text)
+    let d = DxfDrawing { loops: [], sides: [] }
+    let is_drawing = false
+    let at: u64 = 0
+    while at < groups.len() {
+        let g = groups[at]
+        at += 1
+        if g.code == 2 && std.text.eq_ignore_ascii_case(g.text, "ENTITIES") { is_drawing = true }
+        if g.code != 0 { continue }
+        if std.text.eq_ignore_ascii_case(g.text, "ENDSEC") {
+            is_drawing = false
+            continue
+        }
+        if !is_drawing { continue }
+        let from = at
+        while at < groups.len() && groups[at].code != 0 { at += 1 }
+        let own = groups.view_of()[from..at]
+        match std.text.ascii_lower_str(g.text) {
+            "line" => d.sides.push((P2 { x: number_of(own, 10), y: number_of(own, 20) }, P2 { x: number_of(own, 11), y: number_of(own, 21) }))
+            "lwpolyline" => d.light_polyline(own)
+            "polyline" => {
+                let corners = Vec.new<DxfCorner>()
+                while at < groups.len() && std.text.eq_ignore_ascii_case(groups[at].text, "VERTEX") {
+                    let start = at + 1
+                    at = start
+                    while at < groups.len() && groups[at].code != 0 { at += 1 }
+                    let v = groups.view_of()[start..at]
+                    corners.push(DxfCorner { at: P2 { x: number_of(v, 10), y: number_of(v, 20) }, bulge: bulge_of(v) })
+                }
+                if at < groups.len() && std.text.eq_ignore_ascii_case(groups[at].text, "SEQEND") { at += 1 }
+                let closed = is_closed_line(own)
+                d.put_line(bent_line(corners, closed), closed)
+            }
+            "circle" => {
+                let r = number_of(own, 40)
+                if r.is_finite() && r > 1e-9 { d.loops.push(ellipse_outline(r, r, P2 { x: number_of(own, 10), y: number_of(own, 20) }, 32)) }
+            }
+            "arc" => d.arc(own)
+            _ => {}
+        }
+    }
+    for c in joined_sides(d.sides) { d.loops.push(c.clone()) }
+    solid_from_outlines(d.loops, height)?
+}
+
+/// The pairs of lines that make up a DXF file. Lines where a code should be and is not are skipped.
+fn dxf_groups(text: str) -> Vec<DxfGroup> {
+    let lines = text.split("\n")
+    if lines[lines.len() - 1].is_empty() { let _ = lines.pop() ?? "" }
+    let out = Vec.new<DxfGroup>()
+    let i: u64 = 0
+    while i + 1 < lines.len() {
+        let code = small_whole(bare(lines[i]))
+        i += 1
+        if code is .Some(n) {
+            out.push(DxfGroup { code: n, text: bare(lines[i]) })
+            i += 1
+        }
+    }
+    out
+}
+
+/// A whole number that fits in 32 bits.
+fn small_whole(s: str) -> Option<i64> {
+    if s.is_empty() { return .None }
+    let .Ok(n) = read_whole(std.bytes.of_str(s)) else { return .None }
+    if n >= -2_147_483_648 && n <= 2_147_483_647 { .Some(n) } else { .None }
+}
+
+fn DxfGroup.number(g: DxfGroup) -> Option<f64> {
+    let x = std.num.parse_f64(g.text) catch { std.Malformed { .. } => return .None }
+    .Some(x)
+}
+
+/// The last number with this code, or 0.
+fn number_of(groups: [DxfGroup], code: i64) -> f64 {
+    let out: f64 = 0.0
+    for g in groups {
+        if g.code == code && g.number() is .Some(x) { out = x }
+    }
+    out
+}
+
+fn bulge_of(groups: [DxfGroup]) -> f64 {
+    let out: f64 = 0.0
+    for g in groups {
+        if g.code == 42 && g.number() is .Some(x) && x.is_finite() { out = x }
+    }
+    out
+}
+
+fn is_closed_line(groups: [DxfGroup]) -> bool {
+    let out = false
+    for g in groups {
+        if g.code == 70 && small_whole(g.text) is .Some(n) { out = n & 1 == 1 }
+    }
+    out
+}
+
+fn DxfDrawing.light_polyline(mut d: DxfDrawing, own: [DxfGroup]) needs { Libm } {
+    let corners = Vec.new<DxfCorner>()
+    let x = Option<f64>.None
+    for g in own {
+        match g.code {
+            10 => if g.number() is .Some(n) { x = .Some(n) }
+            20 => {
+                if x is .Some(a) && g.number() is .Some(b) { corners.push(DxfCorner { at: P2 { x: a, y: b }, bulge: 0.0 }) }
+                x = .None
+            }
+            42 => if !corners.is_empty() && g.number() is .Some(b) && b.is_finite() { corners[corners.len() - 1].bulge = b }
+            _ => {}
+        }
+    }
+    let closed = is_closed_line(own)
+    let is_ring = closed || (corners.len() >= 4 && corners[corners.len() - 1].at.gap(corners[0].at) < 1e-4)
+    d.put_line(bent_line(corners, closed), is_ring)
+}
+
+/// Keep a line as an outline if it is one, or else as single sides.
+fn DxfDrawing.put_line(mut d: DxfDrawing, move p: Vec<P2>, is_ring: bool) {
+    if is_ring && p.len() >= 3 { return d.loops.push(p) }
+    for i in 1..p.len() { d.sides.push((p[i - 1], p[i])) }
+}
+
+fn DxfDrawing.arc(mut d: DxfDrawing, own: [DxfGroup]) needs { Libm } {
+    let r = number_of(own, 40)
+    if !(r.is_finite() && r > 1e-9) { return }
+    let c = P2 { x: number_of(own, 10), y: number_of(own, 20) }
+    let start = number_of(own, 50)
+    let span = number_of(own, 51) - start
+    if span <= 0.0 { span += 360.0 }
+    let steps = std.num.clamp(whole_steps(span / 10.0), 4, 64)
+    let last = c.on_ellipse(r, r, to_radians(start))
+    for k in 1..=steps {
+        let next = c.on_ellipse(r, r, to_radians(start + span * k.to_f64() / steps.to_f64()))
+        d.sides.push((last, next))
+        last = next
+    }
+}
+
+/// `x` rounded up as a count, at most 1000.
+fn whole_steps(x: f64) -> u64 { if x > 0.0 { x.ceil().min(1000.0).to_u64() } else { 0 } }
+
+/// A line through all corners, with arcs where it bulges.
+fn bent_line(corners: [DxfCorner], closed: bool) -> Vec<P2> needs { Libm } {
+    let out = Vec.new<P2>()
+    if corners.is_empty() { return out }
+    out.push(corners[0].at)
+    for i in 1..corners.len() { add_bulge(mut out, corners[i - 1], corners[i].at) }
+    if closed && corners.len() >= 2 { add_bulge(mut out, corners[corners.len() - 1], corners[0].at) }
+    out
+}
+
+/// Go on to `to`. The bulge is the tangent of a quarter of the angle of the arc.
+fn add_bulge(mut out: Vec<P2>, from: DxfCorner, to: P2) needs { Libm } {
+    let b = from.bulge
+    let p = from.at
+    if !b.is_finite() || b.abs() < 1e-6 { return out.push(to) }
+    let dx = to.x - p.x
+    let dy = to.y - p.y
+    let chord = Libm.hypot(dx, dy)
+    if chord < 1e-12 { return }
+    let angle = 4.0 * Libm.atan(b)
+    let r = chord * (1.0 + b * b) / (4.0 * b.abs())
+    let d = chord * (1.0 - b * b) / (4.0 * b)
+    let c = P2 { x: 0.5 * (p.x + to.x) + -dy / chord * d, y: 0.5 * (p.y + to.y) + dx / chord * d }
+    let start = Libm.atan2(p.y - c.y, p.x - c.x)
+    let steps = std.num.clamp(whole_steps(to_degrees(angle.abs()) / 10.0), 2, 48)
+    for k in 1..steps { out.push(c.on_ellipse(r, r, start + angle * k.to_f64() / steps.to_f64())) }
+    out.push(to)
+}
+
+/// Outlines from sides that touch each other, whichever way they run.
+fn joined_sides(sides: [(P2, P2)]) -> Vec<Vec<P2>> {
+    let near: f64 = 1e-4 * 1e-4
+    let used = Vec.filled<bool>(sides.len(), false)
+    let out = Vec.new<Vec<P2>>()
+    for start in 0..sides.len() {
+        if used[start] { continue }
+        used[start] = true
+        let (from, at) = sides[start]
+        let p: Vec<P2> = [from, at]
+        loop {
+            if p.len() >= 3 && at.gap_sq(from) <= near {
+                let _ = p.pop() ?? from
+                out.push(p)
+                break
+            }
+            let next = NO_LINK
+            for j in 0..sides.len() {
+                if used[j] { continue }
+                let (a, b) = sides[j]
+                if at.gap_sq(a) <= near {
+                    next = j
+                    at = b
+                    break
+                }
+                if at.gap_sq(b) <= near {
+                    next = j
+                    at = a
+                    break
+                }
+            }
+            if next == NO_LINK { break }
+            used[next] = true
+            p.push(at)
+        }
+    }
+    out
+}

@@ -91,6 +91,8 @@ sculta (Blood) - headless 3D modelling
   --merge                join all parts
   --repair               close holes and cracks and drop bad faces
   --ascii                write .stl and .ply as text
+  --extrude HEIGHT       how high the outlines in a .dxf or .svg file become (default 1)
+  --section Z            write only the outlines at this height into a .dxf or .svg file
 
   inspect also takes --yup and --no-yup, which say how the file lies
 

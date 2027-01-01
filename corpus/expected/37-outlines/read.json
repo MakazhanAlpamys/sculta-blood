@@ -1,0 +1,221 @@
+{
+ "exit": 2,
+ "runs": [
+  [
+   "convert plate.dxf out.glb",
+   0,
+   "OK [ms] dxf -> glb (m -> m, up z -> y) parts=1 V=144 F=224 WT=ok NM=0 B=0 size=[40.00,25.00,1.00] -> out.glb (11076 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert plate.dxf out.glb --extrude 3",
+   0,
+   "OK [ms] dxf -> glb (m -> m, up z -> y) parts=1 V=144 F=224 WT=ok NM=0 B=0 size=[40.00,25.00,3.00] -> out.glb (11076 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert slot.dxf out.glb --extrude -2.5",
+   0,
+   "OK [ms] dxf -> glb (m -> m, up z -> y) parts=1 V=152 F=228 WT=ok NM=0 B=0 size=[30.00,10.00,2.50] -> out.glb (11164 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert bulges.dxf out.glb",
+   0,
+   "OK [ms] dxf -> glb (m -> m, up z -> y) parts=1 V=112 F=62 WT=ok NM=0 B=0 size=[50.00,16.97,1.00] -> out.glb (9836 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert islands.dxf out.glb --json",
+   0,
+   "{\"boundary_edges\":0,\"bytes_written\":21256,\"elapsed_ms\":0,\"faces\":418,\"input\":\"islands.dxf\",\"input_format\":\"dxf\",\"non_manifold_edges\":0,\"ok\":true,\"output\":\"out.glb\",\"output_format\":\"glb\",\"part_names\":[\"islands\"],\"parts\":1,\"size\":[45.0,20.0,1.0],\"source_unit\":\"m\",\"source_up\":\"z\",\"target_unit\":\"m\",\"target_up\":\"y\",\"tris\":636,\"verts\":320,\"warnings\":[],\"watertight\":true}\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert open.dxf out.glb",
+   1,
+   "",
+   "ERR: import failed: no closed non-degenerate 2D contours found to extrude\n",
+   []
+  ],
+  [
+   "convert crossing.dxf out.glb",
+   0,
+   "OK [ms] dxf -> glb (m -> m, up z -> y) parts=1 V=128 F=68 WT=ok NM=0 B=0 size=[12.00,10.00,1.00] -> out.glb (9256 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert messy.dxf out.glb",
+   0,
+   "OK [ms] dxf -> glb (m -> m, up z -> y) parts=1 V=6 F=5 WT=ok NM=0 B=0 size=[4.00,3.00,1.00] -> out.glb (1892 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert badge.svg out.glb --extrude 5",
+   0,
+   "OK [ms] svg -> glb (m -> m, up z -> y) parts=1 V=144 F=214 WT=ok NM=0 B=0 size=[60.00,40.00,5.00] -> out.glb (15352 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert paths.svg out.glb",
+   0,
+   "OK [ms] svg -> glb (m -> m, up z -> y) parts=1 V=254 F=191 WT=ok NM=0 B=0 size=[80.52,55.00,1.00] -> out.glb (29524 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert groups.svg out.glb",
+   0,
+   "OK [ms] svg -> glb (m -> m, up z -> y) parts=1 V=86 F=51 WT=ok NM=0 B=0 size=[17.31,19.00,1.00] -> out.glb (8800 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert groups.svg out.glb --from-up y",
+   0,
+   "OK [ms] svg -> glb (m -> m, up y -> y) parts=1 V=86 F=51 WT=ok NM=0 B=0 size=[17.31,1.00,19.00] -> out.glb (8800 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert broken.svg out.glb",
+   0,
+   "OK [ms] svg -> glb (m -> m, up z -> y) parts=1 V=22 F=17 WT=ok NM=0 B=0 size=[25.00,5.00,1.00] -> out.glb (4160 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert nothing.svg out.glb",
+   1,
+   "",
+   "ERR: import failed: no closed non-degenerate 2D contours found to extrude\n",
+   []
+  ],
+  [
+   "convert unclosed.svg out.glb",
+   1,
+   "",
+   "ERR: import failed: unterminated XML tag '<rect'\n",
+   []
+  ],
+  [
+   "convert plate.dxf out.glb --from svg",
+   1,
+   "",
+   "ERR: import failed: no closed non-degenerate 2D contours found to extrude\n",
+   []
+  ],
+  [
+   "convert badge.svg out.glb --from dxf",
+   1,
+   "",
+   "ERR: import failed: no closed non-degenerate 2D contours found to extrude\n",
+   []
+  ],
+  [
+   "convert badge.svg out.glb --from-unit mm --to-unit in",
+   0,
+   "OK [ms] svg -> glb (mm -> in, up z -> y) parts=1 V=144 F=214 WT=ok NM=0 B=0 size=[2.36,1.57,0.04] -> out.glb (15812 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert badge.svg out.glb --extrude 0",
+   2,
+   "",
+   "ERR: --extrude requires a non-zero finite thickness (e.g. 5.0)\n",
+   []
+  ],
+  [
+   "convert badge.svg out.glb --extrude thick",
+   2,
+   "",
+   "ERR: --extrude requires a non-zero finite thickness (e.g. 5.0)\n",
+   []
+  ],
+  [
+   "convert badge.svg out.glb --extrude 1e-8",
+   1,
+   "",
+   "ERR: import failed: extrude2d height must be non-zero\n",
+   []
+  ],
+  [
+   "convert paths.svg -o a.stl,b.obj,c.ply --ascii",
+   0,
+   "OK [ms] svg -> stl (m -> m, up z -> z) parts=1 V=254 F=191 WT=ok NM=0 B=0 size=[80.52,55.00,1.00] -> a.stl (101168 B)\n   svg -> obj (m -> m, up z -> z) parts=1 V=254 F=191 WT=ok NM=0 B=0 size=[80.52,55.00,1.00] -> b.obj (17380 B)\n   svg -> ply (m -> m, up z -> z) parts=1 V=254 F=191 WT=ok NM=0 B=0 size=[80.52,55.00,1.00] -> c.ply (11096 B)\n",
+   "",
+   [
+    "a.stl",
+    "b.obj",
+    "c.ply"
+   ]
+  ],
+  [
+   "convert badge.svg badge.dxf",
+   0,
+   "OK [ms] svg -> dxf (m -> m, up z -> z) parts=1 V=144 F=214 WT=ok NM=0 B=0 size=[60.00,40.00,1.00] -> badge.dxf (36743 B)\n",
+   "",
+   [
+    "badge.dxf"
+   ]
+  ],
+  [
+   "convert badge.svg badge.dxf --section 0.5",
+   0,
+   "OK [ms] svg -> dxf (m -> m, up z -> z) parts=1 V=144 F=214 WT=ok NM=0 B=0 size=[60.00,40.00,1.00] -> badge.dxf (4078 B)\n",
+   "",
+   [
+    "badge.dxf"
+   ]
+  ],
+  [
+   "inspect plate.dxf",
+   0,
+   "OK [ms]\n- plate: V=144 F=224 WT=ok NM=0 B=0 g=3 vol=884.114 bbox=[0.00,0.00,0.00]..[40.00,25.00,1.00] size=[40.00,25.00,1.00]\n  tags: bottom(76) hole(68) side(4) top(76)\nfeatures(plate): size=[40.000,25.000,1.000] center=[20.000,12.500,0.500] sym=XZ wall_min=1.000 wall_p01=1.000 wall_med=1.000\n  planes(10) (top 6 of 10):\n    +z @ z=1.000 area=884.114 center=[20.000,12.566,1.000] span=[40.000,25.000,0.000]\n    -z @ z=0.000 area=884.114 center=[20.000,12.566,0.000] span=[40.000,25.000,0.000]\n    +y @ y=25.000 area=40.000 center=[20.000,25.000,0.500] span=[40.000,0.000,1.000]\n    -y @ y=0.000 area=40.000 center=[20.000,0.000,0.500] span=[40.000,0.000,1.000]\n    +x @ x=40.000 area=25.000 center=[40.000,12.500,0.500] span=[0.000,25.000,1.000]\n    -x @ x=0.000 area=25.000 center=[0.000,12.500,0.500] span=[0.000,25.000,1.000]\n  cylinders(2):\n    bore axis=+z r=4.000 d=8.000 h=1.000 center=[10.000,12.000,0.500] arc=360deg\n    bore axis=+z r=4.000 d=8.000 h=1.000 center=[30.000,12.000,0.500] arc=360deg\n",
+   "",
+   []
+  ],
+  [
+   "inspect badge.svg --json",
+   0,
+   "{\"elapsed_ms\":0,\"features\":{\"bbox_max\":[60.0,-0.0,1.0],\"bbox_min\":[0.0,-40.0,0.0],\"center\":[30.0,-20.0,0.5],\"cylinders\":[{\"arc_deg\":360.0,\"axis\":[0.0,0.0,1.0],\"axis_label\":\"+z\",\"center\":[15.0,-20.0,0.5],\"diameter\":16.0,\"face_count\":32,\"height\":1.0,\"kind\":\"bore\",\"radius\":8.0}],\"planes\":[{\"area\":1938.0261174658085,\"bbox_max\":[60.0,-0.0,1.0],\"bbox_min\":[0.0,-40.0,1.0],\"centroid\":[29.92268970683205,-19.999999999999993,1.0],\"face_count\":70,\"normal\":[0.0,0.0,1.0],\"offset\":1.0,\"orientation\":\"+z\",\"span\":[60.0,40.0,0.0]},{\"area\":1938.0261174658085,\"bbox_max\":[60.0,-0.0,0.0],\"bbox_min\":[0.0,-40.0,0.0],\"centroid\":[29.92268970683205,-19.999999999999993,0.0],\"face_count\":70,\"normal\":[-0.0,-0.0,-1.0],\"offset\":-0.0,\"orientation\":\"-z\",\"span\":[60.0,40.0,0.0]},{\"area\":60.0,\"bbox_max\":[60.0,-0.0,1.0],\"bbox_min\":[0.0,-0.0,0.0],\"centroid\":[30.0,0.0,0.5],\"face_count\":1,\"normal\":[0.0,1.0,0.0],\"offset\":0.0,\"orientation\":\"+y\",\"span\":[60.0,0.0,1.0]},{\"area\":60.0,\"bbox_max\":[60.0,-40.0,1.0],\"bbox_min\":[0.0,-40.0,0.0],\"centroid\":[30.0,-40.0,0.5],\"face_count\":1,\"normal\":[0.0,-1.0,0.0],\"offset\":40.0,\"orientation\":\"-y\",\"span\":[60.0,0.0,1.0]},{\"area\":40.0,\"bbox_max\":[60.0,-0.0,1.0],\"bbox_min\":[60.0,-40.0,0.0],\"centroid\":[60.0,-20.0,0.5],\"face_count\":1,\"normal\":[1.0,0.0,0.0],\"offset\":60.0,\"orientation\":\"+x\",\"span\":[0.0,40.0,1.0]},{\"area\":40.0,\"bbox_max\":[0.0,-0.0,1.0],\"bbox_min\":[0.0,-40.0,0.0],\"centroid\":[0.0,-20.0,0.5],\"face_count\":1,\"normal\":[-1.0,0.0,0.0],\"offset\":0.0,\"orientation\":\"-x\",\"span\":[0.0,40.0,1.0]},{\"area\":16.0,\"bbox_max\":[44.0,-18.0,1.0],\"bbox_min\":[40.0,-22.0,1.0],\"centroid\":[42.0,-20.0,1.0],\"face_count\":1,\"normal\":[0.0,0.0,1.0],\"offset\":1.0,\"orientation\":\"+z\",\"span\":[4.0,4.0,0.0]},{\"area\":16.0,\"bbox_max\":[44.0,-18.0,0.0],\"bbox_min\":[40.0,-22.0,0.0],\"centroid\":[42.0,-20.0,0.0],\"face_count\":1,\"normal\":[0.0,0.0,-1.0],\"offset\":0.0,\"orientation\":\"-z\",\"span\":[4.0,4.0,0.0]},{\"area\":4.0,\"bbox_max\":[44.0,-18.0,1.0],\"bbox_min\":[44.0,-22.0,0.0],\"centroid\":[44.0,-20.0,0.5],\"face_count\":1,\"normal\":[1.0,0.0,0.0],\"offset\":44.0,\"orientation\":\"+x\",\"span\":[0.0,4.0,1.0]},{\"area\":4.0,\"bbox_max\":[44.0,-18.0,1.0],\"bbox_min\":[40.0,-18.0,0.0],\"centroid\":[42.0,-18.0,0.5],\"face_count\":1,\"normal\":[0.0,1.0,0.0],\"offset\":-18.0,\"orientation\":\"+y\",\"span\":[4.0,0.0,1.0]},{\"area\":4.0,\"bbox_max\":[40.0,-18.0,1.0],\"bbox_min\":[40.0,-22.0,0.0],\"centroid\":[40.0,-20.0,0.5],\"face_count\":1,\"normal\":[-1.0,0.0,0.0],\"offset\":-40.0,\"orientation\":\"-x\",\"span\":[0.0,4.0,1.0]},{\"area\":4.0,\"bbox_max\":[44.0,-22.0,1.0],\"bbox_min\":[40.0,-22.0,0.0],\"centroid\":[42.0,-22.0,0.5],\"face_count\":1,\"normal\":[0.0,-1.0,0.0],\"offset\":22.0,\"orientation\":\"-y\",\"span\":[4.0,0.0,1.0]},{\"area\":2.344944503863004,\"bbox_max\":[44.34108386419354,-26.86549696282261,1.0],\"bbox_min\":[42.0,-27.0,0.0],\"centroid\":[43.17054193209677,-26.93274848141131,0.5],\"face_count\":1,\"normal\":[-0.05735872936686208,0.9983536328202642,0.0],\"offset\":-29.36461471955534,\"orientation\":\"+y\",\"span\":[2.3410838641935428,0.13450303717738876,1.0]},{\"area\":2.344944503863004,\"bbox_max\":[42.0,-26.86549696282261,1.0],\"bbox_min\":[39.65891613580646,-27.0,0.0],\"centroid\":[40.82945806790323,-26.932748481411306,0.5],\"face_count\":1,\"normal\":[0.05735872936686208,0.9983536328202642,0.0],\"offset\":-24.546481452738927,\"orientation\":\"+y\",\"span\":[2.3410838641935428,0.13450303717738876,1.0]},{\"area\":2.344944503863004,\"bbox_max\":[44.34108386419354,-13.0,1.0],\"bbox_min\":[42.0,-13.134503037177387,0.0],\"centroid\":[43.17054193209677,-13.067251518588694,0.5],\"face_count\":1,\"normal\":[-0.05735872936686134,-0.9983536328202645,0.0],\"offset\":10.569530593255262,\"orientation\":\"-y\",\"span\":[2.3410838641935428,0.13450303717738699,1.0]},{\"area\":2.3449445038629975,\"bbox_max\":[42.0,-13.0,1.0],\"bbox_min\":[39.658916135806464,-13.134503037177387,0.0],\"centroid\":[40.82945806790323,-13.067251518588694,0.5],\"face_count\":1,\"normal\":[0.05735872936686151,-0.9983536328202643,0.0],\"offset\":15.387663860071621,\"orientation\":\"-y\",\"span\":[2.3410838641935356,0.13450303717738699,1.0]}],\"size\":[60.0,40.0,1.0],\"surface_area\":4234.867736670802,\"symmetry\":[false,true,true],\"wall_thickness\":{\"median\":1.0000000000000002,\"min\":0.9999999999999941,\"p01\":0.9999999999999952,\"samples\":124}},\"invariants\":{\"bbox_max\":[60.0,-0.0,1.0],\"bbox_min\":[0.0,-40.0,0.0],\"boundary_edges\":0,\"components\":2,\"consistent_winding\":true,\"degenerate_faces\":0,\"edges\":358,\"euler\":0,\"faces\":214,\"genus\":2,\"nan_verts\":0,\"non_manifold_edges\":0,\"non_manifold_verts\":0,\"signed_volume\":1954.026117465805,\"size\":[60.0,40.0,1.0],\"surface_area\":4234.867736670802,\"tags\":{\"bottom\":71,\"hole\":64,\"side\":8,\"top\":71},\"tris\":288,\"verts\":144,\"volume\":1954.026117465805,\"watertight\":true},\"ok\":true,\"part\":\"badge\",\"text\":\"OK [ms]\\n- badge: V=144 F=214 WT=ok NM=0 B=0 g=2 vol=1954.026 bbox=[0.00,-40.00,0.00]..[60.00,-0.00,1.00] size=[60.00,40.00,1.00]\\n  tags: bottom(71) hole(64) side(8) top(71)\\nfeatures(badge): size=[60.000,40.000,1.000] center=[30.000,-20.000,0.500] sym=YZ wall_min=1.000 wall_p01=1.000 wall_med=1.000\\n  planes(16) (top 6 of 16):\\n    +z @ z=1.000 area=1938.026 center=[29.923,-20.000,1.000] span=[60.000,40.000,0.000]\\n    -z @ z=0.000 area=1938.026 center=[29.923,-20.000,0.000] span=[60.000,40.000,0.000]\\n    +y @ y=0.000 area=60.000 center=[30.000,0.000,0.500] span=[60.000,0.000,1.000]\\n    -y @ y=-40.000 area=60.000 center=[30.000,-40.000,0.500] span=[60.000,0.000,1.000]\\n    +x @ x=60.000 area=40.000 center=[60.000,-20.000,0.500] span=[0.000,40.000,1.000]\\n    -x @ x=0.000 area=40.000 center=[0.000,-20.000,0.500] span=[0.000,40.000,1.000]\\n  cylinders(1):\\n    bore axis=+z r=8.000 d=16.000 h=1.000 center=[15.000,-20.000,0.500] arc=360deg\",\"unit\":\"m\"}\n",
+   "",
+   []
+  ]
+ ]
+}

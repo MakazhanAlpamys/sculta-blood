@@ -1,0 +1,166 @@
+{
+ "exit": 2,
+ "runs": [
+  [
+   "convert part.sculta a.dxf --section 0",
+   0,
+   "OK [ms] sculta -> dxf (m -> m, up z -> z) parts=2 V=96 F=150 WT=ok NM=0 B=0 size=[20.00,10.00,12.00] -> a.dxf (2633 B)\n",
+   "",
+   [
+    "a.dxf"
+   ]
+  ],
+  [
+   "convert part.sculta a.svg --section 0",
+   0,
+   "OK [ms] sculta -> svg (m -> m, up z -> z) parts=2 V=96 F=150 WT=ok NM=0 B=0 size=[20.00,10.00,12.00] -> a.svg (2211 B)\n",
+   "",
+   [
+    "a.svg"
+   ]
+  ],
+  [
+   "convert part.sculta a.svg --section 2.5 --merge",
+   0,
+   "OK [ms] sculta -> svg (m -> m, up z -> z) parts=1 V=96 F=150 WT=ok NM=0 B=0 size=[20.00,10.00,12.00] -> a.svg (2214 B)\n",
+   "",
+   [
+    "a.svg"
+   ]
+  ],
+  [
+   "convert part.sculta a.svg --section 3",
+   0,
+   "OK [ms] sculta -> svg (m -> m, up z -> z) parts=2 V=96 F=150 WT=ok NM=0 B=0 size=[20.00,10.00,12.00] -> a.svg (1574 B)\n",
+   "",
+   [
+    "a.svg"
+   ]
+  ],
+  [
+   "convert part.sculta a.svg --section -3",
+   0,
+   "OK [ms] sculta -> svg (m -> m, up z -> z) parts=2 V=96 F=150 WT=ok NM=0 B=0 size=[20.00,10.00,12.00] -> a.svg (1574 B)\n",
+   "",
+   [
+    "a.svg"
+   ]
+  ],
+  [
+   "convert part.sculta a.svg --section 6.5 --json",
+   0,
+   "{\"boundary_edges\":0,\"bytes_written\":866,\"elapsed_ms\":0,\"faces\":150,\"input\":\"part.sculta\",\"input_format\":\"sculta\",\"non_manifold_edges\":0,\"ok\":true,\"output\":\"a.svg\",\"output_format\":\"svg\",\"part_names\":[\"bolt\",\"part\"],\"parts\":2,\"size\":[20.0,10.0,12.0],\"source_unit\":\"m\",\"source_up\":\"z\",\"target_unit\":\"m\",\"target_up\":\"z\",\"tris\":192,\"verts\":96,\"warnings\":[],\"watertight\":true}\n",
+   "",
+   [
+    "a.svg"
+   ]
+  ],
+  [
+   "convert part.sculta a.svg --section 7",
+   0,
+   "OK [ms] sculta -> svg (m -> m, up z -> z) parts=2 V=96 F=150 WT=ok NM=0 B=0 size=[20.00,10.00,12.00] -> a.svg (546 B)\n",
+   "",
+   [
+    "a.svg"
+   ]
+  ],
+  [
+   "convert part.sculta a.dxf --section 99",
+   1,
+   "",
+   "ERR: export failed: no 2D cross-section loops found at z=99\n",
+   []
+  ],
+  [
+   "convert part.sculta a.svg,b.dxf",
+   0,
+   "OK [ms] sculta -> dxf (m -> m, up z -> z) parts=2 V=96 F=150 WT=ok NM=0 B=0 size=[20.00,10.00,12.00] -> a.svg,b.dxf (29555 B)\n",
+   "",
+   [
+    "a.svg,b.dxf"
+   ]
+  ],
+  [
+   "convert part.sculta -o a.svg,b.dxf",
+   0,
+   "OK [ms] sculta -> svg (m -> m, up z -> z) parts=2 V=96 F=150 WT=ok NM=0 B=0 size=[20.00,10.00,12.00] -> a.svg (27881 B)\n   sculta -> dxf (m -> m, up z -> z) parts=2 V=96 F=150 WT=ok NM=0 B=0 size=[20.00,10.00,12.00] -> b.dxf (29555 B)\n",
+   "",
+   [
+    "a.svg",
+    "b.dxf"
+   ]
+  ],
+  [
+   "convert part.sculta -o a.svg,b.dxf,c.stl --section 1 --to-unit mm",
+   0,
+   "OK [ms] sculta -> svg (m -> mm, up z -> z) parts=2 V=96 F=150 WT=ok NM=0 B=0 size=[20000.00,10000.00,12000.00] -> a.svg (2729 B)\n   sculta -> dxf (m -> mm, up z -> z) parts=2 V=96 F=150 WT=ok NM=0 B=0 size=[20000.00,10000.00,12000.00] -> b.dxf (3138 B)\n   sculta -> stl (m -> mm, up z -> z) parts=2 V=96 F=150 WT=ok NM=0 B=0 size=[20000.00,10000.00,12000.00] -> c.stl (9684 B)\n",
+   "",
+   [
+    "a.svg",
+    "b.dxf",
+    "c.stl"
+   ]
+  ],
+  [
+   "convert part.sculta -o a.svg,b.dxf --to-up y",
+   0,
+   "OK [ms] sculta -> svg (m -> m, up z -> y) parts=2 V=96 F=150 WT=ok NM=0 B=0 size=[20.00,10.00,12.00] -> a.svg (28027 B)\n   sculta -> dxf (m -> m, up z -> y) parts=2 V=96 F=150 WT=ok NM=0 B=0 size=[20.00,10.00,12.00] -> b.dxf (29577 B)\n",
+   "",
+   [
+    "a.svg",
+    "b.dxf"
+   ]
+  ],
+  [
+   "convert part.sculta -o a.svg,b.dxf --to-up y --section 1",
+   0,
+   "OK [ms] sculta -> svg (m -> m, up z -> y) parts=2 V=96 F=150 WT=ok NM=0 B=0 size=[20.00,10.00,12.00] -> a.svg (2214 B)\n   sculta -> dxf (m -> m, up z -> y) parts=2 V=96 F=150 WT=ok NM=0 B=0 size=[20.00,10.00,12.00] -> b.dxf (2636 B)\n",
+   "",
+   [
+    "a.svg",
+    "b.dxf"
+   ]
+  ],
+  [
+   "convert part.sculta a.svg --section",
+   2,
+   "",
+   "ERR: --section requires a finite Z elevation (e.g. 0.0)\n",
+   []
+  ],
+  [
+   "convert part.sculta a.svg --section up",
+   2,
+   "",
+   "ERR: --section requires a finite Z elevation (e.g. 0.0)\n",
+   []
+  ],
+  [
+   "convert part.sculta a.glb --section 1",
+   0,
+   "OK [ms] sculta -> glb (m -> m, up z -> y) parts=2 V=96 F=150 WT=ok NM=0 B=0 size=[20.00,10.00,12.00] -> a.glb (9404 B)\n",
+   "",
+   [
+    "a.glb"
+   ]
+  ],
+  [
+   "convert islands.dxf a.svg --section 0.5",
+   0,
+   "OK [ms] dxf -> svg (m -> m, up z -> z) parts=1 V=320 F=418 WT=ok NM=0 B=0 size=[45.00,20.00,1.00] -> a.svg (6768 B)\n",
+   "",
+   [
+    "a.svg"
+   ]
+  ],
+  [
+   "convert slot.dxf a.dxf --section 0.25",
+   0,
+   "OK [ms] dxf -> dxf (m -> m, up z -> z) parts=1 V=152 F=228 WT=ok NM=0 B=0 size=[30.00,10.00,1.00] -> a.dxf (4002 B)\n",
+   "",
+   [
+    "a.dxf"
+   ]
+  ]
+ ]
+}

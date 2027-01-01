@@ -1,0 +1,2 @@
+plate = load("plate.dxf")
+slot = load("slot.dxf") | cut(box(4, 4, 9) | move(10, 0, 0))

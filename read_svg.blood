@@ -1,0 +1,364 @@
+namespace sculta
+
+/// x' = a x + c y + e and y' = b x + d y + f.
+@derive(Copy)
+struct Affine {
+    a: f64 = 1.0
+    b: f64 = 0.0
+    c: f64 = 0.0
+    d: f64 = 1.0
+    e: f64 = 0.0
+    f: f64 = 0.0
+}
+
+/// First `n`, then `m`.
+fn Affine.after(m: Affine, n: Affine) -> Affine {
+    Affine {
+        a: m.a * n.a + m.c * n.b, b: m.b * n.a + m.d * n.b, c: m.a * n.c + m.c * n.d, d: m.b * n.c + m.d * n.d
+        e: m.a * n.e + m.c * n.f + m.e, f: m.b * n.e + m.d * n.f + m.f
+    }
+}
+
+/// Where a point of the drawing is in the model, where y goes up.
+fn Affine.place(m: Affine, x: f64, y: f64) -> P2 { P2 { x: m.a * x + m.c * y + m.e, y: -(m.b * x + m.d * y + m.f) } }
+
+/// Reads numbers and letters one after the other.
+struct SvgText {
+    text: str
+    at: u64 = 0
+}
+
+fn SvgText.peek(r: SvgText) -> u8 { if r.at < r.text.len() { r.text.byte(r.at) } else { 0 } }
+
+fn is_letter(c: u8) -> bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
+
+/// Go to the next thing. Answers whether there is one.
+fn SvgText.seek(mut r: SvgText) -> bool {
+    while r.at < r.text.len() && (r.peek() == ',' || r.peek() == ' ' || (r.peek() >= 9 && r.peek() <= 13 && r.peek() != 11)) { r.at += 1 }
+    r.at < r.text.len()
+}
+
+/// The text of the number that starts here, which may be empty or end too early.
+fn SvgText.digits(mut r: SvgText) -> str {
+    let from = r.at
+    if r.peek() == '+' || r.peek() == '-' { r.at += 1 }
+    let has_dot = false
+    while is_digit(r.peek()) || (r.peek() == '.' && !has_dot) {
+        if r.peek() == '.' { has_dot = true }
+        r.at += 1
+    }
+    if r.peek() == 'e' || r.peek() == 'E' {
+        r.at += 1
+        if r.peek() == '+' || r.peek() == '-' { r.at += 1 }
+        while is_digit(r.peek()) { r.at += 1 }
+    }
+    r.text[from..r.at].clone()
+}
+
+fn finite_number(s: str) -> Option<f64> {
+    let x = std.num.parse_f64(s) catch { std.Malformed { .. } => return .None }
+    if x.is_finite() { .Some(x) } else { .None }
+}
+
+/// The next number of a path. A letter is the next command.
+fn SvgText.number(mut r: SvgText) -> f64 fails { NotFound } {
+    if !r.seek() || is_letter(r.peek()) { fail NotFound {} }
+    let .Some(x) = finite_number(r.digits()) else { fail NotFound {} }
+    x
+}
+
+/// The next two numbers, counted from `base`.
+fn SvgText.point(mut r: SvgText, base: P2) -> P2 fails { NotFound } {
+    let x = r.number()?
+    P2 { x: base.x + x, y: base.y + r.number()? }
+}
+
+/// The next 0 or 1, which needs no space after it.
+fn SvgText.flag(mut r: SvgText) -> bool fails { NotFound } {
+    if !r.seek() || !(r.peek() is '0' | '1') { fail NotFound {} }
+    r.at += 1
+    r.text.byte(r.at - 1) == '1'
+}
+
+/// All numbers in a list. What is no number is skipped.
+fn svg_numbers(s: str) -> Vec<f64> {
+    let r = SvgText { text: s.clone() }
+    let out = Vec.new<f64>()
+    while r.seek() {
+        let digits = r.digits()
+        if digits.is_empty() { r.at += 1 }
+        if finite_number(digits) is .Some(x) { out.push(x) }
+    }
+    out
+}
+
+/// What `transform="..."` does to points.
+fn svg_transform(s: str) -> Affine needs { Libm } {
+    let out = Affine {}
+    let at: u64 = 0
+    loop {
+        let open = s.find_from("(", at) catch { NotFound => break }
+        let close = s.find_from(")", open) catch { NotFound => break }
+        let name = bare(s[at..open])
+        while name.starts_with(",") { name = name[1..].clone() }
+        let v = svg_numbers(s[open + 1..close].clone())
+        at = close + 1
+        if v.is_empty() { continue }
+        let step = match std.text.ascii_lower_str(bare(name)) {
+            "translate" => Affine { e: v[0], f: if v.len() > 1 { v[1] } else { 0.0 } }
+            "scale" => Affine { a: v[0], d: if v.len() > 1 { v[1] } else { v[0] } }
+            "rotate" => {
+                let sin = Libm.sin(to_radians(v[0]))
+                let cos = Libm.cos(to_radians(v[0]))
+                let turn = Affine { a: cos, b: sin, c: -sin, d: cos }
+                if v.len() > 2 { Affine { e: v[1], f: v[2] }.after(turn.after(Affine { e: -v[1], f: -v[2] })) } else { turn }
+            }
+            "matrix" if v.len() > 5 => Affine { a: v[0], b: v[1], c: v[2], d: v[3], e: v[4], f: v[5] }
+            _ => Affine {}
+        }
+        out = out.after(step)
+    }
+    out
+}
+
+/// What was drawn of a path so far.
+struct SvgPen {
+    to: Affine
+    loops: Vec<Vec<P2>>
+    line: Vec<P2>
+    /// Where the pen is and where its line began, as the file counts.
+    at: P2
+    start: P2
+    /// The last control points of curves with two and with one of them.
+    cubic: Option<P2>
+    quad: Option<P2>
+}
+
+fn SvgPen.mark(mut p: SvgPen, q: P2) { p.line.push(p.to.place(q.x, q.y)) }
+
+/// Draw a straight line.
+fn SvgPen.go(mut p: SvgPen, q: P2) {
+    p.at = q
+    p.cubic = .None
+    p.quad = .None
+    p.mark(q)
+}
+
+fn SvgPen.end_line(mut p: SvgPen) {
+    let line = std.mem.take(mut p.line)
+    if line.len() >= 3 { p.loops.push(line) }
+}
+
+/// The point as far behind the pen as the last control point was before it.
+fn SvgPen.mirrored(p: SvgPen, c: Option<P2>) -> P2 { if c is .Some(q) { P2 { x: 2.0 * p.at.x - q.x, y: 2.0 * p.at.y - q.y } } else { p.at } }
+
+fn SvgPen.curve(mut p: SvgPen, b: P2, c: P2, d: P2) {
+    let a = p.at
+    for s in 1..=12 {
+        let t = s.to_f64() / 12.0
+        let u = 1.0 - t
+        p.mark(P2 {
+            x: u * u * u * a.x + 3.0 * u * u * t * b.x + 3.0 * u * t * t * c.x + t * t * t * d.x
+            y: u * u * u * a.y + 3.0 * u * u * t * b.y + 3.0 * u * t * t * c.y + t * t * t * d.y
+        })
+    }
+    p.at = d
+    p.cubic = .Some(c)
+    p.quad = .None
+}
+
+fn SvgPen.arch(mut p: SvgPen, b: P2, c: P2) {
+    let a = p.at
+    for s in 1..=10 {
+        let t = s.to_f64() / 10.0
+        let u = 1.0 - t
+        p.mark(P2 { x: u * u * a.x + 2.0 * u * t * b.x + t * t * c.x, y: u * u * a.y + 2.0 * u * t * b.y + t * t * c.y })
+    }
+    p.at = c
+    p.quad = .Some(b)
+    p.cubic = .None
+}
+
+/// The angle from the first to the second direction, up to half a turn either way.
+fn angle_between(a: P2, b: P2) -> f64 needs { Libm } {
+    let len = (a.x * a.x + a.y * a.y).sqrt() * (b.x * b.x + b.y * b.y).sqrt()
+    if len < 1e-18 { return 0.0 }
+    let angle = Libm.acos(((a.x * b.x + a.y * b.y) / len).clamp(-1.0, 1.0))
+    if a.x * b.y - a.y * b.x < 0.0 { -angle } else { angle }
+}
+
+/// A part of an ellipse.
+@derive(Copy)
+struct SvgArc {
+    /// The two radii, and by how many degrees the ellipse is turned.
+    size: P2
+    turn: f64
+    /// Of the four ways to the end, take a longer one, and one where the angle grows.
+    is_large: bool
+    is_ahead: bool
+}
+
+fn SvgPen.arc(mut p: SvgPen, s: SvgArc, q: P2) needs { Libm } {
+    let a = p.at
+    p.at = q
+    p.cubic = .None
+    p.quad = .None
+    let rx = s.size.x.abs()
+    let ry = s.size.y.abs()
+    if rx < 1e-9 || ry < 1e-9 || a.gap(q) < 1e-9 { return p.mark(q) }
+    let sin = Libm.sin(to_radians(s.turn))
+    let cos = Libm.cos(to_radians(s.turn))
+    let dx = 0.5 * (a.x - q.x)
+    let dy = 0.5 * (a.y - q.y)
+    let x = cos * dx + sin * dy
+    let y = -sin * dx + cos * dy
+    // Radii that are too short to reach grow.
+    let need = (x * x) / (rx * rx) + (y * y) / (ry * ry)
+    if need > 1.0 {
+        rx = rx * need.sqrt()
+        ry = ry * need.sqrt()
+    }
+    let rx2 = rx * rx
+    let ry2 = ry * ry
+    let over = (rx2 * ry2 - rx2 * (y * y) - ry2 * (x * x)).max(0.0)
+    let under = (rx2 * (y * y) + ry2 * (x * x)).max(1e-18)
+    let k = (if s.is_large == s.is_ahead { -1.0 } else { 1.0 }) * (over / under).sqrt()
+    let mx = k * (rx * y / ry)
+    let my = k * -(ry * x / rx)
+    let middle = P2 { x: cos * mx - sin * my + 0.5 * (a.x + q.x), y: sin * mx + cos * my + 0.5 * (a.y + q.y) }
+    let from = P2 { x: (x - mx) / rx, y: (y - my) / ry }
+    let start = angle_between(P2 { x: 1.0, y: 0.0 }, from)
+    let span = angle_between(from, P2 { x: (-x - mx) / rx, y: (-y - my) / ry })
+    if !s.is_ahead && span > 0.0 { span -= 2.0 * PI }
+    if s.is_ahead && span < 0.0 { span += 2.0 * PI }
+    let steps = std.num.clamp(whole_steps(to_degrees(span.abs()) / 10.0), 4, 64)
+    for i in 1..=steps {
+        let t = start + span * i.to_f64() / steps.to_f64()
+        let along = Libm.cos(t)
+        let across = Libm.sin(t)
+        p.mark(P2 { x: cos * rx * along - sin * ry * across + middle.x, y: sin * rx * along + cos * ry * across + middle.y })
+    }
+}
+
+/// Do one command of a path. A small letter counts from where the pen is.
+fn SvgPen.obey(mut p: SvgPen, command: u8, mut r: SvgText) needs { Libm } fails { NotFound } {
+    let zero = P2 { x: 0.0, y: 0.0 }
+    let base = if command >= 'a' { p.at } else { zero }
+    match command {
+        'M' | 'm' => {
+            let q = r.point(base)?
+            p.end_line()
+            p.start = q
+            p.go(q)
+        }
+        'L' | 'l' => p.go(r.point(base)?)
+        'H' | 'h' => p.go(P2 { x: base.x + r.number()?, y: p.at.y })
+        'V' | 'v' => p.go(P2 { x: p.at.x, y: base.y + r.number()? })
+        'C' | 'c' => {
+            let b = r.point(base)?
+            let c = r.point(base)?
+            p.curve(b, c, r.point(base)?)
+        }
+        'S' | 's' => {
+            let c = r.point(base)?
+            p.curve(p.mirrored(p.cubic), c, r.point(base)?)
+        }
+        'Q' | 'q' => {
+            let b = r.point(base)?
+            p.arch(b, r.point(base)?)
+        }
+        'T' | 't' => p.arch(p.mirrored(p.quad), r.point(base)?)
+        'A' | 'a' => {
+            let s = SvgArc { size: r.point(zero)?, turn: r.number()?, is_large: r.flag()?, is_ahead: r.flag()? }
+            p.arc(s, r.point(base)?)
+        }
+        'Z' | 'z' => {
+            p.at = p.start
+            p.cubic = .None
+            p.quad = .None
+            p.end_line()
+            // Upstream never comes back from a number after this.
+            if r.seek() && !is_letter(r.peek()) { fail NotFound {} }
+        }
+        _ => while r.at < r.text.len() && !is_letter(r.peek()) { r.at += 1 }
+    }
+}
+
+/// The outlines of `d="..."`. What follows a mistake is left out.
+fn svg_path(d: str, to: Affine) -> Vec<Vec<P2>> needs { Libm } {
+    let r = SvgText { text: d.clone() }
+    let zero = P2 { x: 0.0, y: 0.0 }
+    let p = SvgPen { to, loops: [], line: [], at: zero, start: zero, cubic: .None, quad: .None }
+    let command: u8 = 'M'
+    while r.seek() {
+        if is_letter(r.peek()) {
+            command = r.peek()
+            r.at += 1
+        }
+        p.obey(command, mut r) catch { NotFound => break }
+        // More points after the first are lines.
+        if command == 'M' { command = 'L' }
+        if command == 'm' { command = 'l' }
+    }
+    p.end_line()
+    std.mem.take(mut p.loops)
+}
+
+/// A number in an attribute, or 0.
+fn XmlTag.size(t: XmlTag, key: str) -> f64 { std.num.parse_f64(t.attribute(key) ?? "") ?? 0.0 }
+
+/// The outlines of one shape.
+fn svg_shape(t: XmlTag, to: Affine) -> Vec<Vec<P2>> needs { Libm } {
+    match t.name {
+        "rect" => {
+            let (x, y, w, h) = (t.size("x"), t.size("y"), t.size("width"), t.size("height"))
+            if w > 1e-9 && h > 1e-9 && x.is_finite() && y.is_finite() { return [[to.place(x, y + h), to.place(x + w, y + h), to.place(x + w, y), to.place(x, y)]] }
+        }
+        "circle" | "ellipse" => {
+            let (x, y) = (t.size("cx"), t.size("cy"))
+            let rx = t.size(if t.name == "circle" { "r" } else { "rx" })
+            let ry = if t.name == "circle" { rx } else { t.size("ry") }
+            if rx > 1e-9 && ry > 1e-9 && x.is_finite() && y.is_finite() {
+                let p = Vec.new<P2>()
+                for k in 0..32 {
+                    let a = 2.0 * PI * k.to_f64() / 32.0
+                    p.push(to.place(x + rx * Libm.cos(a), y - ry * Libm.sin(a)))
+                }
+                return [p]
+            }
+        }
+        "polygon" | "polyline" => {
+            let v = svg_numbers(t.attribute("points") ?? "")
+            let p = Vec.new<P2>()
+            for i in 0..v.len() / 2 { p.push(to.place(v[2 * i], v[2 * i + 1])) }
+            if p.len() >= 3 { return [p] }
+        }
+        "path" => return svg_path(t.attribute("d") ?? "", to)
+        _ => {}
+    }
+    []
+}
+
+/// The closed shapes in an SVG file as a solid of this height.
+fn read_svg(bytes: [u8], height: f64) -> Mesh needs { Libm } fails { Fault } {
+    if bytes.len() > MAX_IMPORT { fail fault("SVG exceeds max size ($MAX_IMPORT bytes)") }
+    let text = std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => fail fault("SVG invalid UTF-8: ${utf8_error(bytes)}") }
+    let outer = Vec.new<Affine>()
+    let to = Affine {}
+    let loops = Vec.new<Vec<P2>>()
+    for event in read_xml(text)? {
+        let .Tag(t) = event else { continue }
+        let is_group = t.name is "g" | "svg"
+        if t.is_end {
+            if is_group && !outer.is_empty() { to = outer.pop() ?? to }
+            continue
+        }
+        let own = to.after(svg_transform(t.attribute("transform") ?? ""))
+        if is_group && !t.is_closed {
+            outer.push(to)
+            to = own
+        }
+        for p in svg_shape(t, own) { loops.push(p.clone()) }
+    }
+    solid_from_outlines(loops, height)?
+}

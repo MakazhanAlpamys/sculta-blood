@@ -1,0 +1,110 @@
+namespace sculta
+
+/// Closed outlines that a mesh has at height `z`.
+fn Mesh.contours(m: Mesh, z: f64) -> Vec<Vec<P2>> needs { Libm } fails { Fault } {
+    let out = m.cut_edges(z).chains().filter { c => c.len() >= 3 }
+    if out.is_empty() { fail fault("no 2D cross-section loops found at z=${num(z)}") }
+    out
+}
+
+/// The cross-section of a mesh at height `z` as a DXF file.
+fn Mesh.section_dxf(m: Mesh, z: f64) -> std.bytes.Bytes needs { Libm } fails { Fault } {
+    let out = std.bytes.Bytes.new()
+    let all = m.contours(z)?
+    out.push_str("0\nSECTION\n2\nHEADER\n9\n$$ACADVER\n1\nAC1015\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n")
+    for c in all {
+        out.push_str("0\nLWPOLYLINE\n8\nSECTION\n90\n${c.len()}\n70\n1\n")
+        for p in c { out.push_str("10\n${coordinate_text(p.x)}\n20\n${coordinate_text(p.y)}\n") }
+    }
+    out.push_str("0\nENDSEC\n0\nEOF\n")
+    out
+}
+
+/// The cross-section of a mesh at height `z` as an SVG file, where y goes down.
+fn Mesh.section_svg(m: Mesh, z: f64) -> std.bytes.Bytes needs { Libm } fails { Fault } {
+    let all = m.contours(z)?
+    let min = P2 { x: INF, y: INF }
+    let max = P2 { x: NEG_INF, y: NEG_INF }
+    for c in all {
+        for p in c {
+            min = P2 { x: min.x.min(p.x), y: min.y.min(p.y) }
+            max = P2 { x: max.x.max(p.x), y: max.y.max(p.y) }
+        }
+    }
+    let w = (max.x - min.x).max(1e-6)
+    let h = (max.y - min.y).max(1e-6)
+    let pad = w.max(h) * 0.05
+    let box = [min.x - pad, -(max.y + pad), w + 2.0 * pad, h + 2.0 * pad].to_vec().map { x => coordinate_text(x) }
+    let out = std.bytes.Bytes.new()
+    out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"${std.text.join(box, " ")}\">\n")
+    out.push_str("  <g fill=\"none\" stroke=\"black\" stroke-width=\"${fixed(w.max(h) * 0.004, 6)}\">\n")
+    for c in all {
+        out.push_str("    <path d=\"")
+        for i in 0..c.len() { out.push_str("${if i == 0 { "M" } else { "L" }}${coordinate_text(c[i].x)} ${coordinate_text(-c[i].y)} ") }
+        out.push_str("Z\"/>\n")
+    }
+    out.push_str("  </g>\n</svg>\n")
+    out
+}
+
+/// An outline without points at infinity and without points that repeat the one before.
+fn cleaned_outline(p: [P2]) -> Vec<P2> needs { Libm } {
+    let out = Vec.new<P2>()
+    for q in p {
+        if !q.x.is_finite() || !q.y.is_finite() { continue }
+        if out.is_empty() || !(out[out.len() - 1].gap(q) < 1e-9) { out.push(q) }
+    }
+    while out.len() >= 2 && out[out.len() - 1].gap(out[0]) < 1e-9 { let _ = out.pop() ?? out[0] }
+    out
+}
+
+/// A solid of this height from all outlines. Those inside of others are holes, and solid again inside of holes.
+fn solid_from_outlines(given: [Vec<P2>], height: f64) -> Mesh needs { Libm } fails { Fault } {
+    let loops = Vec.new<Vec<P2>>()
+    let areas = Vec.new<f64>()
+    for p in given {
+        let q = cleaned_outline(p)
+        if q.len() < 3 { continue }
+        let area = (0.5 * outline_area2(q)).abs()
+        if !(area > 1e-10) { continue }
+        loops.push(q)
+        areas.push(area)
+    }
+    if loops.is_empty() { fail fault("no closed non-degenerate 2D contours found to extrude") }
+    // The smallest outline around each.
+    let around = Vec.new<u64>()
+    for i in 0..loops.len() {
+        let best = NO_LINK
+        for j in 0..loops.len() {
+            if areas[j] > areas[i] && (best == NO_LINK || areas[j] < areas[best]) && is_inside(loops[i][0], loops[j]) { best = j }
+        }
+        around.push(best)
+    }
+    let z0 = height.min(0.0)
+    let z1 = height.max(0.0)
+    let out = Mesh.new()
+    for i in 0..loops.len() {
+        let depth: u64 = 0
+        let at = around[i]
+        while at != NO_LINK {
+            depth += 1
+            at = around[at]
+        }
+        if depth % 2 == 1 { continue }
+        let holes = Vec.new<Vec<P2>>()
+        for j in 0..loops.len() {
+            if around[j] == i { holes.push(turned(loops[j], false)) }
+        }
+        let solid = make_outlines([turned(loops[i], true)], holes, z0, z1, i.to_u32() + 1) catch { BadShape { why } => fail fault(why) }
+        if out.faces.is_empty() { out = solid } else { out.append(solid) }
+    }
+    out
+}
+
+/// The outline counterclockwise, or else clockwise.
+fn turned(p: [P2], is_left: bool) -> Vec<P2> {
+    let out = p.to_vec()
+    let area = outline_area2(p)
+    if if is_left { area < 0.0 } else { area > 0.0 } { out.reverse() }
+    out
+}

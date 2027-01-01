@@ -1,7 +1,8 @@
-"""Random model files (GLB, glTF, OBJ, STL, PLY, OFF, 3MF) for fuzz.py: many layouts that the formats allow, and broken ones."""
+"""Random model files (GLB, glTF, OBJ, STL, PLY, OFF, 3MF, DXF, SVG) for fuzz.py: many layouts that the formats allow, and broken ones."""
 import base64
 import json
 import math
+import re
 import struct
 import zlib
 
@@ -557,4 +558,158 @@ def threemf(r):
     return data
 
 
-WRITERS = {"glb": glb, "gltf": gltf, "obj": obj, "stl": stl, "ply": ply, "off": off, "3mf": threemf}
+def outline(r, k=1.0, at=(0.0, 0.0)):
+    """Points around `at`, at most `k` away from it."""
+    n, turn = r.choice([3, 4, 4, 5, 8, 20]), r.choice([0, 0.3, r.uniform(0, 6)])
+    far = [k * r.choice([1, 1, r.uniform(0.5, 1)]) for _ in range(n)]
+    p = [(at[0] + d * math.cos(turn + 2 * math.pi * i / n), at[1] + d * math.sin(turn + 2 * math.pi * i / n)) for i, d in enumerate(far)]
+    return p[::-1] if r.random() < 0.3 else p
+
+
+def nested(r):
+    """Places and sizes of outlines, some of them inside of others."""
+    spots = []
+    if r.random() < 0.7:
+        for i in range(r.randint(1, 3)):
+            at, k = (25 * i - 30, r.uniform(-5, 5)), r.choice([1, 2, 10])
+            spots.append((at, k))
+            for j in range(r.choice([0, 1, 1, 2])):
+                spots.append(((at[0] + 0.25 * k * (2 * j - 1), at[1]), k * r.choice([0.2, 0.15])))
+            if r.random() < 0.3:
+                spots.append((spots[-1][0], 0.3 * spots[-1][1]))
+        return spots
+    for _ in range(r.randint(1, 3)):
+        at, k = (r.choice([0, 3, -3, r.uniform(-5, 5)]), r.choice([0, 3, r.uniform(-5, 5)])), r.choice([1, 2, 10])
+        spots.append((at, k))
+        for _ in range(r.choice([0, 0, 1, 2, 3])):
+            spots.append(((at[0] + 0.5 * k * r.choice([0, 0, r.uniform(-1, 1)]), at[1]), k * r.choice([0.4, 0.3, 0.1, 0.7])))
+            if r.random() < 0.3:
+                at, k = spots[-1]
+    return spots
+
+
+def dxf(r):
+    """Outlines as single lines, polylines with and without arcs, circles and arcs, among other things."""
+    digits = r.choice([3, 6, 6, 12])
+    def groups(*pairs):
+        return [line for code, value in pairs for line in (r.choice(["", " ", "  "]) + str(code), f"{value:.{digits}f}" if isinstance(value, float) else str(value))]
+    def head(name):
+        return groups((0, r.choice([name, name, name.lower()])), *[(8, "0"), (62, 7)][:r.choice([0, 1, 1, 2])])
+    def bend():
+        return [(42, r.choice([1.0, -1.0, 0.4, 0.1, -0.2, 1e-7, r.uniform(-2, 2)]))] if r.random() < 0.2 else []
+    what = []
+    for at, k in nested(r):
+        kind = r.choice(["LINE", "LINE", "LWPOLYLINE", "LWPOLYLINE", "POLYLINE", "CIRCLE", "ARC"])
+        p = outline(r, k, at)
+        if kind == "LINE":
+            sides = [(a, b) if r.random() < 0.8 else (b, a) for a, b in zip(p, p[1:] + p[:1])]
+            r.shuffle(sides) if r.random() < 0.5 else None
+            for a, b in sides[:-1] if r.random() < 0.05 else sides:
+                what.append(head("LINE") + groups((10, a[0]), (20, a[1]), (30, 0.0), (11, b[0]), (21, b[1]), (31, 0.0)))
+        elif kind == "LWPOLYLINE":
+            closed = r.random() < 0.8
+            ends = p if closed or r.random() < 0.3 else p + p[:1]
+            what.append(head(kind) + groups((90, len(ends)), *[(70, r.choice([1, 129]) if closed else 0)] * (r.random() < 0.95), *[g for q in ends for g in [(10, q[0]), (20, q[1]), *bend()]]))
+        elif kind == "POLYLINE":
+            lines = head(kind) + groups((66, 1), (70, r.choice([1, 1, 1, 0])))
+            for q in p:
+                lines += head("VERTEX") + groups((10, q[0]), (20, q[1]), *bend())
+            what.append(lines + (head("SEQEND") if r.random() < 0.95 else []))
+        elif kind == "CIRCLE":
+            what.append(head(kind) + groups((10, at[0] * 1.0), (20, at[1] * 1.0), (40, k * 1.0)))
+        else:
+            cut = sorted(r.uniform(0, 360) for _ in range(r.choice([2, 2, 3])))
+            for a, b in zip(cut, cut[1:] + cut[:1]):
+                what.append(head(kind) + groups((10, at[0] * 1.0), (20, at[1] * 1.0), (40, k * 1.0), (50, a), (51, b)))
+    if r.random() < 0.3:
+        what.insert(r.randrange(len(what) + 1), head(r.choice(["TEXT", "POINT", "SPLINE", "LINE"])) + groups((10, 1.0), (20, 2.0), (1, "a note")))
+    lines = groups((0, "SECTION"), (2, "HEADER"), (9, "$ACADVER"), (1, "AC1015"), (0, "ENDSEC")) if r.random() < 0.7 else []
+    lines += groups((0, "SECTION"), (2, r.choice(["ENTITIES"] * 15 + ["entities", "BLOCKS"])))
+    lines += [line for w in what for line in w] + groups((0, "ENDSEC"), (0, "EOF"))
+    if r.random() < 0.2:
+        for _ in range(r.randint(1, 3)):
+            i = r.randrange(len(lines))
+            lines[i:i + 1] = r.choice([[], ["x"], ["1e9"], ["nan"], ["inf"], ["-"], [""], [lines[i]] * 2, ["99999999999"], ["+10"], ["70"]])
+    return r.choice(["\n", "\n", "\r\n"]).join(lines + [""] * r.choice([0, 1, 1, 2])).encode() + (b"\xff" if r.random() < 0.01 else b"")
+
+
+def svg_path(r, k, at):
+    """A path with all kinds of commands, which now and then crosses itself or is broken."""
+    def n(x):
+        return f"{x:.{r.choice([0, 2, 3, 6])}f}" if r.random() < 0.95 else f"{x:.3e}"
+    gap = r.choice([" ", ",", ", "])
+    def pairs(*points):
+        return " ".join(n(x) + gap + n(y) for x, y in points)
+    p = outline(r, k, at)
+    out, last = [f"{r.choice('MMMm')}{pairs(p[0])}"], p[0]
+    curvy = r.random() < 0.6
+    for q in p[1:]:
+        small = r.random() < 0.4
+        base = last if small else (0, 0)
+        def near(t):
+            return (last[0] + (q[0] - last[0]) * t + r.uniform(-0.1, 0.1) * k - base[0], last[1] + (q[1] - last[1]) * t + r.uniform(-0.1, 0.1) * k - base[1])
+        end = (q[0] - base[0], q[1] - base[1])
+        kind = r.choice("LLCSQTA") if curvy else r.choice("LLLLHV-")
+        if kind == "H":
+            text, q = "H" + n(end[0]), (q[0], last[1])
+        elif kind == "V":
+            text, q = "V" + n(end[1]), (last[0], q[1])
+        elif kind == "C":
+            text = "C" + pairs(near(0.3), near(0.7), end)
+        elif kind == "S" or kind == "Q":
+            text = kind + pairs(near(0.5), end)
+        elif kind == "A":
+            size = k * r.choice([1, 0.3, 2, 0])
+            text = f"A{n(size)} {n(size * r.choice([1, 1, 0.6]))} {r.choice([0, 30, -45])} " + r.choice(["{0} {1} {2}", "{0},{1},{2}", "{0}{1}{2}"]).format(r.choice([0, 0, 1]), r.choice([0, 1]), pairs(end))
+        elif kind == "-":
+            # More numbers go on with the last command, which was a line.
+            text = ("L" if out[-1][0] not in "LlMm" or out[-1][0].islower() != small else " ") + pairs(end)
+        else:
+            text = kind + pairs(end)
+        out.append(text.lower() if small and "e" not in text else text)
+        if small and "e" in text:
+            out[-1] = text[0].lower() + text[1:]
+        last = q
+    out.append(r.choice(["Z", "z", " Z ", ""]))
+    return r.choice(["", " "]).join(out)
+
+
+def svg(r):
+    """Shapes, paths and groups with transforms."""
+    def turn():
+        one = lambda: r.choice([f"translate({r.randint(-5, 5)},{r.randint(-5, 5)})", f"translate({r.randint(-5, 5)})", f"scale({r.choice([2, 0.5, -1, 25.4])})", "scale(1 -1)", f"rotate({r.randint(-90, 90)})",
+                                f"rotate({r.randint(0, 360)}, 1 2)", "matrix(1 0.2 0 1 3 4)", "skewX(20)", "matrix(1 2 3)", "ROTATE(10)", "scale()", "scale(2"][:r.choice([7, 7, 12])])
+        return f' transform="{r.choice([" ", ",", ", "]).join(one() for _ in range(r.choice([1, 1, 2, 3])))}"' if r.random() < 0.3 else ""
+    def shape_at(at, k):
+        (x, y), kind = at, r.choice(["rect", "circle", "ellipse", "polygon", "polyline", "path", "path", "path"])
+        if kind == "rect":
+            return f'<rect x="{x - k:.3f}" y="{y - k:.3f}" width="{2 * k}" height="{k * r.choice([1, 2])}"{r.choice(["", " rx=\'1\'"])}{turn()}/>'
+        if kind == "circle":
+            return f'<circle cx="{x:.3f}" cy="{y:.3f}" r="{k}"{turn()}/>'
+        if kind == "ellipse":
+            return f"<ellipse cx='{x:.3f}' cy='{y:.3f}' rx='{k}' ry='{k * r.choice([0.5, 1, 1.2])}'{turn()}></ellipse>"
+        if kind == "path":
+            return f'<path fill="none" d="{" ".join(svg_path(r, k * s, at) for s in ([1, 0.5] if r.random() < 0.3 else [1]))}"{turn()}/>'
+        return f'<{kind} points="{r.choice([" ", ", "]).join(f"{a:.3f}{r.choice([",", " "])}{b:.3f}" for a, b in outline(r, k, at))}"{turn()}/>'
+    out = ['<?xml version="1.0"?>'] * (r.random() < 0.5) + ["<!-- a < b -->"] * (r.random() < 0.2)
+    out.append(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"{turn() if r.random() < 0.1 else ""}>')
+    depth = 0
+    for at, k in nested(r):
+        if r.random() < 0.3:
+            out.append(f"<{r.choice(['g', 'g', 'svg:g'])}{turn()}>")
+            depth += 1
+        out.append(shape_at(at, k))
+        if depth and r.random() < 0.4:
+            out.append("</g>")
+            depth -= 1
+    if r.random() < 0.2:
+        out.insert(r.randrange(1, len(out) + 1), r.choice(['<text x="1">a</text>', "<g/>", '<path d=""/>', '<rect width="5px" height="3"/>', '<path d="M1 1 X 3 L 2 2 3 0"/>', "<defs><circle r='1'/></defs>", '<path d="L 1 2 , 3 4 5 1 z m 5 5 l 1 0 0 1 z"/>', "</g>", '<path d="M0 0 L 4 0 L 4 4 L # 1 1"/>', '<circle r="nan"/>', '<rect width=" 4" height="4"/>']))
+    text = "\n".join(out + ["</g>"] * depth + ["</svg>"])
+    if r.random() < 0.1:
+        at = r.randrange(len(text))
+        text = text[:at] + r.choice(["", "<", "\"", "&", "1", "e", "-", "."]) + text[at + 1:]
+    # A number after Z lets the reference run forever.
+    return re.sub(r"([zZ][\s,]*)(?=[^A-Za-z\s,\"'<>/])", r"\1M", text).encode()
+
+
+WRITERS = {"glb": glb, "gltf": gltf, "obj": obj, "stl": stl, "ply": ply, "off": off, "3mf": threemf, "dxf": dxf, "svg": svg}

@@ -21,6 +21,7 @@ sculta spec                                      # describe the language; also: 
 ```
 
 Scripts can load `.glb`, `.gltf`, `.obj`, `.stl`, `.3mf`, `.ply` and `.off` files with `load`, `load_scene` and `load_solid`.
+`load` also makes solids of the outlines in `.dxf` and `.svg` files.
 
 `sculta mcp` serves the engine to a coding agent with the Model Context Protocol over standard input and output. The
 agent gets the tools `eval`, `inspect`, `tx` and `export` for one scene that it changes step by step:

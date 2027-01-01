@@ -1,0 +1,70 @@
+namespace sculta
+
+fn solid_of(text: str, is_svg: bool, height: f64) -> Mesh needs { Libm } {
+    let bytes = std.bytes.of_str(text)
+    (if is_svg { try read_svg(bytes, height) } else { try read_dxf(bytes, height) }).ok().unwrap_or(Mesh.new())
+}
+
+/// The volume and the number of walls of what the text shows.
+fn measured(text: str, is_svg: bool) -> (f64, u64) needs { Libm } {
+    let m = solid_of(text, is_svg, 1.0)
+    (m.stats().signed_volume, m.faces.len())
+}
+
+test "shapes inside of shapes are holes, and solid again inside of those" {
+    provide { Libm } {
+        let (all, _) = measured("<svg><rect width='10' height='10'/><rect x='2' y='2' width='6' height='6'/><rect x='4' y='4' width='2' height='2'/></svg>", true)
+        assert((all - (100.0 - 36.0 + 4.0)).abs() < 1e-9)
+    }
+}
+
+test "a path may leave out spaces and commands" {
+    provide { Libm } {
+        for d in ["M0 0H4V4H0Z", "m0 0 4 0 0 4-4 0z", "M0,0L4,0,4,4,0,4", "M.0.0l4 0 0 4e0-4 0z"] {
+            let (volume, faces) = measured("<svg><path d='$d'/></svg>", true)
+            assert((volume - 16.0).abs() < 1e-9 && faces == 6)
+        }
+        // The flags of an arc need no space after them.
+        let (round, _) = measured("<svg><path d='M0 0A1 1 0 012 0A1 1 0 010 0'/></svg>", true)
+        assert(round > 3.0 && round < 3.1416)
+    }
+}
+
+test "a number after the end of a path ends the path" {
+    provide { Libm } {
+        let (volume, _) = measured("<svg><path d='M0 0H1V1H0Z 5 5 M3 3H9V9Z'/></svg>", true)
+        assert((volume - 1.0).abs() < 1e-9)
+    }
+}
+
+test "transforms apply from the inside to the outside" {
+    provide { Libm } {
+        let m = solid_of("<svg><g transform='translate(10 0)'><rect width='1' height='1' transform='scale(2, 3)'/></g></svg>", true, -1.0)
+        let b = m.bounds()
+        assert((b.min.x - 10.0).abs() < 1e-9 && (b.max.x - 12.0).abs() < 1e-9 && (b.min.y + 3.0).abs() < 1e-9)
+        assert(b.min.z == -1.0 && b.max.z == 0.0)
+    }
+}
+
+test "lines of a DXF file find each other in any order and direction" {
+    provide { Libm } {
+        let text = "0\nSECTION\n2\nENTITIES\n"
+        let lines: [(i64, i64, i64, i64); 3] = [(0, 0, 4, 0), (4, 3, 0, 0), (4, 3, 4, 0)]
+        for (a, b, c, d) in lines { text.push("0\nLINE\n10\n$a\n20\n$b\n11\n$c\n21\n$d\n") }
+        let (volume, faces) = measured(text, false)
+        assert((volume - 6.0).abs() < 1e-9 && faces == 5)
+    }
+}
+
+test "a section can be read again" {
+    provide { Libm } {
+        let m = solid_of("<svg><rect width='10' height='10'/><rect x='2' y='2' width='6' height='6'/></svg>", true, 2.0)
+        for is_svg in [true, false] {
+            let bytes = (if is_svg { try m.section_svg(1.0) } else { try m.section_dxf(1.0) }).ok().unwrap_or(std.bytes.Bytes.new())
+            let (volume, _) = measured(bytes.to_str() ?? "", is_svg)
+            assert((volume - 64.0).abs() < 1e-6)
+        }
+        let r = try m.section_svg(3.0)
+        assert(r.is_err())
+    }
+}

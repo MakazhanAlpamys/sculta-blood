@@ -1,0 +1,19 @@
+# What is at one height, as DXF and as SVG
+convert part.sculta a.dxf --section 0
+convert part.sculta a.svg --section 0
+convert part.sculta a.svg --section 2.5 --merge
+convert part.sculta a.svg --section 3
+convert part.sculta a.svg --section -3
+convert part.sculta a.svg --section 6.5 --json
+convert part.sculta a.svg --section 7
+convert part.sculta a.dxf --section 99
+convert part.sculta a.svg,b.dxf
+convert part.sculta -o a.svg,b.dxf
+convert part.sculta -o a.svg,b.dxf,c.stl --section 1 --to-unit mm
+convert part.sculta -o a.svg,b.dxf --to-up y
+convert part.sculta -o a.svg,b.dxf --to-up y --section 1
+convert part.sculta a.svg --section
+convert part.sculta a.svg --section up
+convert part.sculta a.glb --section 1
+convert islands.dxf a.svg --section 0.5
+convert slot.dxf a.dxf --section 0.25

@@ -1,0 +1,2 @@
+a = load("badge.svg") | scale(2)
+b = load("groups.svg") | move(0, 90, 0)

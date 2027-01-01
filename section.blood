@@ -19,12 +19,36 @@ fn P2.gap_sq(a: P2, b: P2) -> f64 { (b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b
 /// add edges twice.
 fn Mesh.section(m: Mesh, part: str, z: f64) -> Section needs { Libm } {
     let out = Section { part: part.clone(), z }
+    let cut = m.cut_edges(z)
+    if cut.edges.is_empty() { return out }
+    let area2: f64 = 0.0
+    for e in cut.edges {
+        area2 += e.0.x * e.1.y - e.1.x * e.0.y
+        out.perimeter += e.0.gap(e.1)
+    }
+    out.area = 0.5 * area2.abs()
+    out.loops = cut.chains().len()
+    out.min = cut.min
+    out.max = cut.max
+    out
+}
+
+/// Where a horizontal plane cuts the faces of a mesh.
+struct CutEdges {
+    /// With the solid on their left.
+    edges: Vec<(P2, P2)>
+    min: P2
+    max: P2
+    /// How large the mesh is, seen from above.
+    size: f64
+}
+
+fn Mesh.cut_edges(m: Mesh, z: f64) -> CutEdges needs { Libm } {
     let box = m.bounds()
     let size = if box.is_valid() { Libm.hypot(box.max.x - box.min.x, box.max.y - box.min.y).max(1e-12) } else { 1.0 }
     let least = (size * 1e-9).max(std.f64.EPSILON * 1e3)
     let lo = P2 { x: INF, y: INF }
     let hi = P2 { x: NEG_INF, y: NEG_INF }
-    // Edges with the solid on their left.
     let edges = Vec.new<(P2, P2)>()
     let tris = Vec.new<Tri>()
     for f in 0..m.faces.len() {
@@ -58,40 +82,34 @@ fn Mesh.section(m: Mesh, part: str, z: f64) -> Section needs { Libm } {
             edges.push(if is_ahead { (ends[0], ends[1]) } else { (ends[1], ends[0]) })
         }
     }
-    if edges.is_empty() { return out }
-    let area2: f64 = 0.0
-    let shortest = INF
-    for e in edges {
-        area2 += e.0.x * e.1.y - e.1.x * e.0.y
-        let l = e.0.gap(e.1)
-        out.perimeter += l
-        shortest = shortest.min(l)
-    }
-    let diag = lo.gap(hi).max(size)
-    out.area = 0.5 * area2.abs()
-    out.loops = count_loops(edges, (diag * 1e-5).min(shortest * 0.25).max(diag * 1e-9), diag)
-    out.min = lo
-    out.max = hi
-    out
+    CutEdges { edges, min: lo, max: hi, size }
 }
 
-/// How many chains the edges form. An edge follows the one that ends closest to its start; a chain
-/// ends within `tol` of where it began.
-fn count_loops(edges: [(P2, P2)], tol: f64, diag: f64) -> u64 {
+/// The chains that the edges form. An edge follows the one that ends closest to its start; a chain
+/// ends where it began, or where no other edge is near.
+fn CutEdges.chains(c: CutEdges) -> Vec<Vec<P2>> needs { Libm } {
+    let edges = c.edges.view_of()
+    let out = Vec.new<Vec<P2>>()
+    if edges.is_empty() { return out }
+    let shortest = INF
+    for e in edges { shortest = shortest.min(e.0.gap(e.1)) }
+    let diag = c.min.gap(c.max).max(c.size)
+    let tol = (diag * 1e-5).min(shortest * 0.25).max(diag * 1e-9)
     let reach = (diag * 1e-4).max(tol * 4.0)
     let by_x = Vec.with_capacity<(f64, u32)>(edges.len())
     for i in 0..edges.len() { by_x.push((edges[i].0.x, i.to_u32())) }
     by_x.sort_by { a, b => if a.0 < b.0 || (a.0 == b.0 && a.1 < b.1) { Ordering.Less } else { Ordering.Greater } }
     let used = Vec.filled<bool>(edges.len(), false)
-    let loops: u64 = 0
     for start in 0..edges.len() {
         if used[start] { continue }
-        loops += 1
         used[start] = true
-        let from = edges[start].0
-        let at = edges[start].1
-        let steps: u64 = 1
-        while steps < 2 || at.gap_sq(from) >= tol * tol {
+        let (from, at) = edges[start]
+        let chain: Vec<P2> = [from, at]
+        loop {
+            if chain.len() >= 3 && at.gap_sq(from) < tol * tol {
+                let _ = chain.pop() ?? from
+                break
+            }
             // The first edge that starts at `at.x - reach` or later.
             let lo: u64 = 0
             let hi = by_x.len()
@@ -114,10 +132,11 @@ fn count_loops(edges: [(P2, P2)], tol: f64, diag: f64) -> u64 {
             if next == NONE { break }
             used[next.to_u64()] = true
             at = edges[next.to_u64()].1
-            steps += 1
+            chain.push(at)
         }
+        out.push(chain)
     }
-    loops
+    out
 }
 
 fn Section.text(s: Section) -> str {

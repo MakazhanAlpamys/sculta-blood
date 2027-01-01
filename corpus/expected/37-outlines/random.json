@@ -1,0 +1,103 @@
+{
+ "exit": 1,
+ "runs": [
+  [
+   "convert random0.svg out.glb --extrude 2",
+   1,
+   "",
+   "ERR: import failed: extrude2d: hole 0 must lie strictly inside the outer outline; move it, make it smaller, or subtract it as a separate cut\n",
+   []
+  ],
+  [
+   "convert random1.dxf out.glb --extrude 2",
+   1,
+   "",
+   "ERR: import failed: no closed non-degenerate 2D contours found to extrude\n",
+   []
+  ],
+  [
+   "convert random2.svg out.glb --extrude 2",
+   0,
+   "OK [ms] svg -> glb (m -> m, up z -> y) parts=1 V=194 F=105 WT=ok NM=0 B=0 size=[53.44,11.49,2.00] -> out.glb (22404 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert random3.dxf out.glb --extrude 2",
+   0,
+   "OK [ms] dxf -> glb (m -> m, up z -> y) parts=1 V=56 F=32 WT=ok NM=0 B=0 size=[27.99,4.59,2.00] -> out.glb (6432 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert random4.svg out.glb --extrude 2",
+   0,
+   "OK [ms] svg -> glb (m -> m, up z -> y) parts=1 V=104 F=56 WT=ok NM=0 B=0 size=[57.83,20.91,2.00] -> out.glb (10824 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert random5.dxf out.glb --extrude 2",
+   0,
+   "OK [ms] dxf -> glb (m -> m, up z -> y) parts=1 V=6 F=5 WT=ok NM=0 B=0 size=[14.75,14.56,2.00] -> out.glb (2124 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert random6.svg out.glb --extrude 2",
+   0,
+   "OK [ms] svg -> glb (m -> m, up z -> y) parts=1 V=372 F=192 WT=ok NM=0 B=0 size=[22.02,31.60,2.00] -> out.glb (49188 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert random7.dxf out.glb --extrude 2",
+   1,
+   "",
+   "ERR: import failed: extrude2d: hole 0 must lie strictly inside the outer outline; move it, make it smaller, or subtract it as a separate cut\n",
+   []
+  ],
+  [
+   "convert random8.svg out.glb --extrude 2",
+   1,
+   "",
+   "ERR: import failed: extrude2d: holes 0 and 2 overlap or touch; move them apart or merge them into one hole\n",
+   []
+  ],
+  [
+   "convert random9.dxf out.glb --extrude 2",
+   1,
+   "",
+   "ERR: import failed: DXF invalid UTF-8: invalid utf-8 sequence of 1 bytes from index 1380\n",
+   []
+  ],
+  [
+   "convert random10.svg out.glb --extrude 2",
+   0,
+   "OK [ms] svg -> glb (m -> m, up z -> y) parts=1 V=48 F=66 WT=ok NM=0 B=0 size=[4.00,4.00,2.00] -> out.glb (7672 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert random11.dxf out.glb --extrude 2",
+   0,
+   "OK [ms] dxf -> glb (m -> m, up z -> y) parts=1 V=150 F=219 WT=ok NM=0 B=0 size=[5.07,6.54,2.00] -> out.glb (11332 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ]
+ ]
+}

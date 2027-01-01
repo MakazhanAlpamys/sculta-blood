@@ -1,0 +1,2 @@
+part = box(20, 10, 6) | cut(cyl(3, 20, segs=24)) | cut(box(4, 4, 20) | move(7, 0, 0))
+bolt = cyl(2, 12, segs=16) | move(0, 0, 1)

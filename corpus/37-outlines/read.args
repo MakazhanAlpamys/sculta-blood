@@ -1,0 +1,27 @@
+# Outlines become solids
+convert plate.dxf out.glb
+convert plate.dxf out.glb --extrude 3
+convert slot.dxf out.glb --extrude -2.5
+convert bulges.dxf out.glb
+convert islands.dxf out.glb --json
+convert open.dxf out.glb
+convert crossing.dxf out.glb
+convert messy.dxf out.glb
+convert badge.svg out.glb --extrude 5
+convert paths.svg out.glb
+convert groups.svg out.glb
+convert groups.svg out.glb --from-up y
+convert broken.svg out.glb
+convert nothing.svg out.glb
+convert unclosed.svg out.glb
+convert plate.dxf out.glb --from svg
+convert badge.svg out.glb --from dxf
+convert badge.svg out.glb --from-unit mm --to-unit in
+convert badge.svg out.glb --extrude 0
+convert badge.svg out.glb --extrude thick
+convert badge.svg out.glb --extrude 1e-8
+convert paths.svg -o a.stl,b.obj,c.ply --ascii
+convert badge.svg badge.dxf
+convert badge.svg badge.dxf --section 0.5
+inspect plate.dxf
+inspect badge.svg --json

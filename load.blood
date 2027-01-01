@@ -1,7 +1,7 @@
 namespace sculta
 
 /// The kinds of files that the reference can load and this program cannot yet.
-const LATER_FILES: str = "usda usdz dae amf x3d wrl vrml fbx vox dxf svg"
+const LATER_FILES: str = "usda usdz dae amf x3d wrl vrml fbx vox"
 const MODEL_FILES: str = ".glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .fbx, .vox, .dxf, .svg"
 
 /// The most solids that `load_solid` joins.
@@ -97,6 +97,8 @@ fn Scene.load_mesh(mut s: Scene, path: str, y_up: Option<bool>, ctx: str) -> Mes
         }
         "ply" => read_ply(bytes)?
         "off" => read_off(bytes)?
+        "dxf" => read_dxf(bytes, 1.0)?
+        "svg" => read_svg(bytes, 1.0)?
         "obj" => read_obj(bytes, y_up, s.disk.max_bytes, s.max_faces)?
         "stl" => read_stl(bytes, s.disk.max_bytes, s.max_faces)?
         _ => {
