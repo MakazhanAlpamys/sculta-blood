@@ -1,4 +1,4 @@
-"""Random model files (GLB, glTF, OBJ, STL, PLY, OFF, 3MF, DAE, AMF, X3D, DXF, SVG) for fuzz.py: many layouts that the formats allow, and broken ones."""
+"""Random model files (GLB, glTF, OBJ, STL, PLY, OFF, 3MF, DAE, AMF, X3D, WRL, VOX, DXF, SVG) for fuzz.py: many layouts that the formats allow, and broken ones."""
 import base64
 import json
 import math
@@ -761,6 +761,84 @@ def x3d(r):
     return spoilt(r, prefixed(r, text, "x:"))
 
 
+def wrl(r):
+    """Shapes inside transforms and groups, with fields in any order."""
+    gap = lambda: r.choice([" ", " ", "\n", "\n\t", " , ", " # a { note\n"])
+    label = lambda: "DEF " + r.choice(["Box", "Box", "part_1", '"a b"', "деталь", "Shape", "{"]) + gap() if r.random() < 0.5 else ""
+    v = lambda: round(r.uniform(-3, 3), 2)
+    def geometry():
+        pts, faces = polygons(r)
+        list_ = [v for f in faces for v in f + [-1]]
+        fields = [f"coord Coordinate {{ point [ {numbers(r, [float(c) for p in pts for c in p])} ] }}", f"coordIndex [{numbers(r, list_[:r.choice([-1, None])])}]"]
+        fields += r.sample(["solid TRUE", "normal Normal { vector [ 0 0 1, 0 1 0 ] }", "creaseAngle 0.5", "colorIndex [ 0 1 2 -1 ]", "texCoord TextureCoordinate { point [ ] }"] if r.random() < 0.9 else ["point [ 0 0 1, 1 0 0 ]"], r.choice([0, 0, 1]))
+        if r.random() < 0.3:
+            r.shuffle(fields)
+        return f"IndexedFaceSet{gap()}{{{gap()}{gap().join(fields)}{gap()}}}"
+    def part():
+        if r.random() < 0.1:
+            return label() + geometry()
+        color = numbers(r, [round(r.uniform(-0.1, 1.1), 3) for _ in range(r.choice([3, 3, 3, 3, 2]))])
+        look = f"diffuseColor {color}" * (r.random() < 0.9) + r.choice(["", " transparency 0.25", " transparency x", " shininess 0.3", " emissiveColor 0 0 1"])
+        fields = ["geometry " + (geometry() if r.random() < 0.9 else r.choice(["Box { size 1 1 1 }", "NULL", "USE Box"]))]
+        if r.random() < 0.7:
+            fields.append(f"appearance Appearance {{ material {r.choice(['', '', 'DEF M '])}Material {{ {look} }} }}")
+        if r.random() < 0.5:
+            r.shuffle(fields)
+        return label() + f"Shape {{{gap()}{gap().join(fields)}{gap()}}}"
+    def node(depth):
+        fields = []
+        if r.random() < 0.5:
+            fields.append(f"translation {numbers(r, [v(), v(), v()][:r.choice([3] * 19 + [2])])}")
+        if r.random() < 0.4:
+            fields.append(f"rotation {numbers(r, [*r.choice([(1, 0, 0), (0, 0, 1), (1, 2, 3), (0, 0, 0)]), r.choice([1.5707963, 0.3, -2])])}")
+        if r.random() < 0.3:
+            fields.append(f"scale {numbers(r, r.choice([[2, 2, 2], [0.5, 1, 3], [-1, 1, 1], [2]]))}")
+        if r.random() < 0.1:
+            fields.append(r.choice(["bboxSize 1 1 1", "center 0 0 1", "children [ ]", "children NULL", "name { a [ b }"]))
+        inner = [part() for _ in range(r.choice([0, 1, 1, 2]))]
+        if depth < 3:
+            inner += [node(depth + 1) for _ in range(r.choice([0, 0, 1, 2]))]
+        fields.append("children " + (inner[0] if len(inner) == 1 and r.random() < 0.5 else f"[ {gap().join(inner)} ]"))
+        if r.random() < 0.2:
+            r.shuffle(fields)
+        return label() + f"{r.choice(['Transform', 'Transform', 'Group'])} {{{gap()}{gap().join(fields)}{gap()}}}"
+    nodes = [r.choice([node, node, lambda d: part()])(0) for _ in range(r.randint(1, 3))]
+    nodes += r.sample(['WorldInfo { title "a { b" info [ "x" ] }', "Viewpoint { position 0 0 5 }", "PROTO Thing [ ] { Shape { } }", 'NavigationInfo { type "EXAMINE\\"}" }', "DEF X"], r.choice([0, 0, 1, 2]))
+    if r.random() < 0.3:
+        r.shuffle(nodes)
+    return spoilt(r, r.choice(["#VRML V2.0 utf8\n"] * 9 + [""]) + gap().join(nodes) + "\n")
+
+
+def vox(r):
+    """Models of MagicaVoxel: blobs, boxes and loose voxels, with and without a palette."""
+    chunk = lambda name, data, inner=b"": name + struct.pack("<II", len(data), len(inner)) + data + inner
+    inner = b""
+    for _ in range(r.choice([1, 1, 1, 2, 3])):
+        size = [r.randint(1, 12) for _ in range(3)]
+        cells = [(x, y, z) for x in range(size[0]) for y in range(size[1]) for z in range(size[2])]
+        way = r.random()
+        if way < 0.4:
+            cells = [c for c in cells if sum((c[k] + 0.5 - size[k] / 2) ** 2 / (size[k] / 2) ** 2 for k in range(3)) <= 1]
+        elif way < 0.7:
+            cells = r.sample(cells, r.randint(0, len(cells)))
+        if r.random() < 0.2:
+            cells = [tuple(c[k] + 255 - (size[k] - 1) for k in range(3)) for c in cells]
+        if cells and r.random() < 0.1:
+            cells.append(r.choice(cells))
+        colors = [r.randrange(256) for _ in range(r.choice([1, 2, 5]))]
+        data = struct.pack("<I", len(cells) + (r.random() < 0.02)) + b"".join(bytes([*c, r.choice(colors)]) for c in cells)
+        inner += chunk(b"SIZE", struct.pack("<III", *size)) + chunk(b"XYZI", data)
+    if r.random() < 0.6:
+        inner += chunk(b"RGBA", bytes(r.randrange(256) for _ in range(r.choice([1024] * 9 + [1000]))))
+    if r.random() < 0.3:
+        inner = chunk(b"PACK", struct.pack("<I", 1)) + inner + chunk(r.choice([b"nTRN", b"MATL"]), bytes(r.randrange(20)))
+    data = b"VOX " + struct.pack("<I", r.choice([150, 150, 200])) + (chunk(b"MAIN", b"", inner) if r.random() < 0.95 else inner)
+    if r.random() < 0.06:
+        at = r.randrange(len(data))
+        data = r.choice([data[:at], data[:at] + bytes([r.randrange(256)]) + data[at + 1:]])
+    return data
+
+
 def outline(r, k=1.0, at=(0.0, 0.0)):
     """Points around `at`, at most `k` away from it."""
     n, turn = r.choice([3, 4, 4, 5, 8, 20]), r.choice([0, 0.3, r.uniform(0, 6)])
@@ -915,4 +993,4 @@ def svg(r):
     return re.sub(r"([zZ][\s,]*)(?=[^A-Za-z\s,\"'<>/])", r"\1M", text).encode()
 
 
-WRITERS = {"glb": glb, "gltf": gltf, "obj": obj, "stl": stl, "ply": ply, "off": off, "3mf": threemf, "dae": dae, "amf": amf, "x3d": x3d, "dxf": dxf, "svg": svg}
+WRITERS = {"glb": glb, "gltf": gltf, "obj": obj, "stl": stl, "ply": ply, "off": off, "3mf": threemf, "dae": dae, "amf": amf, "x3d": x3d, "wrl": wrl, "vox": vox, "dxf": dxf, "svg": svg}

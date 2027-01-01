@@ -1,0 +1,274 @@
+namespace sculta
+
+const USUAL_VOXELS: u64 = 32
+
+/// The colours of a file that has none: steps of red, green and blue, and then greys.
+fn usual_palette() -> Vec<[u8; 4]> {
+    let out: Vec<[u8; 4]> = [[0, 0, 0, 0]]
+    for i in 0..216 { out.push([(5 - i / 36).to_u8() * 51, (5 - i / 6 % 6).to_u8() * 51, (5 - i % 6).to_u8() * 51, 255]) }
+    for i in 0..39 {
+        let grey = (i * 255 / 38).to_u8()
+        out.push([grey, grey, grey, 255])
+    }
+    out
+}
+
+/// What the chunks of a MagicaVoxel file have: places with the number of a colour.
+struct VoxFile {
+    models: Vec<Vec<[u8; 4]>>
+    palette: Vec<[u8; 4]>
+}
+
+fn VoxFile.read(mut x: VoxFile, b: [u8], from: u64, end: u64, depth: u64) fails { Fault } {
+    if depth > 16 { fail fault("VOX chunk nesting too deep") }
+    let at = from
+    while at + 12 <= end {
+        let size = std.bytes.load_u32_le(b, at + 4).to_u64()
+        let inner = std.bytes.load_u32_le(b, at + 8).to_u64()
+        let start = at + 12
+        let stop = start + size
+        if stop > end { fail fault("truncated VOX chunk content") }
+        if stop + inner > end { fail fault("truncated VOX children chunk") }
+        let kind = b[at..at + 4]
+        if kind == std.bytes.of_str("XYZI").view_of() {
+            if size < 4 { fail fault("truncated VOX XYZI chunk") }
+            let n = std.bytes.load_u32_le(b, start).to_u64()
+            if n > MAX_FACES / 2 || 4 + n * 4 > size { fail fault("VOX XYZI voxel count out of bounds") }
+            x.models.push(Vec.from_fn(n, { i => [b[start + 4 + 4 * i], b[start + 5 + 4 * i], b[start + 6 + 4 * i], b[start + 7 + 4 * i]] }))
+        } else if size >= 1024 && kind == std.bytes.of_str("RGBA").view_of() {
+            for i in 0..255 { x.palette[i + 1] = [b[start + 4 * i], b[start + 4 * i + 1], b[start + 4 * i + 2], b[start + 4 * i + 3]] }
+        }
+        if inner > 0 { x.read(b, stop, stop + inner, depth + 1)? }
+        at = stop + inner
+    }
+}
+
+/// The sides of a voxel: where the next one is, and the corners.
+const VOXEL_SIDES: [([i64; 3], [[f64; 3]; 4]); 6] = [
+    ([1, 0, 0], [[1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [1.0, 1.0, 1.0], [1.0, 0.0, 1.0]])
+    ([-1, 0, 0], [[0.0, 1.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 1.0]])
+    ([0, 1, 0], [[1.0, 1.0, 0.0], [0.0, 1.0, 0.0], [0.0, 1.0, 1.0], [1.0, 1.0, 1.0]])
+    ([0, -1, 0], [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.0, 1.0], [0.0, 0.0, 1.0]])
+    ([0, 0, 1], [[0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [1.0, 1.0, 1.0], [0.0, 1.0, 1.0]])
+    ([0, 0, -1], [[0.0, 1.0, 0.0], [1.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 0.0]])
+]
+
+/// A key for the place beside a voxel, which can be one outside of the grid.
+fn voxel_key(v: [u8; 4], to: [i64; 3]) -> u64 {
+    let key: u64 = 0
+    for k in 0..3 { key = key * 1024 + (v[k].to_i64() + to[k] + 1).to_u64() }
+    key
+}
+
+/// The models of a MagicaVoxel file as solids without walls inside.
+fn read_vox(b: [u8]) -> Vec<LoadedPart> fails { Fault } {
+    if b.len() > MAX_IMPORT { fail fault("VOX exceeds max size ($MAX_IMPORT bytes)") }
+    if b.len() < 20 || b[0..4] != std.bytes.of_str("VOX ").view_of() { fail fault("invalid VOX header (expected 'VOX ')") }
+    let x = VoxFile { models: [], palette: usual_palette() }
+    x.read(b, 8, b.len(), 0)?
+    let parts = Vec.new<LoadedPart>()
+    let total: u64 = 0
+    for number in 0..x.models.len() {
+        let voxels = x.models[number].view_of()
+        if voxels.is_empty() { continue }
+        let taken = Set.new<u64>()
+        for v in voxels { let _ = taken.insert(voxel_key(v, [0, 0, 0])) }
+        let m = Mesh.new()
+        let tags = m.tag_set(["imported"])
+        let w = Welder.new()
+        // One skin for every colour that is used.
+        let skins = Vec.filled<u32>(256, NO_SKIN)
+        for v in voxels {
+            for (to, corners) in VOXEL_SIDES {
+                if taken.contains(voxel_key(v, to)) { continue }
+                if total >= MAX_FACES { fail fault("VOX exceeds max face budget ($MAX_FACES)") }
+                let ring: [u32; 4] = [0, 0, 0, 0]
+                for k in 0..4 { ring[k] = w.exact(mut m, v3(v[0].to_f64() + corners[k][0], v[1].to_f64() + corners[k][1], v[2].to_f64() + corners[k][2])) }
+                m.add_face(ring, tags, 0, NO_SURFACE)
+                let paint = v[3].to_u64()
+                if skins[paint] == NO_SKIN {
+                    let c = x.palette[paint]
+                    let color: [f32; 4] = [c[0].to_f32() / 255.0, c[1].to_f32() / 255.0, c[2].to_f32() / 255.0, c[3].to_f32() / 255.0]
+                    skins[paint] = m.add_skin(Skin { uvs: [], colors: Vec.filled(4, color) })
+                }
+                m.faces[m.faces.len() - 1].skin = skins[paint]
+                total += 1
+            }
+        }
+        if m.faces.is_empty() { continue }
+        m.turn_outward_if_closed()
+        parts.push(LoadedPart { name: "vox_${number + 1}", group: "", mesh: m })
+    }
+    if parts.is_empty() { fail fault("VOX file contained no voxels") }
+    parts
+}
+
+fn color_bytes(c: [f32; 4]) -> [u8; 4] {
+    let out: [u8; 4] = [0, 0, 0, 0]
+    for k in 0..4 { out[k] = (unit32(c[k]) * 255.0).round().to_u8() }
+    out
+}
+
+/// The colour of a face as bytes.
+fn Mesh.face_bytes(m: Mesh, f: u64) -> [u8; 4] {
+    if m.skin_of(f) is .Some(s) && !s.colors.is_empty() {
+        let sum: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+        for c in s.colors {
+            for k in 0..4 { sum[k] += c[k] }
+        }
+        let share = 1.0f32 / s.colors.len().to_f32()
+        for k in 0..4 { sum[k] *= share }
+        return color_bytes(sum)
+    }
+    let mat = m.faces[f].mat.to_u64()
+    color_bytes(if mat < m.materials.len() { m.materials[mat].color } else { m.main_color() })
+}
+
+/// The colours of a file that is written.
+struct VoxPalette {
+    colors: Vec<[u8; 4]>
+    /// By the bytes of a colour as one number.
+    known: Map<u32, u8>
+}
+
+/// The number of a colour. After 255 different ones it is the nearest.
+fn VoxPalette.number(mut p: VoxPalette, c: [u8; 4]) -> u8 {
+    let key = std.bytes.load_u32_le(c, 0)
+    if p.known.lookup(key) is .Some(i) { return i }
+    if p.known.len() < 255 {
+        let i = p.known.len() + 1
+        p.colors[i] = c
+        p.known.insert(key, i.to_u8())
+        return i.to_u8()
+    }
+    let best: u64 = 1
+    let least = std.i64.MAX
+    for i in 1..256 {
+        let far: i64 = 0
+        for k in 0..3 {
+            let d = p.colors[i][k].to_i64() - c[k].to_i64()
+            far += d * d
+        }
+        if far < least {
+            least = far
+            best = i
+        }
+    }
+    best.to_u8()
+}
+
+/// A triangle with its colour.
+@derive(Copy)
+struct VoxTri {
+    a: V3
+    b: V3
+    c: V3
+    color: u8
+}
+
+/// The height at which a vertical line meets a triangle.
+fn VoxTri.height_at(t: VoxTri, x: f64, y: f64) -> Option<f64> {
+    let (ax, ay) = (t.a.x - x, t.a.y - y)
+    let (bx, by) = (t.b.x - x, t.b.y - y)
+    let (cx, cy) = (t.c.x - x, t.c.y - y)
+    let u = bx * cy - by * cx
+    let v = cx * ay - cy * ax
+    let w = ax * by - ay * bx
+    let sum = u + v + w
+    if sum.abs() < 1e-12 { return .None }
+    let k = 1.0 / sum
+    if u * k >= -1e-9 && v * k >= -1e-9 && w * k >= -1e-9 { .Some(u * k * t.a.z + v * k * t.b.z + w * k * t.c.z) } else { .None }
+}
+
+/// The mesh as voxels, `count` along its longest side: those with their middle inside. An open
+/// mesh without any gets those at its corners.
+fn Mesh.voxels(m: Mesh, count: u64, mut palette: VoxPalette) -> (Vec<[u8; 4]>, [u64; 3]) fails { Fault } {
+    let box = m.bounds()
+    if !box.is_valid() { fail fault("cannot voxelize mesh with invalid bounds") }
+    let size = box.size()
+    let longest = size.x.max(size.y).max(size.z)
+    if longest <= 1e-12 || !longest.is_finite() { fail fault("cannot voxelize degenerate zero-size mesh") }
+    let step = longest / count.to_f64()
+    let grid: [u64; 3] = [1, 1, 1]
+    for k in 0..3 { grid[k] = std.num.clamp((size.on(k.to_u8()) / step).ceil().to_u64(), 1, count) }
+    let tris = Vec.new<VoxTri>()
+    let found = Vec.new<Tri>()
+    for f in 0..m.faces.len() {
+        let color = palette.number(m.face_bytes(f))
+        found.clear()
+        m.triangulate(f, mut found)
+        for t in found { tris.push(VoxTri { a: m.at(t.a), b: m.at(t.b), c: m.at(t.c), color }) }
+    }
+    let out = Vec.new<[u8; 4]>()
+    let near = Vec.new<VoxTri>()
+    let hits = Vec.new<(f64, u8)>()
+    for i in 0..grid[0] {
+        // A little aside, so that no line meets an edge.
+        let x = box.min.x + (i.to_f64() + 0.5) * step + 1.37e-7 * step
+        near.clear()
+        for t in tris {
+            if !(x < t.a.x.min(t.b.x).min(t.c.x) || x > t.a.x.max(t.b.x).max(t.c.x)) { near.push(t) }
+        }
+        for k in 0..grid[1] {
+            let y = box.min.y + (k.to_f64() + 0.5) * step + 2.11e-7 * step
+            hits.clear()
+            for t in near {
+                if y < t.a.y.min(t.b.y).min(t.c.y) || y > t.a.y.max(t.b.y).max(t.c.y) { continue }
+                if t.height_at(x, y) is .Some(z) { hits.push((z, t.color)) }
+            }
+            hits.sort_by { a, b =>
+                let p = order_key(a.0)
+                let q = order_key(b.0)
+                if p < q { Ordering.Less } else if p > q { Ordering.Greater } else { Ordering.Equal }
+            }
+            for n in 0..grid[2] {
+                let z = box.min.z + (n.to_f64() + 0.5) * step
+                let below: u64 = 0
+                while below < hits.len() && hits[below].0 < z { below += 1 }
+                if below % 2 == 0 { continue }
+                // The colour is that of the nearer surface.
+                let is_upper = below < hits.len() && (hits[below].0 - z).abs() < (z - hits[below - 1].0).abs()
+                out.push([i.to_u8(), k.to_u8(), n.to_u8(), hits[if is_upper { below } else { below - 1 }].1])
+            }
+        }
+    }
+    if out.is_empty() {
+        let seen = Set.new<u32>()
+        for t in tris {
+            for p in [t.a, t.b, t.c, t.a.add(t.b).add(t.c).mul(1.0 / 3.0)] {
+                let at: [u8; 4] = [0, 0, 0, 0]
+                for k in 0..3 { at[k] = ((p.on(k.to_u8()) - box.min.on(k.to_u8())) / step).floor().max(0.0).min((grid[k] - 1).to_f64()).to_u8() }
+                if !seen.insert(std.bytes.load_u32_le(at, 0)) { continue }
+                at[3] = t.color
+                out.push(at)
+            }
+        }
+    }
+    (out, grid)
+}
+
+fn put_vox_chunk(mut out: std.bytes.Bytes, kind: str, size: u64, inner: u64) {
+    out.push_str(kind)
+    out.push_u32_le(size.to_u32())
+    out.push_u32_le(inner.to_u32())
+}
+
+/// A MagicaVoxel file of a mesh.
+fn Mesh.vox(m: Mesh, count: u64) -> std.bytes.Bytes fails { Fault } {
+    if m.verts.is_empty() || m.faces.is_empty() { fail fault("cannot export empty mesh to VOX") }
+    let palette = VoxPalette { colors: usual_palette(), known: Map.new() }
+    let (voxels, grid) = m.voxels(count, mut palette)?
+    let out = std.bytes.Bytes.new()
+    out.push_str("VOX ")
+    out.push_u32_le(150)
+    put_vox_chunk(mut out, "MAIN", 0, 24 + 16 + 4 * voxels.len() + 12 + 1024)
+    put_vox_chunk(mut out, "SIZE", 12, 0)
+    for n in grid { out.push_u32_le(n.to_u32()) }
+    put_vox_chunk(mut out, "XYZI", 4 + 4 * voxels.len(), 0)
+    out.push_u32_le(voxels.len().to_u32())
+    for v in voxels { out.push_bytes(v) }
+    put_vox_chunk(mut out, "RGBA", 1024, 0)
+    for c in palette.colors.view_of()[1..256] { out.push_bytes(c) }
+    out.push_u32_le(0)
+    out
+}

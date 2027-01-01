@@ -1,0 +1,1 @@
+a = load("tree.vox") | cut(box(3, 9, 30) | move(4, 4, 0))

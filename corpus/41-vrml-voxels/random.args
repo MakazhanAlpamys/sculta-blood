@@ -1,0 +1,15 @@
+# Random files
+convert random0.wrl -o a.glb,b.vox
+convert random1.vox -o a.glb,b.wrl
+convert random2.wrl -o a.glb,b.vox
+convert random3.vox -o a.glb,b.wrl
+convert random4.wrl -o a.glb,b.vox
+convert random5.vox -o a.glb,b.wrl
+convert random6.wrl -o a.glb,b.vox
+convert random7.vox -o a.glb,b.wrl
+convert random8.wrl -o a.glb,b.vox
+convert random9.vox -o a.glb,b.wrl
+convert random10.wrl -o a.glb,b.vox
+convert random11.vox -o a.glb,b.wrl
+convert random12.wrl -o a.glb,b.vox
+convert random13.vox -o a.glb,b.wrl

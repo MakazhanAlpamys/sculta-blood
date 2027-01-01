@@ -601,7 +601,7 @@ def sessions(r):
 
 def models(r):
     """A model file in one of the formats and a script that loads it."""
-    kind = r.choice(["glb", "glb", "glb", "gltf", "obj", "stl", "ply", "ply", "off", "3mf", "3mf", "dxf", "dxf", "svg", "svg", "dae", "dae", "amf", "amf", "x3d", "x3d"])
+    kind = r.choice(["glb", "glb", "glb", "gltf", "obj", "stl", "ply", "ply", "off", "3mf", "3mf", "dxf", "dxf", "svg", "svg", "dae", "dae", "amf", "amf", "x3d", "x3d", "wrl", "wrl", "vox"])
     MODELS.mkdir(exist_ok=True)
     path = MODELS / f"{r.getrandbits(48):012x}.{kind}"
     path.write_bytes(model_files.WRITERS[kind](r))
@@ -625,8 +625,8 @@ def models(r):
 
 def conversions(r):
     """Commands of `convert` and `inspect`, and the files they read."""
-    read = ["glb", "glb", "gltf", "obj", "obj", "stl", "ply", "off", "3mf", "dxf", "dxf", "svg", "svg", "dae", "dae", "amf", "amf", "x3d", "x3d"]
-    write = ["glb", "glb", "gltf", "obj", "stl", "ply", "off", "3mf", "png", "dxf", "dxf", "svg", "svg", "dae", "dae", "amf", "x3d", "x3d"]
+    read = ["glb", "glb", "gltf", "obj", "obj", "stl", "ply", "off", "3mf", "dxf", "dxf", "svg", "svg", "dae", "dae", "amf", "amf", "x3d", "x3d", "wrl", "wrl", "vox"]
+    write = ["glb", "glb", "gltf", "obj", "stl", "ply", "off", "3mf", "png", "dxf", "dxf", "svg", "svg", "dae", "dae", "amf", "x3d", "x3d", "wrl", "wrl", "vox", "vox"]
     files, lines = {}, []
     for n in range(3):
         kind = r.choice(read + ["sculta"] * 4)
@@ -648,7 +648,7 @@ def conversions(r):
                 words.append(r.choice(["", "", "", "new/"]) + outs[0])
             else:
                 words += [r.choice(["-o", "--out"]), ",".join(dict.fromkeys(outs))]
-            for flag, values in [("--from-up", ["y", "z", "auto"]), ("--to-up", ["y", "z", "Z-up"]), ("--from-unit", ["mm", "in", "m"]), ("--to-unit", ["mm", "cm", "ft", "m"]), ("--pivot", ["base", "center"]), ("--smooth", ["30", "0", "200"]), ("--view", ["iso", "top"]), ("--section", ["0", "0.1", "0.3", "-0.2", "1", "5"]), ("--section", ["0.05", "0.5"]), ("--extrude", ["2", "0.5", "-3", "1e-7"]), ("--merge", []), ("--repair", []), ("--ascii", []), ("--json", [])]:
+            for flag, values in [("--from-up", ["y", "z", "auto"]), ("--to-up", ["y", "z", "Z-up"]), ("--from-unit", ["mm", "in", "m"]), ("--to-unit", ["mm", "cm", "ft", "m"]), ("--pivot", ["base", "center"]), ("--smooth", ["30", "0", "200"]), ("--view", ["iso", "top"]), ("--section", ["0", "0.1", "0.3", "-0.2", "1", "5"]), ("--section", ["0.05", "0.5"]), ("--extrude", ["2", "0.5", "-3", "1e-7"]), ("--voxel-res", ["4", "20", "64", "100"]), ("--merge", []), ("--repair", []), ("--ascii", []), ("--json", [])]:
                 if r.random() < 0.15:
                     words += [flag] + ([r.choice(values)] if values else [])
             if r.random() < 0.04:

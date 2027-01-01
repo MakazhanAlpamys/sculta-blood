@@ -4,7 +4,7 @@ const CONVERT_FROM: str = ".glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .us
 const CONVERT_TO: str = ".glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .vox, .dxf, .step, .stp, .svg, .png, .blend, .fbx"
 
 /// What `convert` can write so far.
-const WRITTEN_FORMATS: str = "glb gltf obj stl 3mf ply off dae amf x3d dxf svg png"
+const WRITTEN_FORMATS: str = "glb gltf obj stl 3mf ply off dae amf x3d wrl vox dxf svg png"
 
 /// What `sculta convert` was asked for.
 struct Conversion {
@@ -30,6 +30,8 @@ struct Conversion {
     shot: Shot
     /// How high outlines from a drawing become.
     height: f64
+    /// How many voxels the longest side of a model has.
+    voxels: u64
     /// Write only what is at this height into DXF and SVG files.
     section: Option<f64>
 }
@@ -81,7 +83,7 @@ fn number_after(args: [str], i: u64) -> f64 {
 }
 
 fn parse_conversion(args: [str]) -> Conversion fails { Misuse } {
-    let c = Conversion { input: "", dialect: .Pipe, outs: [], from: .None, to: .None, from_unit: .None, to_unit: .None, from_y_up: .None, to_y_up: .None, merges: false, repairs: false, as_text: false, json: false, pivot: .Origin, smooth_deg: .None, shot: Shot {}, height: 1.0, section: .None }
+    let c = Conversion { input: "", dialect: .Pipe, outs: [], from: .None, to: .None, from_unit: .None, to_unit: .None, from_y_up: .None, to_y_up: .None, merges: false, repairs: false, as_text: false, json: false, pivot: .Origin, smooth_deg: .None, shot: Shot {}, height: 1.0, voxels: USUAL_VOXELS, section: .None }
     let files = Vec.new<str>()
     let ended = false
     let i: u64 = 0
@@ -141,11 +143,11 @@ fn parse_conversion(args: [str]) -> Conversion fails { Misuse } {
                 c.section = .Some(number_after(args, i))
                 if !number_after(args, i).is_finite() { fail Misuse { why: "--section requires a finite Z elevation (e.g. 0.0)" } }
             }
-            // This belongs to a format that is not there yet. Wrong values are refused all the same.
             "--voxel-res" => {
                 let text = value_of(args, i, "an integer in 4..=128")?
                 let n = count_in(text)
                 if n < 4 || n > 128 { fail Misuse { why: "invalid --voxel-res '$text': expected integer in 4..=128" } }
+                c.voxels = n
             }
             "--pivot" => {
                 let name = value_of(args, i, "value (origin|center|base)")?
@@ -214,11 +216,11 @@ fn Conversion.read_file(c: Conversion, mut s: Scene, format: str, mut warnings: 
     let parts = Vec.new<LoadedPart>()
     try {
         match format {
-            "3mf" | "dae" | "amf" | "x3d" => {
+            x if word_in(PARTED_FILES, x) => {
                 let found = read_file_parts(bytes, format, y_up)?
                 unit = found.unit
                 parts = std.mem.take(mut found.parts)
-                if format == "x3d" { return (parts, unit, y_up) }
+                if format is "x3d" | "wrl" { return (parts, unit, y_up) }
                 if found.is_y_up is .Some(is_up) {
                     // Such parts already stand as the file says.
                     let wanted = c.from_y_up ?? is_up
@@ -345,9 +347,13 @@ fn Converted.file(mut x: Converted, format: str, c: Conversion) -> std.bytes.Byt
         let all = x.scene.merged()?
         return if format == "dxf" { all.section_dxf(z)? } else { all.section_svg(z)? }
     }
-    if format is "dae" | "x3d" {
+    if format is "dae" | "x3d" | "wrl" {
         let (names, meshes) = x.scene.named_meshes()?
-        return if format == "dae" { write_dae(names, meshes, x.scene.state.unit, turns)? } else { write_x3d(names, meshes, turns)? }
+        return match format {
+            "dae" => write_dae(names, meshes, x.scene.state.unit, turns)?
+            "x3d" => write_x3d(names, meshes, turns)?
+            _ => write_wrl(names, meshes, turns)?
+        }
     }
     let s = x.scene.clone()
     if turns {
@@ -362,6 +368,7 @@ fn Converted.file(mut x: Converted, format: str, c: Conversion) -> std.bytes.Byt
         "stl" if c.as_text => s.merged()?.stl_text(s.last_part() ?? "sculta")?
         "ply" => s.merged()?.ply(c.as_text)?
         "stl" => s.merged()?.stl()
+        "vox" => s.merged()?.vox(c.voxels)?
         _ => s.file_for("x.$format", .None, true)?
     }
 }

@@ -1,0 +1,111 @@
+{
+ "exit": 1,
+ "runs": [
+  [
+   "convert robot.wrl out.glb",
+   0,
+   "OK [ms] wrl -> glb (m -> m, up y -> y) parts=4 V=32 F=24 WT=ok NM=0 B=0 size=[9.23,2.71,10.50] -> out.glb (6116 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert robot.wrl out.glb --json",
+   0,
+   "{\"boundary_edges\":0,\"bytes_written\":6116,\"elapsed_ms\":0,\"faces\":24,\"input\":\"robot.wrl\",\"input_format\":\"wrl\",\"non_manifold_edges\":0,\"ok\":true,\"output\":\"out.glb\",\"output_format\":\"glb\",\"part_names\":[\"Hand\",\"Upper\",\"Upper_2\",\"mesh\"],\"parts\":4,\"size\":[9.23459066238495,2.7140162009891515,10.5],\"source_unit\":\"m\",\"source_up\":\"y\",\"target_unit\":\"m\",\"target_up\":\"y\",\"tris\":48,\"verts\":32,\"warnings\":[],\"watertight\":true}\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert robot.wrl out.obj --from-up z",
+   0,
+   "OK [ms] wrl -> obj (m -> m, up z -> z) parts=4 V=32 F=24 WT=ok NM=0 B=0 size=[9.23,10.50,2.71] -> out.obj (2432 B)\n",
+   "",
+   [
+    "out.obj"
+   ]
+  ],
+  [
+   "convert robot.wrl out.stl --merge --repair",
+   0,
+   "OK [ms] wrl -> stl (m -> m, up y -> z) parts=1 V=24 F=18 WT=ok NM=0 B=0 size=[9.23,2.71,10.50] -> out.stl (1884 B)\n",
+   "",
+   [
+    "out.stl"
+   ]
+  ],
+  [
+   "convert deep.wrl out.glb",
+   1,
+   "",
+   "ERR: import failed: VRML scene exceeds max nesting depth\n",
+   []
+  ],
+  [
+   "convert tree.vox out.glb",
+   0,
+   "OK [ms] vox -> glb (m -> m, up z -> y) parts=1 V=250 F=248 WT=ok NM=0 B=0 size=[8.00,8.00,8.00] -> out.glb (24664 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert tree.vox out.ply --ascii",
+   0,
+   "OK [ms] vox -> ply (m -> m, up z -> z) parts=1 V=250 F=248 WT=ok NM=0 B=0 size=[8.00,8.00,8.00] -> out.ply (14776 B)\n",
+   "",
+   [
+    "out.ply"
+   ]
+  ],
+  [
+   "convert tree.vox out.obj --from-up y --json",
+   0,
+   "{\"boundary_edges\":0,\"bytes_written\":14758,\"elapsed_ms\":0,\"faces\":248,\"input\":\"tree.vox\",\"input_format\":\"vox\",\"non_manifold_edges\":0,\"ok\":true,\"output\":\"out.obj\",\"output_format\":\"obj\",\"part_names\":[\"vox_1\"],\"parts\":1,\"size\":[8.0,8.0,8.0],\"source_unit\":\"m\",\"source_up\":\"y\",\"target_unit\":\"m\",\"target_up\":\"z\",\"tris\":496,\"verts\":250,\"warnings\":[],\"watertight\":true}\n",
+   "",
+   [
+    "out.obj"
+   ]
+  ],
+  [
+   "convert usual_colors.vox out.glb",
+   0,
+   "OK [ms] vox -> glb (m -> m, up z -> y) parts=2 V=43 F=38 WT=OPEN NM=0 B=0 size=[6.00,2.00,2.00] -> out.glb (7492 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert usual_colors.vox out.glb --merge",
+   0,
+   "OK [ms] vox -> glb (m -> m, up z -> y) parts=1 V=43 F=38 WT=OPEN NM=0 B=0 size=[6.00,2.00,2.00] -> out.glb (6636 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert edge_of_grid.vox out.glb",
+   0,
+   "OK [ms] vox -> glb (m -> m, up z -> y) parts=1 V=24 F=18 WT=ok NM=0 B=0 size=[256.00,256.00,256.00] -> out.glb (3664 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert tree.vox out.glb --from-unit mm --to-unit in",
+   0,
+   "OK [ms] vox -> glb (mm -> in, up z -> y) parts=1 V=250 F=248 WT=ok NM=0 B=0 size=[0.31,0.31,0.31] -> out.glb (24764 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ]
+ ]
+}

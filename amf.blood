@@ -85,7 +85,7 @@ fn AmfReader.end(mut r: AmfReader, tag: str) fails { Fault } {
                     "b" => 2
                     _ => 3
                 }
-                r.paint[k] = as_share(x)
+                r.paint[k] = unit32(x.to_f32())
             }
         }
     }

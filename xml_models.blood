@@ -82,14 +82,17 @@ struct FileParts {
 }
 
 /// The formats that `read_file_parts` reads.
-const PARTED_FILES: str = "3mf dae amf x3d"
+const PARTED_FILES: str = "3mf dae amf x3d wrl vrml vox"
 
 /// The objects of a file. `y_up` is for formats that cannot say which axis is up.
 fn read_file_parts(bytes: [u8], ext: str, y_up: bool) -> FileParts needs { Libm } fails { Fault } {
+    let up: UpAxis = if y_up { .Y } else { .Z }
     match ext {
         "dae" => read_dae(bytes)?
         "amf" => read_amf(bytes)?
-        "x3d" => FileParts { parts: read_x3d(bytes, if y_up { .Y } else { .Z })?, unit: .None, is_y_up: .None }
+        "x3d" => FileParts { parts: read_x3d(bytes, up)?, unit: .None, is_y_up: .None }
+        "wrl" | "vrml" => FileParts { parts: read_wrl(bytes, up)?, unit: .None, is_y_up: .None }
+        "vox" => FileParts { parts: read_vox(bytes)?, unit: .None, is_y_up: .None }
         _ => {
             let (unit, parts) = read_threemf(bytes)?
             FileParts { parts, unit: .Some(unit), is_y_up: .None }
@@ -128,12 +131,32 @@ fn Heard.finish(mut h: Heard, tag: str) -> Option<str> {
     .Some(h.text.clone())
 }
 
-/// The numbers of a list. What is no finite number is left out.
-fn numbers_in(text: str) -> Vec<f64> {
+/// The numbers among some words. What is no finite number is left out.
+fn finite_ones(words: [str]) -> Vec<f64> {
     let out = Vec.new<f64>()
-    for w in words_in(text, true) {
+    for w in words {
         if parse_real(w) is .Some(x) && x.is_finite() { out.push(x) }
     }
+    out
+}
+
+fn numbers_in(text: str) -> Vec<f64> { finite_ones(words_in(text, true)) }
+
+/// Corners of faces among some words, where a negative number ends each face. Only faces with
+/// `least` corners count.
+fn rings_of(words: [str], least: u64) -> Vec<Vec<u64>> {
+    let out = Vec.new<Vec<u64>>()
+    let ring = Vec.new<u64>()
+    for w in words {
+        let .Ok(i) = read_whole(std.bytes.of_str(w)) else { continue }
+        if i >= 0 {
+            ring.push(i.to_u64())
+            continue
+        }
+        if ring.len() >= least { out.push(ring.clone()) }
+        ring.clear()
+    }
+    if ring.len() >= least { out.push(ring) }
     out
 }
 
@@ -149,14 +172,8 @@ fn counts_in(text: str) -> Vec<u64> {
 
 fn points_in(list: [f64]) -> Vec<V3> { Vec.from_fn(list.len() / 3, { i => v3(list[3 * i], list[3 * i + 1], list[3 * i + 2]) }) }
 
-/// A number that is brought between 0 and 1.
-fn as_share(x: f64) -> f32 {
-    let y = x.to_f32()
-    if y < 0.0 { 0.0 } else if y > 1.0 { 1.0 } else { y }
-}
-
 /// A colour whose first three parts are in a list.
-fn color_of(list: [f64], alpha: f64) -> [f32; 4] { [as_share(list[0]), as_share(list[1]), as_share(list[2]), as_share(alpha)] }
+fn color_of(list: [f64], alpha: f64) -> [f32; 4] { [unit32(list[0].to_f32()), unit32(list[1].to_f32()), unit32(list[2].to_f32()), unit32(alpha.to_f32())] }
 
 /// Polygons on points, which are put into place and turned upright.
 struct Polygons {
@@ -213,12 +230,25 @@ fn solid_ones(meshes: [Mesh], kind: str) -> Vec<u64> fails { Fault } {
 
 fn color_text(c: f32) -> str { fixed(c.to_f64(), 5) }
 
-/// The coordinates of all vertices, divided by spaces.
-fn Mesh.put_points(m: Mesh, is_y_up: bool, mut out: std.bytes.Bytes) {
+/// The coordinates of all vertices with a gap between them.
+fn Mesh.put_points(m: Mesh, is_y_up: bool, gap: str, mut out: std.bytes.Bytes) {
     for i in 0..m.verts.len() {
         let p = if is_y_up { y_up(m.verts[i]) } else { m.verts[i] }
-        if i > 0 { out.push_str(" ") }
+        if i > 0 { out.push_str(gap) }
         out.push_str("${coordinate_text(p.x)} ${coordinate_text(p.y)} ${coordinate_text(p.z)}")
+    }
+}
+
+/// The corners of all faces, each ended by -1.
+fn Mesh.put_rings(m: Mesh, gap: str, mut out: std.bytes.Bytes) {
+    for f in 0..m.faces.len() {
+        let corners = m.corners(f)
+        for k in 0..corners.len() {
+            if f + k > 0 { out.push_str(gap) }
+            out.push_u64(corners[k].to_u64())
+        }
+        out.push_str(gap)
+        out.push_str("-1")
     }
 }
 

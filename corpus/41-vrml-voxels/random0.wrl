@@ -1,0 +1,49 @@
+#VRML V2.0 utf8
+DEF "a b" , Transform {
+	translation 0.71999999999999997 -1.1000000000000001 -0.91 scale 0.5, 1, 3 children [  ] } Shape { , appearance Appearance { material DEF M Material { diffuseColor -0.099000000000000005
+0.809 emissiveColor 0 0 1 } }
+	geometry Box { size 1 1 1 } , } DEF Shape
+Group {
+translation 1.6299999999999999 2.1899999999999999 0.25 # a { note
+rotation 0 0 0 0.3 # a { note
+center 0 0 1 # a { note
+children [ Shape {
+geometry IndexedFaceSet
+{ , coordIndex [0 2 3 1 -1 4 5 7 6 -1 0 1 5 4 -1 2 6 7 3 -1 0 4 6 2 -1 1 3 7 5 -1] coord Coordinate { point [ 0, 0, 0, 0.45, 0, 0, 0, 0.31, 0, 0.45000000000000001, 0.31, 0, 0, 0, 0.94, 0.45, 0, 0.93999999999999995, 0, 0.31, 0.93999999999999995, 0.45000000000000001, 0.31, 0.94 ] } # a { note
+} , appearance Appearance { material DEF M Material { diffuseColor 0.771
+0.90300000000000002
+0.304 transparency 0.25 } }
+} Transform { children [ Shape { , geometry IndexedFaceSet
+{ # a { note
+creaseAngle 0.5
+coordIndex [0 2 3 1 -1 4 5 7 6 -1 0 1 5 4 -1 2 6 7 3 -1 0 4 6 2 -1 1 3 7 5 -1]
+coord Coordinate { point [ 0
+0
+0
+1.77
+0
+0
+0
+2
+0
+1.77
+2
+0
+0
+0
+1.0900000000000001
+1.77
+0
+1.09
+0
+2
+1.09
+1.77
+2
+1.0900000000000001 ] } # a { note
+}
+	} ]
+	scale 2  	2  	2
+	translation -2.01
+2.18 } ]
+} Viewpoint { position 0 0 5 } DEF X

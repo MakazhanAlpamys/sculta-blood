@@ -1,0 +1,12 @@
+convert robot.wrl out.glb
+convert robot.wrl out.glb --json
+convert robot.wrl out.obj --from-up z
+convert robot.wrl out.stl --merge --repair
+convert deep.wrl out.glb
+convert tree.vox out.glb
+convert tree.vox out.ply --ascii
+convert tree.vox out.obj --from-up y --json
+convert usual_colors.vox out.glb
+convert usual_colors.vox out.glb --merge
+convert edge_of_grid.vox out.glb
+convert tree.vox out.glb --from-unit mm --to-unit in

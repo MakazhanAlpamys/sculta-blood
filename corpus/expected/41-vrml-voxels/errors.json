@@ -1,0 +1,70 @@
+{
+ "exit": 1,
+ "runs": [
+  [
+   "convert bad_corner.wrl out.glb",
+   1,
+   "",
+   "ERR: import failed: VRML coordIndex out of bounds\n",
+   []
+  ],
+  [
+   "convert no_shapes.wrl out.glb",
+   1,
+   "",
+   "ERR: import failed: VRML contained no valid IndexedFaceSet geometry\n",
+   []
+  ],
+  [
+   "convert cut_off.wrl out.glb",
+   0,
+   "OK [ms] wrl -> glb (m -> m, up y -> y) parts=1 V=8 F=6 WT=ok NM=0 B=0 size=[2.00,1.00,3.00] -> out.glb (1616 B)\n",
+   "",
+   [
+    "out.glb"
+   ]
+  ],
+  [
+   "convert empty.vox out.glb",
+   1,
+   "",
+   "ERR: import failed: VOX file contained no voxels\n",
+   []
+  ],
+  [
+   "convert cut_off.vox out.glb",
+   1,
+   "",
+   "ERR: import failed: truncated VOX children chunk\n",
+   []
+  ],
+  [
+   "convert wrong_head.vox out.glb",
+   1,
+   "",
+   "ERR: import failed: invalid VOX header (expected 'VOX ')\n",
+   []
+  ],
+  [
+   "convert tree.vox out.glb --from wrl",
+   1,
+   "",
+   "ERR: import failed: VRML invalid UTF-8: invalid utf-8 sequence of 1 bytes from index 4\n",
+   []
+  ],
+  [
+   "convert robot.wrl out.glb --from vox",
+   1,
+   "",
+   "ERR: import failed: invalid VOX header (expected 'VOX ')\n",
+   []
+  ],
+  [
+   "inspect empty.vox --json",
+   1,
+   "{\"error\":\"VOX file contained no voxels\",\"ok\":false}\n",
+   "",
+   []
+  ]
+ ]
+}

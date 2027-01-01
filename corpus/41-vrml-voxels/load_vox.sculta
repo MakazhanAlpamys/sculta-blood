@@ -1,0 +1,1 @@
+a = load("tree.vox") | scale(0.25)

@@ -1,0 +1,9 @@
+convert bad_corner.wrl out.glb
+convert no_shapes.wrl out.glb
+convert cut_off.wrl out.glb
+convert empty.vox out.glb
+convert cut_off.vox out.glb
+convert wrong_head.vox out.glb
+convert tree.vox out.glb --from wrl
+convert robot.wrl out.glb --from vox
+inspect empty.vox --json

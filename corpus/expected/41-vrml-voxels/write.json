@@ -1,0 +1,136 @@
+{
+ "exit": 2,
+ "runs": [
+  [
+   "convert thing.sculta -o a.wrl,b.vox",
+   0,
+   "OK [ms] sculta -> wrl (cm -> cm, up z -> y) parts=2 V=234 F=304 WT=ok NM=0 B=0 size=[40.00,30.00,20.00] -> a.wrl (13299 B)\n   sculta -> vox (cm -> cm, up z -> z) parts=2 V=234 F=304 WT=ok NM=0 B=0 size=[40.00,30.00,20.00] -> b.vox (27532 B)\n",
+   "",
+   [
+    "a.wrl",
+    "b.vox"
+   ]
+  ],
+  [
+   "convert thing.sculta -o a.wrl,b.vox --to-up z",
+   0,
+   "OK [ms] sculta -> wrl (cm -> cm, up z -> z) parts=2 V=234 F=304 WT=ok NM=0 B=0 size=[40.00,30.00,20.00] -> a.wrl (13119 B)\n   sculta -> vox (cm -> cm, up z -> z) parts=2 V=234 F=304 WT=ok NM=0 B=0 size=[40.00,30.00,20.00] -> b.vox (27532 B)\n",
+   "",
+   [
+    "a.wrl",
+    "b.vox"
+   ]
+  ],
+  [
+   "convert thing.sculta -o a.wrl,b.vox --to-up y",
+   0,
+   "OK [ms] sculta -> wrl (cm -> cm, up z -> y) parts=2 V=234 F=304 WT=ok NM=0 B=0 size=[40.00,30.00,20.00] -> a.wrl (13299 B)\n   sculta -> vox (cm -> cm, up z -> y) parts=2 V=234 F=304 WT=ok NM=0 B=0 size=[40.00,30.00,20.00] -> b.vox (27532 B)\n",
+   "",
+   [
+    "a.wrl",
+    "b.vox"
+   ]
+  ],
+  [
+   "convert thing.sculta -o a.wrl,b.vox --voxel-res 4",
+   0,
+   "OK [ms] sculta -> wrl (cm -> cm, up z -> y) parts=2 V=234 F=304 WT=ok NM=0 B=0 size=[40.00,30.00,20.00] -> a.wrl (13299 B)\n   sculta -> vox (cm -> cm, up z -> z) parts=2 V=234 F=304 WT=ok NM=0 B=0 size=[40.00,30.00,20.00] -> b.vox (1140 B)\n",
+   "",
+   [
+    "a.wrl",
+    "b.vox"
+   ]
+  ],
+  [
+   "convert thing.sculta -o a.wrl,b.vox --voxel-res 100",
+   0,
+   "OK [ms] sculta -> wrl (cm -> cm, up z -> y) parts=2 V=234 F=304 WT=ok NM=0 B=0 size=[40.00,30.00,20.00] -> a.wrl (13299 B)\n   sculta -> vox (cm -> cm, up z -> z) parts=2 V=234 F=304 WT=ok NM=0 B=0 size=[40.00,30.00,20.00] -> b.vox (778504 B)\n",
+   "",
+   [
+    "a.wrl",
+    "b.vox"
+   ]
+  ],
+  [
+   "convert thing.sculta -o a.wrl,b.vox --voxel-res 64 --to-unit mm",
+   0,
+   "OK [ms] sculta -> wrl (cm -> mm, up z -> y) parts=2 V=234 F=304 WT=ok NM=0 B=0 size=[400.00,300.00,200.00] -> a.wrl (13993 B)\n   sculta -> vox (cm -> mm, up z -> z) parts=2 V=234 F=304 WT=ok NM=0 B=0 size=[400.00,300.00,200.00] -> b.vox (203860 B)\n",
+   "",
+   [
+    "a.wrl",
+    "b.vox"
+   ]
+  ],
+  [
+   "convert thing.sculta out.vox --voxel-res 3",
+   2,
+   "",
+   "ERR: invalid --voxel-res '3': expected integer in 4..=128\n",
+   []
+  ],
+  [
+   "convert thing.sculta out.vox --voxel-res 129",
+   2,
+   "",
+   "ERR: invalid --voxel-res '129': expected integer in 4..=128\n",
+   []
+  ],
+  [
+   "convert thing.sculta out.vox --voxel-res x",
+   2,
+   "",
+   "ERR: invalid --voxel-res 'x': expected integer in 4..=128\n",
+   []
+  ],
+  [
+   "convert open.sculta -o a.wrl,b.vox",
+   0,
+   "OK [ms] sculta -> wrl (m -> m, up z -> y) parts=1 V=20 F=12 WT=OPEN NM=0 B=14 size=[4.00,3.00,0.80] -> a.wrl (1078 B)\n   sculta -> vox (m -> m, up z -> z) parts=1 V=20 F=12 WT=OPEN NM=0 B=14 size=[4.00,3.00,0.80] -> b.vox (12520 B)\n",
+   "",
+   [
+    "a.wrl",
+    "b.vox"
+   ]
+  ],
+  [
+   "convert robot.wrl -o a.wrl,b.vox",
+   0,
+   "OK [ms] wrl -> wrl (m -> m, up y -> y) parts=4 V=32 F=24 WT=ok NM=0 B=0 size=[9.23,2.71,10.50] -> a.wrl (2318 B)\n   wrl -> vox (m -> m, up y -> z) parts=4 V=32 F=24 WT=ok NM=0 B=0 size=[9.23,2.71,10.50] -> b.vox (2124 B)\n",
+   "",
+   [
+    "a.wrl",
+    "b.vox"
+   ]
+  ],
+  [
+   "convert tree.vox -o a.wrl,b.vox",
+   0,
+   "OK [ms] vox -> wrl (m -> m, up z -> y) parts=1 V=250 F=248 WT=ok NM=0 B=0 size=[8.00,8.00,8.00] -> a.wrl (13041 B)\n   vox -> vox (m -> m, up z -> z) parts=1 V=250 F=248 WT=ok NM=0 B=0 size=[8.00,8.00,8.00] -> b.vox (50248 B)\n",
+   "",
+   [
+    "a.wrl",
+    "b.vox"
+   ]
+  ],
+  [
+   "convert usual_colors.vox -o a.wrl,b.vox",
+   0,
+   "OK [ms] vox -> wrl (m -> m, up z -> y) parts=2 V=43 F=38 WT=OPEN NM=0 B=0 size=[6.00,2.00,2.00] -> a.wrl (2454 B)\n   vox -> vox (m -> m, up z -> z) parts=2 V=43 F=38 WT=OPEN NM=0 B=0 size=[6.00,2.00,2.00] -> b.vox (4660 B)\n",
+   "",
+   [
+    "a.wrl",
+    "b.vox"
+   ]
+  ],
+  [
+   "convert edge_of_grid.vox -o a.wrl,b.vox",
+   0,
+   "OK [ms] vox -> wrl (m -> m, up z -> y) parts=1 V=24 F=18 WT=ok NM=0 B=0 size=[256.00,256.00,256.00] -> a.wrl (1373 B)\n   vox -> vox (m -> m, up z -> z) parts=1 V=24 F=18 WT=ok NM=0 B=0 size=[256.00,256.00,256.00] -> b.vox (1108 B)\n",
+   "",
+   [
+    "a.wrl",
+    "b.vox"
+   ]
+  ]
+ ]
+}

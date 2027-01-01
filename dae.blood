@@ -22,7 +22,7 @@ fn write_dae(names: [str], meshes: [Mesh], unit: Unit, is_y_up: bool) -> std.byt
         let tris = m.all_triangles()
         out.push_str("    <geometry id=\"geo_$k\" name=\"${xml_text(names[used[k]])}\"><mesh>\n")
         out.push_str("      <source id=\"pos_$k\"><float_array id=\"pos_arr_$k\" count=\"${m.verts.len() * 3}\">")
-        m.put_points(is_y_up, mut out)
+        m.put_points(is_y_up, " ", mut out)
         out.push_str("</float_array>\n        <technique_common><accessor source=\"#pos_arr_$k\" count=\"${m.verts.len()}\" stride=\"3\">")
         out.push_str("<param name=\"X\" type=\"float\"/><param name=\"Y\" type=\"float\"/><param name=\"Z\" type=\"float\"/></accessor></technique_common></source>\n")
         out.push_str("      <vertices id=\"verts_$k\"><input semantic=\"POSITION\" source=\"#pos_$k\"/></vertices>\n")

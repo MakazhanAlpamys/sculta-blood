@@ -1,0 +1,136 @@
+{
+ "exit": 1,
+ "runs": [
+  [
+   "convert random0.wrl -o a.glb,b.vox",
+   0,
+   "OK [ms] wrl -> glb (m -> m, up y -> y) parts=2 V=16 F=12 WT=ok NM=0 B=0 size=[3.54,2.18,4.00] -> a.glb (3376 B)\n   wrl -> vox (m -> m, up y -> z) parts=2 V=16 F=12 WT=ok NM=0 B=0 size=[3.54,2.18,4.00] -> b.vox (61800 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.vox"
+   ]
+  ],
+  [
+   "convert random1.vox -o a.glb,b.wrl",
+   0,
+   "OK [ms] vox -> glb (m -> m, up z -> y) parts=3 V=1140 F=1134 WT=ok NM=0 B=0 size=[12.00,12.00,9.00] -> a.glb (100332 B)\n   vox -> wrl (m -> m, up z -> y) parts=3 V=1140 F=1134 WT=ok NM=0 B=0 size=[12.00,12.00,9.00] -> b.wrl (60002 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.wrl"
+   ]
+  ],
+  [
+   "convert random2.wrl -o a.glb,b.vox",
+   0,
+   "OK [ms] wrl -> glb (m -> m, up y -> y) parts=4 V=148 F=110 WT=OPEN NM=0 B=154 size=[4.44,5.67,6.25] -> a.glb (9820 B)\n   wrl -> vox (m -> m, up y -> z) parts=4 V=148 F=110 WT=OPEN NM=0 B=154 size=[4.44,5.67,6.25] -> b.vox (20236 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.vox"
+   ]
+  ],
+  [
+   "convert random3.vox -o a.glb,b.wrl",
+   0,
+   "OK [ms] vox -> glb (m -> m, up z -> y) parts=1 V=216 F=214 WT=ok NM=0 B=0 size=[8.00,7.00,5.00] -> a.glb (21680 B)\n   vox -> wrl (m -> m, up z -> y) parts=1 V=216 F=214 WT=ok NM=0 B=0 size=[8.00,7.00,5.00] -> b.wrl (11237 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.wrl"
+   ]
+  ],
+  [
+   "convert random4.wrl -o a.glb,b.vox",
+   0,
+   "OK [ms] wrl -> glb (m -> m, up y -> y) parts=8 V=271 F=204 WT=OPEN NM=0 B=290 size=[4.05,6.59,4.80] -> a.glb (19392 B)\n   wrl -> vox (m -> m, up y -> z) parts=8 V=271 F=204 WT=OPEN NM=0 B=290 size=[4.05,6.59,4.80] -> b.vox (4436 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.vox"
+   ]
+  ],
+  [
+   "convert random5.vox -o a.glb,b.wrl",
+   1,
+   "",
+   "ERR: import failed: VOX XYZI voxel count out of bounds\n",
+   []
+  ],
+  [
+   "convert random6.wrl -o a.glb,b.vox",
+   1,
+   "",
+   "ERR: import failed: VRML coordIndex out of bounds\n",
+   []
+  ],
+  [
+   "convert random7.vox -o a.glb,b.wrl",
+   0,
+   "OK [ms] vox -> glb (m -> m, up z -> y) parts=2 V=627 F=627 WT=OPEN NM=20 B=0 size=[256.00,256.00,256.00] -> a.glb (42328 B)\n   vox -> wrl (m -> m, up z -> y) parts=2 V=627 F=627 WT=OPEN NM=20 B=0 size=[256.00,256.00,256.00] -> b.wrl (33711 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.wrl"
+   ]
+  ],
+  [
+   "convert random8.wrl -o a.glb,b.vox",
+   1,
+   "",
+   "ERR: import failed: VRML coordIndex out of bounds\n",
+   []
+  ],
+  [
+   "convert random9.vox -o a.glb,b.wrl",
+   0,
+   "OK [ms] vox -> glb (m -> m, up z -> y) parts=3 V=254 F=252 WT=OPEN NM=12 B=0 size=[8.00,6.00,6.00] -> a.glb (34192 B)\n   vox -> wrl (m -> m, up z -> y) parts=3 V=254 F=252 WT=OPEN NM=12 B=0 size=[8.00,6.00,6.00] -> b.wrl (13123 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.wrl"
+   ]
+  ],
+  [
+   "convert random10.wrl -o a.glb,b.vox",
+   0,
+   "OK [ms] wrl -> glb (m -> m, up y -> y) parts=9 V=96 F=105 WT=OPEN NM=0 B=11 size=[4.31,4.02,5.41] -> a.glb (15280 B)\n   wrl -> vox (m -> m, up y -> z) parts=9 V=96 F=105 WT=OPEN NM=0 B=11 size=[4.31,4.02,5.41] -> b.vox (8396 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.vox"
+   ]
+  ],
+  [
+   "convert random11.vox -o a.glb,b.wrl",
+   0,
+   "OK [ms] vox -> glb (m -> m, up z -> y) parts=2 V=434 F=458 WT=OPEN NM=28 B=0 size=[256.00,256.00,256.00] -> a.glb (43364 B)\n   vox -> wrl (m -> m, up z -> y) parts=2 V=434 F=458 WT=OPEN NM=28 B=0 size=[256.00,256.00,256.00] -> b.wrl (23613 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.wrl"
+   ]
+  ],
+  [
+   "convert random12.wrl -o a.glb,b.vox",
+   0,
+   "OK [ms] wrl -> glb (m -> m, up y -> y) parts=1 V=26 F=48 WT=ok NM=0 B=0 size=[1.97,1.50,1.99] -> a.glb (2744 B)\n   wrl -> vox (m -> m, up y -> z) parts=1 V=26 F=48 WT=ok NM=0 B=0 size=[1.97,1.50,1.99] -> b.vox (76552 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.vox"
+   ]
+  ],
+  [
+   "convert random13.vox -o a.glb,b.wrl",
+   0,
+   "OK [ms] vox -> glb (m -> m, up z -> y) parts=1 V=406 F=404 WT=ok NM=0 B=0 size=[11.00,6.00,8.00] -> a.glb (22492 B)\n   vox -> wrl (m -> m, up z -> y) parts=1 V=406 F=404 WT=ok NM=0 B=0 size=[11.00,6.00,8.00] -> b.wrl (21309 B)\n",
+   "",
+   [
+    "a.glb",
+    "b.wrl"
+   ]
+  ]
+ ]
+}

@@ -1,0 +1,1 @@
+a = sheet([[(x, y, 0.2 * x) for x in range(5)] for y in range(4)], open=true)

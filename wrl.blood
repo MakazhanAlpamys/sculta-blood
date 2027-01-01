@@ -1,0 +1,297 @@
+namespace sculta
+
+const WRL_NESTING: u64 = 64
+
+/// A name that VRML allows.
+fn wrl_name(name: str) -> str {
+    let out = ""
+    let at: u64 = 0
+    while at < name.len() {
+        let next = std.text.decode_char(name, at)
+        let code: u32 = next.c
+        let is_digit = code >= '0' && code <= '9'
+        if at == 0 && is_digit { out.push("_") }
+        let is_kept = is_digit || code == '_' || (code >= 'a' && code <= 'z') || (code >= 'A' && code <= 'Z')
+        out.push(if is_kept { name[at..at + 1] } else { "_" })
+        at += next.len
+    }
+    out
+}
+
+/// A VRML 2.0 file of some meshes.
+fn write_wrl(names: [str], meshes: [Mesh], is_y_up: bool) -> std.bytes.Bytes fails { Fault } {
+    let out = std.bytes.Bytes.new()
+    out.push_str("#VRML V2.0 utf8\n# Exported by $MAKER\n")
+    let used = Set.new<str>()
+    for i in solid_ones(meshes, "VRML")? {
+        let m = meshes[i]
+        let c = m.main_color()
+        out.push_str("DEF ${unique_name(.Some(wrl_name(names[i])), "part", mut used)} Shape {\n  appearance Appearance {\n")
+        out.push_str("    material Material { diffuseColor ${color_text(c[0])} ${color_text(c[1])} ${color_text(c[2])} transparency ${color_text(unit32(1.0f32 - c[3]))} }\n")
+        out.push_str("  }\n  geometry IndexedFaceSet {\n    solid TRUE\n    coord Coordinate {\n      point [ ")
+        m.put_points(is_y_up, ", ", mut out)
+        out.push_str(" ]\n    }\n    coordIndex [ ")
+        m.put_rings(", ", mut out)
+        out.push_str(" ]\n  }\n}\n")
+    }
+    out
+}
+
+/// A word, or one of the marks `{`, `}`, `[` and `]`.
+struct WrlToken {
+    /// 0 for a word.
+    mark: u8
+    word: str
+}
+
+fn wrl_tokens(text: str) -> Vec<WrlToken> {
+    let b = std.bytes.of_str(text)
+    let out = Vec.new<WrlToken>()
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if is_xml_space(c) || c == ',' {
+            i += 1
+        } else if c == '#' {
+            while i < b.len() && b[i] != '\n' { i += 1 }
+        } else if c is '{' | '}' | '[' | ']' {
+            out.push(WrlToken { mark: c, word: "" })
+            i += 1
+        } else if c == '"' {
+            let from = i + 1
+            i = from
+            while i < b.len() && b[i] != '"' { i += if b[i] == '\\' && i + 1 < b.len() { 2 } else { 1 } }
+            out.push(WrlToken { mark: 0, word: text[from..i].clone() })
+            i += 1
+        } else {
+            let from = i
+            while i < b.len() && !is_xml_space(b[i]) && !(b[i] is '{' | '}' | '[' | ']' | ',' | '#' | '"') { i += 1 }
+            out.push(WrlToken { mark: 0, word: text[from..i].clone() })
+        }
+    }
+    out
+}
+
+struct WrlReader {
+    tokens: Vec<WrlToken>
+    at: u64
+    up: UpAxis
+    parts: Vec<LoadedPart>
+    used: Set<str>
+    room: u64
+}
+
+/// The mark of the next token: 0 for a word, and 255 at the end.
+fn WrlReader.mark(r: WrlReader) -> u8 { if r.at < r.tokens.len() { r.tokens[r.at].mark } else { 255 } }
+
+fn WrlReader.word(r: WrlReader) -> str { if r.at < r.tokens.len() { r.tokens[r.at].word.clone() } else { "" } }
+
+/// Go past what is in brackets, if they open here.
+fn WrlReader.skip(mut r: WrlReader, open: u8) {
+    if r.mark() != open { return }
+    let close = open + 2
+    let depth: u64 = 0
+    while r.at < r.tokens.len() {
+        let mark = r.mark()
+        r.at += 1
+        if mark == open { depth += 1 }
+        if mark == close {
+            depth -= 1
+            if depth == 0 { return }
+        }
+    }
+}
+
+/// Some numbers, or `None` if there are not as many. Those that are there are read all the same.
+fn WrlReader.numbers(mut r: WrlReader, count: u64) -> Option<Vec<f64>> {
+    let out = Vec.new<f64>()
+    while out.len() < count {
+        let x = if r.mark() == 0 { parse_real(r.word()) ?? INF } else { INF }
+        if !x.is_finite() { return .None }
+        out.push(x)
+        r.at += 1
+    }
+    .Some(out)
+}
+
+/// The words up to the end of a list.
+fn WrlReader.list(mut r: WrlReader) -> Vec<str> {
+    let out = Vec.new<str>()
+    if r.mark() != '[' { return out }
+    r.at += 1
+    while r.at < r.tokens.len() {
+        let mark = r.mark()
+        if mark == 0 { out.push(r.word()) }
+        r.at += 1
+        if mark == ']' { break }
+    }
+    out
+}
+
+/// The nodes up to the end of the brackets around them.
+fn WrlReader.nodes(mut r: WrlReader, place: Mat4, depth: u64) needs { Libm } fails { Fault } {
+    if depth > WRL_NESTING { fail fault("VRML scene exceeds max nesting depth") }
+    let name = Option<str>.None
+    while r.at < r.tokens.len() {
+        let mark = r.mark()
+        if mark is '{' | '[' {
+            r.skip(mark)
+            continue
+        }
+        let word = r.word()
+        r.at += 1
+        if mark != 0 { break }
+        if word == "DEF" {
+            if r.mark() == 0 { name = .Some(r.word()) }
+            if r.at < r.tokens.len() { r.at += 1 }
+            continue
+        }
+        let own = name.take()
+        if r.mark() != '{' { continue }
+        match word {
+            "Transform" | "Group" => r.transform(place, depth + 1)?
+            "Shape" => r.shape(own ?? "shape", place)?
+            "IndexedFaceSet" => r.faces(own ?? "mesh", place, .None)?
+            _ => {}
+        }
+    }
+}
+
+fn WrlReader.transform(mut r: WrlReader, around: Mat4, depth: u64) needs { Libm } fails { Fault } {
+    r.at += 1
+    let by: Vec<f64> = [0.0, 0.0, 0.0]
+    let turn: Vec<f64> = [0.0, 0.0, 1.0, 0.0]
+    let scale: Vec<f64> = [1.0, 1.0, 1.0]
+    let children = Vec.new<u64>()
+    while r.at < r.tokens.len() {
+        let mark = r.mark()
+        if mark is '{' | '[' {
+            r.skip(mark)
+            continue
+        }
+        let word = r.word()
+        r.at += 1
+        if mark == '}' { break }
+        match word {
+            "translation" => { by = r.numbers(3) ?? by }
+            "rotation" => { turn = r.numbers(4) ?? turn }
+            "scale" => { scale = r.numbers(3) ?? scale }
+            "children" => if r.mark() == '[' {
+                children.push(r.at + 1)
+                r.skip('[')
+            } else if r.mark() == 0 {
+                // A single node needs no brackets.
+                children.push(r.at)
+                if r.word() == "DEF" { r.at += 2 }
+                if r.mark() == 0 { r.at += 1 }
+                r.skip('{')
+            }
+            _ => {}
+        }
+    }
+    let end = r.at
+    let place = around.times(Mat4.moving(by).times(Mat4.turning(v3(turn[0], turn[1], turn[2]), turn[3]).times(Mat4.scaling(scale))))
+    for at in children {
+        r.at = at
+        r.nodes(place, depth + 1)?
+    }
+    r.at = end
+}
+
+fn WrlReader.shape(mut r: WrlReader, name: str, place: Mat4) fails { Fault } {
+    r.at += 1
+    let color = Option<[f32; 4]>.None
+    let faces = Option<u64>.None
+    let depth: u64 = 1
+    while r.at < r.tokens.len() {
+        let mark = r.mark()
+        if mark == '[' {
+            r.skip('[')
+            continue
+        }
+        let word = r.word()
+        r.at += 1
+        if mark == '{' { depth += 1 }
+        if mark == '}' {
+            depth -= 1
+            if depth == 0 { break }
+        }
+        if r.mark() != '{' { continue }
+        if word == "Material" {
+            if r.material() is .Some(c) { color = .Some(c) }
+        } else if word == "IndexedFaceSet" {
+            faces = .Some(r.at)
+            r.skip('{')
+        }
+    }
+    let end = r.at
+    if faces is .Some(at) {
+        r.at = at
+        r.faces(name, place, color)?
+    }
+    r.at = end
+}
+
+/// The colour of a material, if it has one.
+fn WrlReader.material(mut r: WrlReader) -> Option<[f32; 4]> {
+    r.at += 1
+    let out = Option<[f32; 4]>.None
+    let alpha: f32 = 1.0
+    while r.at < r.tokens.len() {
+        let mark = r.mark()
+        let word = r.word()
+        r.at += 1
+        if mark == '}' { break }
+        if word == "diffuseColor" {
+            if r.numbers(3) is .Some(c) { out = .Some(color_of(c, 1.0)) }
+        } else if word == "transparency" {
+            if r.numbers(1) is .Some(c) { alpha = unit32(1.0f32 - c[0].to_f32()) }
+        }
+    }
+    if out is .Some(given) {
+        let c = given
+        c[3] = alpha
+        return .Some(c)
+    }
+    .None
+}
+
+fn WrlReader.faces(mut r: WrlReader, name: str, place: Mat4, color: Option<[f32; 4]>) fails { Fault } {
+    r.at += 1
+    let points = Vec.new<V3>()
+    let rings = Vec.new<Vec<u64>>()
+    let depth: u64 = 1
+    while r.at < r.tokens.len() {
+        let mark = r.mark()
+        if mark == '[' {
+            r.skip('[')
+            continue
+        }
+        let word = r.word()
+        r.at += 1
+        if mark == '{' { depth += 1 }
+        if mark == '}' {
+            depth -= 1
+            if depth == 0 { break }
+        }
+        if word == "point" {
+            let list = finite_ones(r.list())
+            if list.len() / 3 > MAX_FACES * 3 { fail fault("VRML exceeds max vertex budget (${MAX_FACES * 3})") }
+            points = points_in(list)
+        } else if word == "coordIndex" {
+            rings = rings_of(r.list(), 1)
+        }
+    }
+    if points.is_empty() || rings.is_empty() { return }
+    let paint: Option<Material> = if color is .Some(c) { .Some(Material { name: name.clone(), color: c }) } else { .None }
+    let mesh = Polygons { points, faces: rings, place, up: r.up, paint }.mesh("VRML", "VRML coordIndex out of bounds", mut r.room)?
+    if !mesh.faces.is_empty() { r.parts.push(LoadedPart { name: unique_name(.Some(name.clone()), "part", mut r.used), group: "", mesh }) }
+}
+
+/// The shapes of a VRML 2.0 file.
+fn read_wrl(bytes: [u8], up: UpAxis) -> Vec<LoadedPart> needs { Libm } fails { Fault } {
+    let r = WrlReader { tokens: wrl_tokens(xml_of(bytes, "VRML")?), at: 0, up, parts: [], used: Set.new(), room: MAX_FACES }
+    r.nodes(MAT4_AT_REST, 0)?
+    if r.parts.is_empty() { fail fault("VRML contained no valid IndexedFaceSet geometry") }
+    std.mem.take(mut r.parts)
+}

@@ -1,0 +1,7 @@
+inspect robot.wrl
+inspect robot.wrl -u mm --json
+inspect tree.vox
+inspect tree.vox -u mm --json
+inspect usual_colors.vox
+inspect usual_colors.vox -u mm --json
+inspect robot.wrl --no-yup

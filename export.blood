@@ -228,7 +228,8 @@ fn named_file(ext: str, names: [str], meshes: [Mesh], unit: Unit) -> std.bytes.B
             "dxf" => write_dxf(names, meshes)?
             "dae" => write_dae(names, meshes, unit, false)?
             "amf" => write_amf(names, meshes, unit)?
-            _ => write_x3d(names, meshes, true)?
+            "x3d" => write_x3d(names, meshes, true)?
+            _ => write_wrl(names, meshes, true)?
         }
     } catch {
         Fault { msg, .. } => fail fault("operation failed: $msg")
@@ -328,7 +329,7 @@ fn unknown_format(ext: str, whole_scene: bool) -> Fault {
 /// Why no file with this extension can be written. Upstream lists .pdf, but only draws it.
 fn refuse_format(ext: str, whole_scene: bool) -> Fault {
     if ext == "pdf" || !formats_of(whole_scene).contains(ext) { return fault("operation failed: ${unknown_format(ext, whole_scene).msg}") }
-    fault("operation failed: export to .$ext is not implemented in sculta-blood yet (only .glb, .gltf, .stl, .obj, .3mf, .ply, .off, .dae, .amf, .x3d and .dxf)")
+    fault("operation failed: export to .$ext is not implemented in sculta-blood yet (only .glb, .gltf, .stl, .obj, .3mf, .ply, .off, .dae, .amf, .x3d, .wrl, .vox and .dxf)")
 }
 
 /// Strict mode gives nothing away that a shifted Boolean went into.
@@ -390,7 +391,8 @@ fn Scene.file_for(mut s: Scene, path: str, part: Option<str>, whole_scene: bool)
                 try { if ext == "ply" { all.ply(false)? } else { all.off()? } } catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
             }
             "3mf" => s.threemf()?
-            "dxf" | "dae" | "amf" | "x3d" => {
+            "vox" => s.merged()?.vox(USUAL_VOXELS) catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
+            "dxf" | "dae" | "amf" | "x3d" | "wrl" => {
                 let (names, meshes) = s.named_meshes()?
                 named_file(ext, names, meshes, s.state.unit)?
             }
@@ -412,7 +414,8 @@ fn Scene.file_for(mut s: Scene, path: str, part: Option<str>, whole_scene: bool)
             if m.faces.is_empty() || m.verts.is_empty() { fail fault("operation failed: cannot export empty mesh to 3MF") }
             write_threemf([name], [m.to_owned()], s.state.unit, false)
         }
-        "dxf" | "dae" | "amf" | "x3d" => named_file(ext, [if ext == "dxf" { "sculta_mesh" } else { "mesh" }], [s.meshes.at(id).to_owned()], s.state.unit)?
+        "vox" => s.meshes.at(id).vox(USUAL_VOXELS) catch { Fault { msg, .. } => fail fault("operation failed: $msg") }
+        "dxf" | "dae" | "amf" | "x3d" | "wrl" => named_file(ext, [if ext == "dxf" { "sculta_mesh" } else { "mesh" }], [s.meshes.at(id).to_owned()], s.state.unit)?
         _ => fail refuse_format(ext, false)
     }
 }

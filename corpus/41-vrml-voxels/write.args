@@ -1,0 +1,15 @@
+# As VRML and as voxels
+convert thing.sculta -o a.wrl,b.vox
+convert thing.sculta -o a.wrl,b.vox --to-up z
+convert thing.sculta -o a.wrl,b.vox --to-up y
+convert thing.sculta -o a.wrl,b.vox --voxel-res 4
+convert thing.sculta -o a.wrl,b.vox --voxel-res 100
+convert thing.sculta -o a.wrl,b.vox --voxel-res 64 --to-unit mm
+convert thing.sculta out.vox --voxel-res 3
+convert thing.sculta out.vox --voxel-res 129
+convert thing.sculta out.vox --voxel-res x
+convert open.sculta -o a.wrl,b.vox
+convert robot.wrl -o a.wrl,b.vox
+convert tree.vox -o a.wrl,b.vox
+convert usual_colors.vox -o a.wrl,b.vox
+convert edge_of_grid.vox -o a.wrl,b.vox
