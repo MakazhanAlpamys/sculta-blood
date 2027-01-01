@@ -1,0 +1,4 @@
+a = cyl(1, 2) | tangents()
+b = cyl(1, 2) | tangents("radial") | move(3, 0, 0) | rot(0, 90, 0)
+c = torus(1, 0.3) | box_uv() | tangents("spun", (0, 0, 1), "x") | scale(1, 2, 1)
+d = sphere(1) | tangents("aniso_radial")

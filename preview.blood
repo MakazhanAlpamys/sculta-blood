@@ -48,6 +48,8 @@ struct Shard {
     corners: [u32; 3]
     /// The normals of its corners differ.
     is_round: bool
+    /// The colours of its corners differ.
+    is_mixed: bool
 }
 
 /// How to draw the faces of one material.
@@ -79,6 +81,9 @@ struct Subject {
     shards: Vec<Shard>
     /// One for every material, or a single one.
     coats: Vec<Coat>
+    /// If faces have colours of their own: the finish of every corner and the alpha of every face.
+    finishes: Vec<Finish>
+    alphas: Vec<f32>
     /// The edges to draw, as pairs of vertices.
     edges: Vec<(u32, u32)>
     /// Of see-through faces.
@@ -88,7 +93,52 @@ struct Subject {
 
 fn Subject.coat(s: Subject, face: u64) -> Coat {
     let i = s.mesh.faces[face].mat.to_u64()
-    s.coats[if i < s.coats.len() { i } else { s.coats.len() - 1 }]
+    let coat = s.coats[if i < s.coats.len() { i } else { s.coats.len() - 1 }]
+    if s.alphas.is_empty() { coat } else { Coat { finish: s.finishes[s.mesh.start(face)], alpha: s.alphas[face], ..coat } }
+}
+
+/// The finish of a corner of a face with `coat`.
+fn Subject.finish_at(s: Subject, corner: u64, coat: Coat) -> Finish { if s.finishes.is_empty() { coat.finish } else { s.finishes[corner] } }
+
+/// Colours of corners tint the material of their face, or stand in for a missing one.
+fn Subject.tint(mut s: Subject) needs { Libm } {
+    if s.look == .Wire || !s.mesh.has_any_color() { return }
+    let finishes = Vec.with_capacity<Finish>(s.mesh.loops.len())
+    let alphas = Vec.with_capacity<f32>(s.mesh.faces.len())
+    for f in 0..s.mesh.faces.len() {
+        let coat = s.coat(f)
+        let count = s.mesh.corners(f).len()
+        let mat = s.mesh.faces[f].mat.to_u64()
+        let has_mat = mat < s.mesh.materials.len()
+        if !s.mesh.has_colors(f) {
+            for _ in 0..count { finishes.push(coat.finish) }
+            alphas.push(coat.alpha)
+            continue
+        }
+        let own = if s.mesh.skin_of(f) is .Some(k) { k.colors.clone() } else { [] }
+        let share: f32 = 1.0 / count.to_f32()
+        let alpha: f32 = 0.0
+        for c in own {
+            alpha += c[3].clamp(0.0, 1.0) * share
+            let base = [c[0].clamp(0.0, 1.0), c[1].clamp(0.0, 1.0), c[2].clamp(0.0, 1.0)]
+            if has_mat {
+                let m = s.mesh.materials[mat]
+                for i in 0..3 { base[i] = m.color[i] * base[i] }
+                let k = m.emissive_strength.max(0.0)
+                finishes.push(Finish.of(base, [m.emissive[0] * k, m.emissive[1] * k, m.emissive[2] * k], m.metallic, m.roughness))
+            } else {
+                finishes.push(Finish.of(base, [0.0, 0.0, 0.0], 0.15, 0.42))
+            }
+        }
+        alphas.push(if has_mat { (coat.alpha * alpha).clamp(0.0, 1.0) } else { alpha })
+    }
+    for t in mut s.shards {
+        let c = t.corners
+        let a = finishes[c[0].to_u64()]
+        t.is_mixed = !a.is_like(finishes[c[1].to_u64()]) || !a.is_like(finishes[c[2].to_u64()])
+    }
+    s.finishes = move finishes
+    s.alphas = move alphas
 }
 
 fn differs(a: V3, b: V3) -> bool { a.sub(b).len_sq() > 1e-6 }
@@ -116,11 +166,12 @@ fn Subject.of(move mesh: Mesh, look: Look) -> Subject needs { Libm } {
             let c: [u32; 3] = [from + t.a, from + t.b, from + t.c]
             let n = corner_normals[c[0].to_u64()]
             let is_round = differs(n, corner_normals[c[1].to_u64()]) || differs(n, corner_normals[c[2].to_u64()]) || differs(n, normals[f])
-            shards.push(Shard { face: f.to_u32(), corners: c, is_round })
+            shards.push(Shard { face: f.to_u32(), corners: c, is_round, is_mixed: false })
         }
     }
     let bounds = mesh.bounds()
-    let s = Subject { mesh: move mesh, bounds, normals: move normals, corner_normals: move corner_normals, corner_mats: move corner_mats, shards: move shards, coats: move coats, edges: [], patches: Patches.new(), look }
+    let s = Subject { mesh: move mesh, bounds, normals: move normals, corner_normals: move corner_normals, corner_mats: move corner_mats, shards: move shards, coats: move coats, finishes: [], alphas: [], edges: [], patches: Patches.new(), look }
+    s.tint()
     s.find_edges()
     s.find_patches()
     s
@@ -195,7 +246,7 @@ struct Patches {
 fn Patches.new() -> Patches { Patches { faces: [], slots: [], group: [], weight: [] } }
 
 fn Subject.find_patches(mut s: Subject) {
-    if !s.coats.any({ c => c.is_clear() }) { return }
+    if !s.coats.any({ c => c.is_clear() }) && !s.alphas.any({ a => a < 0.995 }) { return }
     let p = Patches.new()
     for f in 0..s.mesh.faces.len() {
         let is_in = s.coat(f).is_clear() && s.normals[f].len_sq() >= 0.5
@@ -346,8 +397,15 @@ fn Shader.flat(s: Shader, finish: Finish, n: V3, is_back: bool) -> [f32; 3] {
     s.lights.shade(finish, direction32(to_f32s(if is_back { n.neg() } else { n })), s.toward)
 }
 
-fn Shader.corners(mut s: Shader, model: Subject, t: Shard, finish: Finish, is_back: bool) -> [[f32; 3]; 3] {
+fn Shader.corners(mut s: Shader, model: Subject, t: Shard, coat: Coat, is_back: bool) -> [[f32; 3]; 3] {
     let out = [s.toward, s.toward, s.toward]
+    if !model.finishes.is_empty() {
+        for i in 0..3 {
+            let c = t.corners[i].to_u64()
+            out[i] = s.flat(model.finishes[c], if t.is_round { model.corner_normals[c] } else { model.normals[t.face.to_u64()] }, is_back)
+        }
+        return out
+    }
     let mat = model.mesh.faces[t.face.to_u64()].mat
     for i in 0..3 {
         let c = t.corners[i].to_u64()
@@ -359,7 +417,7 @@ fn Shader.corners(mut s: Shader, model: Subject, t: Shard, finish: Finish, is_ba
             out[i] = s.color[v]
             continue
         }
-        out[i] = s.flat(finish, n, is_back)
+        out[i] = s.flat(coat.finish, n, is_back)
         if !is_back {
             s.corner[v] = t.corners[i]
             s.color[v] = out[i]
@@ -396,10 +454,10 @@ fn Canvas.draw(mut c: Canvas, s: Subject, f: Framing, pane: Pane, has_shadow: bo
             continue
         }
         if !c.shows(shape) { continue }
-        if t.is_round {
-            c.blend(shape, shader.corners(s, t, coat.finish, is_back), 1.0)
+        if t.is_round || t.is_mixed {
+            c.blend(shape, shader.corners(s, t, coat, is_back), 1.0)
         } else {
-            let color = shader.flat(coat.finish, n, is_back)
+            let color = shader.flat(s.finish_at(t.corners[0].to_u64(), coat), n, is_back)
             c.fill(shape, [color[0].to_u8(), color[1].to_u8(), color[2].to_u8()])
         }
     }
@@ -412,10 +470,10 @@ fn Canvas.draw(mut c: Canvas, s: Subject, f: Framing, pane: Pane, has_shadow: bo
         let t = s.shards[l.shard.to_u64()]
         let coat = s.coat(t.face.to_u64())
         let .Some(shape) = Shape.of(s.shard_spots(t, spots), pane) else { continue }
-        if t.is_round {
-            c.blend(shape, shader.corners(s, t, coat.finish, l.is_back), coat.alpha)
+        if t.is_round || t.is_mixed {
+            c.blend(shape, shader.corners(s, t, coat, l.is_back), coat.alpha)
         } else {
-            let color = shader.flat(coat.finish, s.normals[t.face.to_u64()], l.is_back)
+            let color = shader.flat(s.finish_at(t.corners[0].to_u64(), coat), s.normals[t.face.to_u64()], l.is_back)
             c.blend(shape, [color, color, color], coat.alpha)
         }
     }

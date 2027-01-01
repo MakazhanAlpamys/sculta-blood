@@ -192,6 +192,9 @@ fn reprint_json(json: [u8]) -> std.bytes.Bytes {
 /// `[1.0,2.0,3.0]`.
 fn json_triple(p: V3) -> str { "[${json_num(p.x)},${json_num(p.y)},${json_num(p.z)}]" }
 
+/// The same for text.
+fn reprinted_json(json: str) -> str { reprint_json(std.bytes.of_str(json)).to_str() ?? json }
+
 /// Text without the white space around it. `str.trim` knows only that of ASCII.
 fn bare(s: str) -> str {
     let from = s.len()

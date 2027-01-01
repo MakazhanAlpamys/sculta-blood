@@ -1,0 +1,4 @@
+a = box(1, 2, 3) | vcolor((1, 0.5, 0))
+b = sphere(1) | vcolor(low=(0, 0, 1), high=(1, 0, 0, 0.5), axis="x") | move(3, 0, 0)
+c = cyl(1, 2) | vcolor(ramp=[(-1, (1, 0, 0)), (0, (0, 1, 0)), (0, (0, 0, 1)), (1, (1, 1, 1))]) | move(6, 0, 0)
+d = box(1) | vcolor((1, 1, 0), faces="top") | vcolor((1, 0, 0), faces="sides") | move(9, 0, 0)

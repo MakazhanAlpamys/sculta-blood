@@ -27,13 +27,17 @@ struct Gltf {
     views: Vec<str>
     accessors: Vec<str>
     materials: Vec<str>
-    /// What `materials` was made of.
-    looks: Vec<Material>
+    /// What `materials` was made of, and whether each is drawn see-through.
+    looks: Vec<(Option<Material>, bool)>
     extensions: Set<str>
     meshes: Vec<str>
     nodes: Vec<GltfNode>
     roots: Vec<u64>
     group_nodes: Map<str, u64>
+    /// The decals of all parts.
+    decals: str = ""
+    /// The decals are added when the file is finished otherwise.
+    has_late_decals: bool = false
 }
 
 fn Gltf.new() -> Gltf {
@@ -48,9 +52,11 @@ fn pad_to_four(mut b: std.bytes.Bytes, fill: u8) { while b.len() % 4 != 0 { b.pu
 /// Display sRGB to linear light.
 fn to_linear(c: f32) -> f32 needs { Libm } { if c <= 0.04045 { c / 12.92 } else { Libm.powf((c + 0.055) / 1.055, 2.4) } }
 
-fn Gltf.material_json(mut g: Gltf, m: Material) -> str needs { Libm } {
+fn Material.is_blended(m: Material) -> bool { m.color[3] < 1.0 - 1e-4 }
+
+fn Gltf.material_json(mut g: Gltf, m: Material, blends: bool) -> str needs { Libm } {
     let out = "{"
-    if m.color[3] < 1.0 - 1e-4 { out.push("\"alphaMode\":\"BLEND\",") }
+    if blends { out.push("\"alphaMode\":\"BLEND\",") }
     if m.double_sided { out.push("\"doubleSided\":true,") }
     let extra = Vec.new<str>()
     if m.emissive_strength > 1e-4 && (m.emissive[0] > 1e-6 || m.emissive[1] > 1e-6 || m.emissive[2] > 1e-6) {
@@ -72,21 +78,27 @@ fn Gltf.material_json(mut g: Gltf, m: Material) -> str needs { Libm } {
     out
 }
 
+/// The material of see-through vertices in a part without materials.
+const CLEAR_MATERIAL: str = "{\"alphaMode\":\"BLEND\",\"name\":\"vcolor_blend\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[1.0,1.0,1.0,1.0],\"metallicFactor\":0.0,\"roughnessFactor\":0.55}}"
+
 fn Gltf.extension(mut g: Gltf, name: str, field: str, value: f32) -> str {
     let full = "KHR_materials_$name"
     g.extensions.insert(full.clone())
     "\"$full\":{\"$field\":${json_num32(value)}}"
 }
 
-/// The number of the material in the file, adding it if it is new.
-fn Gltf.slot_of(mut g: Gltf, m: Material) -> u64 needs { Libm } {
+/// The number of the material in the file, adding it if it is new. `None` stands for a part without
+/// materials. `see_through` tells whether vertices with this material are.
+fn Gltf.slot_of(mut g: Gltf, m: Option<Material>, see_through: bool) -> Option<u64> needs { Libm } {
+    let blends = see_through || if m is .Some(x) { x.is_blended() } else { false }
+    if m is .None && !blends { return .None }
     for i in 0..g.looks.len() {
-        if g.looks[i] == m { return i }
+        if g.looks[i].1 == blends && g.looks[i].0 == m { return .Some(i) }
     }
-    let json = g.material_json(m)
+    let json = if m is .Some(x) { g.material_json(x, blends) } else { CLEAR_MATERIAL.clone() }
     g.materials.push(json)
-    g.looks.push(m.clone())
-    g.looks.len() - 1
+    g.looks.push((m.clone(), blends))
+    .Some(g.looks.len() - 1)
 }
 
 /// Describe the bytes from `start` on. `rest` holds the fields of the accessor after `bufferView`.
@@ -101,12 +113,13 @@ fn Gltf.describe(mut g: Gltf, start: u64, target: u64, rest: str) -> u64 {
 fn Gltf.put_vectors(mut g: Gltf, list: [[f32; 3]]) -> u64 {
     let start = g.bin.len()
     g.bin.reserve(list.len() * 12)
-    for v in list {
-        g.bin.push_u32_le(v[0].to_bits())
-        g.bin.push_u32_le(v[1].to_bits())
-        g.bin.push_u32_le(v[2].to_bits())
-    }
+    for v in list { g.put_floats(v) }
     start
+}
+
+@inline
+fn Gltf.put_floats(mut g: Gltf, list: [f32]) {
+    for x in list { g.bin.push_u32_le(x.to_bits()) }
 }
 
 /// How the bounds of the vertices are written.
@@ -134,6 +147,24 @@ fn Gltf.put_pack(mut g: Gltf, p: Pack, slot: Option<u64>, extras: str, style: Bo
     let places = g.describe(start, 34962, "\"componentType\":5126,\"count\":$count,\"max\":${bound_text(high, style)},\"min\":${bound_text(low, style)},\"type\":\"VEC3\"")
     start = g.put_vectors(p.normals)
     let normals = g.describe(start, 34962, "\"componentType\":5126,\"count\":$count,\"type\":\"VEC3\"")
+    let attributes = Vec.new<str>()
+    attributes.push("\"NORMAL\":$normals,\"POSITION\":$places")
+    if !p.uvs.is_empty() {
+        start = g.bin.len()
+        for v in p.uvs { g.put_floats(v) }
+        let uvs = g.describe(start, 34962, "\"componentType\":5126,\"count\":$count,\"type\":\"VEC2\"")
+        start = g.bin.len()
+        for v in p.tangents { g.put_floats(v) }
+        let tangents = g.describe(start, 34962, "\"componentType\":5126,\"count\":$count,\"type\":\"VEC4\"")
+        attributes.push("\"TANGENT\":$tangents,\"TEXCOORD_0\":$uvs")
+    }
+    if !p.colors.is_empty() {
+        start = g.bin.len()
+        for c in p.colors {
+            for x in c { g.bin.push_u16_le(x) }
+        }
+        attributes.insert(0, "\"COLOR_0\":${g.describe(start, 34962, "\"componentType\":5123,\"count\":$count,\"normalized\":true,\"type\":\"VEC4\"")}") ?? ()
+    }
     start = g.bin.len()
     let kind: u64 = if count <= 65535 { 5123 } else { 5125 }
     if kind == 5123 {
@@ -146,7 +177,7 @@ fn Gltf.put_pack(mut g: Gltf, p: Pack, slot: Option<u64>, extras: str, style: Bo
     let corners = g.describe(start, 34963, "\"componentType\":$kind,\"count\":${p.corners.len()},\"type\":\"SCALAR\"")
     pad_to_four(mut g.bin, 0)
     let material = if slot is .Some(s) { ",\"material\":$s" } else { "" }
-    "{\"attributes\":{\"NORMAL\":$normals,\"POSITION\":$places}$extras,\"indices\":$corners$material,\"mode\":4}"
+    "{\"attributes\":{${std.text.join(attributes, ",")}}$extras,\"indices\":$corners$material,\"mode\":4}"
 }
 
 fn direction_text(d: V3) -> str { json_triple(y_up(d.normalized())) }
@@ -228,8 +259,12 @@ fn Gltf.put_mesh(mut g: Gltf, m: Mesh, name: str, k: f64, style: BoundsStyle) ->
     if packs.is_empty() { return .None }
     let (numbers, surfaces) = number_surfaces(m, packs, k)
     let parts = Vec.new<str>()
+    if style == .Short {
+        // The short route of upstream keeps the materials that no triangle has.
+        for i in 0..m.materials.len() { let _ = g.slot_of(m.materials.get_cloned(i), packs.any({ p => p.mat == i && p.is_see_through() })) }
+    }
     for p in packs {
-        let slot = if m.materials.is_empty() { Option<u64>.None } else { Option<u64>.Some(g.slot_of(m.materials[p.mat])) }
+        let slot = g.slot_of(m.materials.get_cloned(p.mat), p.is_see_through())
         parts.push(g.put_pack(p, slot, p.extras(numbers), style))
     }
     let extras = if surfaces.is_empty() { "" } else { "\"extras\":{\"sculta_surfaces\":[${std.text.join(surfaces, ",")}]}," }
@@ -309,6 +344,7 @@ fn Gltf.finish(g: Gltf, s: State, is_whole: bool) -> std.bytes.Bytes {
     let unit = s.unit
     let head = "{\"accessors\":[${std.text.join(g.accessors, ",")}],\"asset\":{\"extras\":{"
     if is_shifted { head.push("\"boolean_approximate\":true,") }
+    let decals_at = head.len()
     head.push("\"sculta_unit\":\"${unit.symbol()}\",\"sculta_version\":\"0.6.0\",\"sculta_yup\":true},\"generator\":\"sculta-core 0.6.0\",\"version\":\"2.0\"},")
     head.push("\"bufferViews\":[${std.text.join(g.views, ",")}],\"buffers\":[{\"byteLength\":${g.bin.len()}}],")
     let cut = head.len()
@@ -329,19 +365,32 @@ fn Gltf.finish(g: Gltf, s: State, is_whole: bool) -> std.bytes.Bytes {
     let (lamps, spots) = lamps_json(s.lamps.view_of()[..if is_whole { s.lamps.len() } else { 0 }], unit.meters())
     eyes.append_move(spots)
     let is_marked = is_shifted || !eyes.is_empty()
-    let json = reprint_json(std.bytes.of_str(head[..cut]))
+    let json = reprint_json(std.bytes.of_str(head[..decals_at]))
+    let asset = reprint_json(std.bytes.of_str(head[decals_at..cut]))
     let rest = reprint_json(std.bytes.of_str(head[cut..]))
+    let nodes = Vec.new<str>()
+    for n in g.nodes { nodes.push(n.json()) }
+    let own = std.bytes.Bytes.new()
+    own.push_str(std.text.join(nodes, ","))
+    let decals = std.bytes.Bytes.new()
+    if !g.decals.is_empty() { decals.push_str("\"sculta_decals\":[${g.decals}],") }
+    if g.has_late_decals {
+        json = reprint_json(json)
+        asset = reprint_json(asset)
+        rest = reprint_json(rest)
+        own = reprint_json(own)
+    }
+    json.push_bytes(decals)
+    json.push_bytes(asset)
     if is_marked {
         json = reprint_json(json)
         rest = reprint_json(rest)
+        own = reprint_json(own)
     }
     json.push_str(cameras)
     json.push_str(lamps)
     json.push_bytes(rest)
-    let nodes = Vec.new<str>()
-    for n in g.nodes { nodes.push(n.json()) }
-    let own = std.bytes.of_str(std.text.join(nodes, ","))
-    if is_marked { json.push_bytes(reprint_json(own)) } else { json.push_bytes(own) }
+    json.push_bytes(own)
     let roots = g.roots.clone()
     for i in 0..eyes.len() {
         json.push_str(",${eyes[i]}")

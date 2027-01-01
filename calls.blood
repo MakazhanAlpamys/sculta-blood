@@ -205,7 +205,7 @@ fn Eval.builtin(mut e: Eval, name: str, a: Args, line: u64) -> Val needs { Libm,
         rest.ctx = "line $line: | $name()"
         return e.sketch_op(name, v, rest)?
     }
-    if word_in(PIPE_NAMES, name) && name != "extrude2d" {
+    if (word_in(PIPE_NAMES, name) && name != "extrude2d") || name == "box_uv" {
         if a.pos.is_empty() { fail fault("${a.ctx}: requires target mesh as first argument (or use `mesh | $name(...)`)") }
         let rest = a.clone()
         let target = rest.pos.remove(0) catch { NotFound => Val.Bool(false) }
@@ -306,6 +306,7 @@ fn Eval.scene_call(mut e: Eval, name: str, a: Args) -> Option<Val> needs { Libm 
             let _ = e.vars.shift_remove(e.names.id(part))
         }
         "pivot" | "smooth" | "flat" if !(a.pos.get_view(0) is .Some(.Mesh(_))) => e.set_export_default(name, a)?
+        "decal_anchor" | "anchor" if !(a.pos.get_view(0) is .Some(.Mesh(_))) => e.scene.decal_on_part(a)?
         "group" => return .Some(.Num(e.group_parts(a)?))
         "inst" | "instance" => return .Some(.Num(e.add_instances(a)?))
         "clearance" => return .Some(.Num(e.measure_clearance(a)?))

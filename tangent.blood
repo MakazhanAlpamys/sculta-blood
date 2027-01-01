@@ -1,0 +1,141 @@
+namespace sculta
+
+/// An axis with two directions across it, to wrap a picture around a part.
+@derive(Copy)
+struct Turning {
+    at: V3
+    axis: V3
+    u: V3
+    v: V3
+}
+
+/// The axis of `tangents("radial")` in metres.
+fn Mesh.turning_frame(m: Mesh, k: f64) -> Option<Turning> {
+    let .Some(.Around(at, given)) = m.tangents else { return .None }
+    let axis = if given.len_sq() > 1e-18 { given.normalized() } else { Z_AXIS }
+    let u = ortho_dir(axis, ZERO)
+    .Some(Turning { at: at.mul(k), axis, u, v: axis.cross(u).normalized() })
+}
+
+/// The point of the picture for `p`: how far from the axis, and how far around and along it.
+fn Turning.uv(t: Turning, p: V3) -> [f32; 2] needs { Libm } {
+    let d = p.sub(t.at)
+    let x = d.dot(t.u)
+    let y = d.dot(t.v)
+    let r = Libm.hypot(x, y)
+    let around: f64 = if r > 1e-9 { (Libm.atan2(y, x) + PI) / (2.0 * PI) } else { 0.0 }
+    [r.to_f32(), (around + d.dot(t.axis)).to_f32()]
+}
+
+/// The point of the picture for `p` on a face without a place on it: seen along the closest axis.
+/// `flat` is the normal of the face.
+fn Mesh.side_point(m: Mesh, f: u64, t: Tri, flat: V3, p: V3) -> [f32; 2] {
+    let n = flat
+    if n.len_sq() <= 1e-18 {
+        let c = m.corners(f)
+        let a = m.at(c[t.a.to_u64()])
+        n = m.at(c[t.b.to_u64()]).sub(a).cross(m.at(c[t.c.to_u64()]).sub(a)).normalized()
+        if n.len_sq() <= 1e-18 { n = Z_AXIS }
+    }
+    let x = n.x.abs()
+    let y = n.y.abs()
+    let z = n.z.abs()
+    if z >= x && z >= y { return [p.x.to_f32(), p.y.to_f32()] }
+    if x >= y { [p.y.to_f32(), p.z.to_f32()] } else { [p.x.to_f32(), p.z.to_f32()] }
+}
+
+/// The lists of face `f` that can be written: complete, and only with finite numbers.
+fn Mesh.packed_skin(m: Mesh, f: u64) -> Skin {
+    let out = Skin { uvs: [], colors: [] }
+    let .Some(s) = m.skin_of(f) else { return out }
+    if m.has_uvs(f) { out.uvs = s.uvs.map { c => [if c[0].is_finite() { c[0] } else { 0.0 }, if c[1].is_finite() { c[1] } else { 0.0 }] } }
+    if m.has_colors(f) { out.colors = s.colors.clone() }
+    out
+}
+
+/// A display colour as linear light in 16 bits.
+fn packed_color(c: [f32; 4]) -> [u16; 4] needs { Libm } {
+    let out: [u16; 4] = [0, 0, 0, 0]
+    for i in 0..4 {
+        let x: f32 = if c[i].is_finite() { unit32(c[i]) } else { 1.0 }
+        out[i] = (unit32(if i < 3 { to_linear(x) } else { x }) * 65535.0).round().to_u16()
+    }
+    out
+}
+
+fn wide(p: [f32; 3]) -> V3 { v3(p[0].to_f64(), p[1].to_f64(), p[2].to_f64()) }
+
+fn tangent_of(d: V3, sign: f32) -> [f32; 4] { [d.x.to_f32(), d.y.to_f32(), d.z.to_f32(), sign] }
+
+/// Any tangent at a right angle to `n`.
+fn spare_tangent(n: V3) -> [f32; 4] {
+    let t = (if n.x.abs() < 0.9 { X_AXIS } else { Y_AXIS }).cross(n)
+    tangent_of(t.div(t.length().max(1e-12)), 1.0)
+}
+
+/// Tangents that go around an axis.
+fn Pack.tangents_around(p: Pack, at: V3, way: V3) -> Vec<[f32; 4]> {
+    let from = y_up(at)
+    let raw = y_up(way)
+    let axis = if raw.length() > 1e-12 { raw.div(raw.length()) } else { Y_AXIS }
+    let out = Vec.with_capacity<[f32; 4]>(p.places.len())
+    for i in 0..p.places.len() {
+        let n = wide(p.normals[i])
+        let round = axis.cross(wide(p.places[i]).sub(from))
+        let t = round.sub(n.mul(n.dot(round)))
+        out.push(if t.len_sq() > 1e-14 { tangent_of(t.mul(1.0 / t.len_sq().sqrt()), 1.0) } else { spare_tangent(n) })
+    }
+    out
+}
+
+/// The angle of a triangle at `a`.
+fn corner_angle(a: V3, b: V3, c: V3) -> f64 needs { Libm } {
+    let e = b.sub(a)
+    let f = c.sub(a)
+    if e.length() <= 1e-15 || f.length() <= 1e-15 { return 0.0 }
+    Libm.acos((e.dot(f) / (e.length() * f.length())).max(-1.0).min(1.0))
+}
+
+fn unit_if_long(d: V3) -> V3 { if d.length() > 1e-15 { d.div(d.length()) } else { d } }
+
+/// Tangents that follow the U direction of the picture, as MikkTSpace makes them.
+fn Pack.tangents_along_uvs(p: Pack) -> Vec<[f32; 4]> needs { Libm } {
+    let along_u = Vec.filled<V3>(p.places.len(), ZERO)
+    let along_v = Vec.filled<V3>(p.places.len(), ZERO)
+    for at in 0..p.corners.len() / 3 {
+        let ids = [p.corners[at * 3].to_u64(), p.corners[at * 3 + 1].to_u64(), p.corners[at * 3 + 2].to_u64()]
+        let a = wide(p.places[ids[0]])
+        let b = wide(p.places[ids[1]])
+        let c = wide(p.places[ids[2]])
+        let o = p.uvs[ids[0]]
+        let q = p.uvs[ids[1]]
+        let r = p.uvs[ids[2]]
+        let e = b.sub(a)
+        let f = c.sub(a)
+        let du1 = q[0].to_f64() - o[0].to_f64()
+        let dv1 = q[1].to_f64() - o[1].to_f64()
+        let du2 = r[0].to_f64() - o[0].to_f64()
+        let dv2 = r[1].to_f64() - o[1].to_f64()
+        let det = du1 * dv2 - du2 * dv1
+        if det.abs() <= 1e-14 { continue }
+        let u = unit_if_long(e.mul(dv2).sub(f.mul(dv1)).mul(1.0 / det))
+        let v = unit_if_long(f.mul(du1).sub(e.mul(du2)).mul(1.0 / det))
+        let angles = [corner_angle(a, b, c), corner_angle(b, c, a), corner_angle(c, a, b)]
+        for i in 0..3 {
+            along_u[ids[i]] = along_u[ids[i]].add(u.mul(angles[i]))
+            along_v[ids[i]] = along_v[ids[i]].add(v.mul(angles[i]))
+        }
+    }
+    let out = Vec.with_capacity<[f32; 4]>(p.places.len())
+    for i in 0..p.places.len() {
+        let n = wide(p.normals[i])
+        let t = along_u[i].sub(n.mul(n.dot(along_u[i])))
+        if t.len_sq() > 1e-16 {
+            let d = t.mul(1.0 / t.len_sq().sqrt())
+            out.push(tangent_of(d, if n.cross(d).dot(along_v[i]) < 0.0 { -1.0 } else { 1.0 }))
+        } else {
+            out.push(spare_tangent(n))
+        }
+    }
+    out
+}

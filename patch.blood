@@ -250,9 +250,9 @@ fn is_reached(box: Bounds, from: Bounds, pad: f64) -> bool {
 
 fn Body.of_patch(a: Mesh, b: Mesh, frame: Frame, p: Patch) -> Body {
     let soup = Soup.new()
-    let labels = Labels { sets: [], items: [] }
+    let labels = Labels { sets: [], items: [], tints: [] }
     let sets = Vec.filled(a.tag_sets.len(), NONE)
-    for f in p.faces { soup.add_face(a, f.to_u64(), frame, a.faces[f.to_u64()].origin(labels.of_face(a, f.to_u64(), mut sets))) }
+    for f in p.faces { soup.add_face(a, f.to_u64(), frame, a.faces[f.to_u64()].origin(labels.of_face(a, f.to_u64(), mut sets, frame))) }
     let count = soup.tris.len()
     for f in p.behind { soup.add_face(a, f.to_u64(), frame, a.faces[f.to_u64()].origin(0)) }
     let solid = Operand.of(move soup.tris, move soup.from)
@@ -302,6 +302,7 @@ fn Mesh.try_patch(a: Mesh, b: Mesh, tool: Mesh, job: Job, tag: str, frame: Frame
     m.materials = body.palette.materials.clone()
     m.surfaces = a.surfaces.clone()
     m.surfaces.append_copy(b.surfaces)
+    if job.op == .Union || !body.solid.tris.is_empty() { m.join_marks(b) }
     let kept = p.keep.len()
     .Ok(Made { mesh: move m, kept, rebuilt: p.faces.clone(), proof: .ClosedLikeA })
 }
@@ -309,6 +310,8 @@ fn Mesh.try_patch(a: Mesh, b: Mesh, tool: Mesh, job: Job, tag: str, frame: Frame
 /// The tool as a part of the result.
 fn Body.adopt(body: Body, tool: Mesh, job: Job, tag: str) -> Mesh {
     let m = tool.clone()
+    m.skins.clear()
+    let skins = m.take_colors(tool)
     for s in mut m.tag_sets {
         if !tag.is_empty() && !s.contains(tag) { s.push(tag.clone()) }
     }
@@ -316,6 +319,7 @@ fn Body.adopt(body: Body, tool: Mesh, job: Job, tag: str) -> Mesh {
         if !body.palette.of_b.is_empty() { f.mat = body.palette.of_b.get_cloned(f.mat.to_u64()) ?? 0 }
         if f.surf != NO_SURFACE { f.surf += body.surf_count }
         f.op = job.id
+        f.skin = new_skin(skins, f.skin)
     }
     m
 }
@@ -385,15 +389,17 @@ fn Patch.splice(p: Patch, a: Mesh, part: Mesh, frame: Frame, id: u32) -> Option<
     if left != 0 { return .None }
     let sets = Vec.with_capacity<u32>(part.tag_sets.len())
     for s in part.tag_sets { sets.push(m.tag_set(s)) }
+    let skins = m.take_colors(a)
     for f in p.keep {
         for v in a.corners(f.to_u64()) { m.loops.push(v) }
         let face = a.faces[f.to_u64()]
-        m.faces.push(Face { end: m.loops.len().to_u32(), op: id, ..face })
+        m.faces.push(Face { end: m.loops.len().to_u32(), op: id, skin: new_skin(skins, face.skin), ..face })
     }
+    skins = m.take_colors(part)
     for f in 0..part.faces.len() {
         for v in part.corners(f) { m.loops.push(to[v.to_u64()]) }
         let face = part.faces[f]
-        m.faces.push(Face { end: m.loops.len().to_u32(), tags: sets[face.tags.to_u64()], ..face })
+        m.faces.push(Face { end: m.loops.len().to_u32(), tags: sets[face.tags.to_u64()], skin: new_skin(skins, face.skin), ..face })
     }
     if !p.fits(a, m, on_seam) { return .None }
     m.compact()

@@ -1,0 +1,202 @@
+namespace sculta
+
+/// `Face.skin` of a face without a skin.
+const NO_SKIN: u32 = std.u32.MAX
+
+/// What a face carries at its corners. A list is empty when there is nothing of its kind. After some
+/// operations a list has another length than the face; it is then kept but not used, as upstream does.
+struct Skin {
+    /// Where the corners lie on a picture.
+    uvs: Vec<[f32; 2]>
+    /// Display sRGB with linear alpha.
+    colors: Vec<[f32; 4]>
+}
+
+/// A named frame where a picture is to be put on a part.
+struct Decal {
+    name: str
+    at: V3
+    normal: V3
+    up: V3
+    /// Width, height and depth.
+    size: V3
+    mode: Option<str>
+}
+
+/// How the tangents of an exported mesh are made.
+@derive(Copy)
+enum TangentMode {
+    /// Along the picture.
+    Picture
+    /// Around an axis, given by a point and a direction, as on turned metal.
+    Around(V3, V3)
+}
+
+/// The skin of face `f`, if it has one.
+fn Mesh.skin_of(m: Mesh, f: u64) -> Option<view Skin> { if m.faces[f].skin == NO_SKIN { .None } else { m.skins.get_view(m.faces[f].skin.to_u64()) } }
+
+fn Mesh.has_uvs(m: Mesh, f: u64) -> bool { if m.skin_of(f) is .Some(s) { !s.uvs.is_empty() && s.uvs.len() == m.corners(f).len() } else { false } }
+
+fn Mesh.has_colors(m: Mesh, f: u64) -> bool { if m.skin_of(f) is .Some(s) { !s.colors.is_empty() && s.colors.len() == m.corners(f).len() } else { false } }
+
+fn Mesh.has_any_color(m: Mesh) -> bool { m.faces.any({ f => f.skin != NO_SKIN && !m.skins[f.skin.to_u64()].colors.is_empty() }) }
+
+/// Store a skin and return its number.
+fn Mesh.add_skin(mut m: Mesh, move s: Skin) -> u32 {
+    if s.uvs.is_empty() && s.colors.is_empty() { return NO_SKIN }
+    m.skins.push(move s)
+    (m.skins.len() - 1).to_u32()
+}
+
+fn Mesh.set_uvs(mut m: Mesh, f: u64, move uvs: Vec<[f32; 2]>) {
+    let colors: Vec<[f32; 4]> = if m.skin_of(f) is .Some(s) { s.colors.clone() } else { [] }
+    m.faces[f].skin = m.add_skin(Skin { uvs: move uvs, colors: move colors })
+}
+
+fn Mesh.set_colors(mut m: Mesh, f: u64, move colors: Vec<[f32; 4]>) {
+    let uvs: Vec<[f32; 2]> = if m.skin_of(f) is .Some(s) { s.uvs.clone() } else { [] }
+    m.faces[f].skin = m.add_skin(Skin { uvs: move uvs, colors: move colors })
+}
+
+/// Forget the skins that no face uses any more.
+fn Mesh.tidy_skins(mut m: Mesh) {
+    if m.skins.is_empty() { return }
+    let to = Vec.filled<u32>(m.skins.len(), NO_SKIN)
+    let kept = Vec.new<Skin>()
+    for f in mut m.faces {
+        if f.skin == NO_SKIN { continue }
+        let i = f.skin.to_u64()
+        if to[i] == NO_SKIN {
+            to[i] = kept.len().to_u32()
+            kept.push(m.skins[i].clone())
+        }
+        f.skin = to[i]
+    }
+    m.skins = move kept
+}
+
+/// The lists of a skin at the given corners, for a face that had `count` of them. Lists of another
+/// length stay as they are.
+fn Skin.at_corners(s: Skin, corners: [u32], count: u64) -> Skin {
+    let out = s.clone()
+    if s.uvs.len() == count {
+        out.uvs.clear()
+        for c in corners { out.uvs.push(s.uvs[c.to_u64()]) }
+    }
+    if s.colors.len() == count {
+        out.colors.clear()
+        for c in corners { out.colors.push(s.colors[c.to_u64()]) }
+    }
+    out
+}
+
+/// Reverse the skins of all faces, whose corners were just reversed.
+fn Mesh.reverse_skins(mut m: Mesh) {
+    if m.skins.is_empty() { return }
+    // Faces that share a skin mostly have the same number of corners.
+    let done = Map.new<(u32, u64), u32>()
+    for f in 0..m.faces.len() {
+        let id = m.faces[f].skin
+        if id == NO_SKIN { continue }
+        let n = m.corners(f).len()
+        if done.lookup((id, n)) is .Some(k) {
+            m.faces[f].skin = k
+            continue
+        }
+        let order = Vec.with_capacity<u32>(n)
+        for i in 0..n { order.push((n - 1 - i).to_u32()) }
+        let turned = m.add_skin(m.skins[id.to_u64()].at_corners(order, n))
+        done.insert((id, n), turned)
+        m.faces[f].skin = turned
+    }
+    m.tidy_skins()
+}
+
+/// Take over decals and tangents of a mesh that is joined to this one.
+fn Mesh.join_marks(mut m: Mesh, other: Mesh) {
+    if m.tangents is .None { m.tangents = other.tangents }
+    for d in other.decals { m.put_decal(d) }
+}
+
+/// Add a decal, in place of an older one with its name.
+fn Mesh.put_decal(mut m: Mesh, d: Decal) {
+    for i in 0..m.decals.len() {
+        if m.decals[i].name == d.name {
+            m.decals[i] = d.clone()
+            return
+        }
+    }
+    m.decals.push(d.clone())
+}
+
+/// `up` at a right angle to `n`, or any such direction.
+fn upright(n: V3, up: V3) -> V3 {
+    let flat = up.sub(n.mul(n.dot(up)))
+    if flat.len_sq() > 1e-18 { flat.normalized() } else { any_upright(n) }
+}
+
+fn any_upright(n: V3) -> V3 {
+    let seed = if n.z.abs() > 0.9 { Y_AXIS } else { Z_AXIS }
+    seed.sub(n.mul(n.dot(seed))).normalized()
+}
+
+fn Decal.right(d: Decal) -> V3 { d.up.cross(d.normal).normalized() }
+
+fn Mesh.move_marks(mut m: Mesh, d: V3) {
+    if m.tangents is .Some(.Around(at, axis)) { m.tangents = .Some(.Around(at.add(d), axis)) }
+    for x in mut m.decals { x.at = x.at.add(d) }
+}
+
+fn Mesh.turn_marks(mut m: Mesh, r: Mat3) {
+    if m.tangents is .Some(.Around(at, axis)) {
+        let turned = r.apply(axis)
+        m.tangents = .Some(.Around(r.apply(at), if turned.len_sq() > 1e-18 { turned.normalized() } else { axis }))
+    }
+    for x in mut m.decals {
+        x.normal = r.apply(x.normal).normalized()
+        x.up = upright(x.normal, r.apply(x.up))
+        x.at = r.apply(x.at)
+    }
+}
+
+fn Mesh.scale_marks(mut m: Mesh, k: V3) {
+    if m.tangents is .Some(.Around(at, axis)) && axis.scaled(k).len_sq() > 1e-18 { m.tangents = .Some(.Around(at.scaled(k), axis.scaled(k).normalized())) }
+    for x in mut m.decals {
+        let across = x.right().scaled(k).length().max(1e-12)
+        let along = x.up.scaled(k).length().max(1e-12)
+        let out = x.normal.scaled(k).length().max(1e-12)
+        let n = v3(
+            if k.x.abs() > 1e-12 { x.normal.x / k.x } else { x.normal.x }
+            if k.y.abs() > 1e-12 { x.normal.y / k.y } else { x.normal.y }
+            if k.z.abs() > 1e-12 { x.normal.z / k.z } else { x.normal.z }
+        )
+        if n.len_sq() > 1e-18 { x.normal = n.normalized() }
+        x.up = upright(x.normal, x.up.scaled(k))
+        x.at = x.at.scaled(k)
+        x.size = v3(x.size.x * across, x.size.y * along, x.size.z * out)
+    }
+}
+
+/// The axis that a mesh was turned around, by its first round surface, or else the upright line
+/// through its middle.
+fn Mesh.turning_axis(m: Mesh) -> (V3, V3) {
+    for f in m.faces {
+        if f.surf == NO_SURFACE { continue }
+        let s = m.surfaces[f.surf.to_u64()]
+        if s.kind is .Cylinder | .Cone | .Torus && s.axis.len_sq() > 1e-12 { return (s.origin, s.axis.normalized()) }
+    }
+    (if m.verts.is_empty() { ZERO } else { m.bounds().center() }, Z_AXIS)
+}
+
+/// The decal as glTF extras. `part` names its part.
+fn Decal.json(d: Decal, k: f64, part: Option<str>) -> str {
+    let mode = if d.mode is .Some(x) { "\"mode\":${json_text(x)}," } else { "" }
+    let owner = if part is .Some(p) { "\"part\":${json_text(p)}," } else { "" }
+    "{$mode\"name\":${json_text(d.name)},\"normal\":${json_triple(y_up(d.normal))},\"origin\":${json_triple(y_up(d.at.mul(k)))},$owner\"right\":${json_triple(y_up(d.right()))},\"size\":${json_triple(d.size.mul(k))},\"up\":${json_triple(y_up(d.up))}}"
+}
+
+fn Mesh.decals_json(m: Mesh, k: f64, part: Option<str>) -> str {
+    let out = Vec.new<str>()
+    for d in m.decals { out.push(d.json(k, part)) }
+    std.text.join(out, ",")
+}

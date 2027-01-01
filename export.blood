@@ -79,8 +79,8 @@ fn Scene.group_origins(s: Scene, exports: [Export]) -> Map<str, V3> {
 }
 
 /// What downstream tools want to know about a part.
-fn Stats.node_extras(s: Stats, pivot: Pivot) -> str {
-    let out = "{\"sculta\":{\"components\":${s.components},\"non_manifold_edges\":${s.non_manifold_edges},\"pivot\":${json_text(pivot.label())},"
+fn Stats.node_extras(s: Stats, pivot: Pivot, decals: str) -> str {
+    let out = "{\"sculta\":{\"components\":${s.components},${if decals.is_empty() { "" } else { "\"decal_anchors\":[$decals]," }}\"non_manifold_edges\":${s.non_manifold_edges},\"pivot\":${json_text(pivot.label())},"
     out.push("\"size\":${json_triple(s.bounds.size())},\"tris\":${s.tris},\"watertight\":${s.watertight}}}")
     out
 }
@@ -99,15 +99,20 @@ fn Scene.glb(mut s: Scene) -> std.bytes.Bytes needs { Libm } fails { Fault } {
     let exports = s.exports()
     let origins = s.group_origins(exports)
     let may_share = s.state.pivot == Pivot.Origin
+    let k = s.state.unit.meters()
+    let decals = Vec.new<str>()
     for i in 0..s.state.parts.len() {
-        if s.meshes.at(exports[i].mesh).pivot is .Some(_) { may_share = false }
+        let given = s.meshes.at(exports[i].mesh)
+        if given.pivot is .Some(_) || !given.decals.is_empty() { may_share = false }
+        if !given.decals.is_empty() { decals.push(given.decals_json(k, .Some(exports[i].name.clone()))) }
         let (id, pivot) = s.prepare(exports[i].mesh)
-        exports[i].extras = s.state.parts[i].stats.node_extras(s.meshes.at(id).pivot ?? s.state.pivot)
+        let m = s.meshes.at(id)
+        exports[i].extras = s.state.parts[i].stats.node_extras(m.pivot ?? s.state.pivot, m.decals_json(k, .None))
         exports[i].mesh = id
         exports[i].place = Placement.moved(pivot)
     }
     let g = Gltf.new()
-    let k = s.state.unit.meters()
+    g.decals = std.text.join(decals, ",")
     let models = Vec.new<Model>()
     for x in exports {
         let m = s.meshes.at(x.mesh)
@@ -145,17 +150,25 @@ fn Scene.single_glb(mut s: Scene, id: u32, name: str, is_named: bool) -> std.byt
     let g = Gltf.new()
     let k = s.state.unit.meters()
     let m = s.meshes.at(ready)
-    // Upstream writes a part without a pivot by a shorter route, which keeps unused materials and
-    // formats the bounds differently.
+    // Upstream writes a part without a pivot by a shorter route.
     let is_plain = pivot == ZERO
-    if is_plain {
-        for x in m.materials { let _ = g.slot_of(x) }
-    }
     let mesh = g.put_mesh(m, name, k, if is_plain { .Short } else { .Wide })
     if mesh is .None { fail fault("operation failed: cannot export empty mesh to GLB") }
     // Adding zero turns -0 into 0, as upstream does here.
     let place = Placement.moved(pivot.add(ZERO)).to_gltf(k)
-    let _ = g.attach(GltfNode { name: name.clone(), mesh, children: [], place, extras: "" }, .None)
+    let extras = ""
+    if !m.decals.is_empty() {
+        extras = "{\"sculta\":{\"decal_anchors\":[${m.decals_json(k, .None)}]}}"
+        // With a pivot upstream adds the decals of the scene to the finished file, which costs the rest
+        // one more trip through its JSON library. Without one all decals make the first trip.
+        g.decals = s.meshes.at(if is_plain { ready } else { id }).decals_json(k, .Some(name.clone()))
+        g.has_late_decals = !is_plain
+        if is_plain {
+            extras = reprinted_json(extras)
+            g.decals = reprinted_json(g.decals)
+        }
+    }
+    let _ = g.attach(GltfNode { name: name.clone(), mesh, children: [], place, extras }, .None)
     g.finish(s.state, is_named)
 }
 
@@ -180,7 +193,7 @@ fn Scene.obj(s: Scene) -> std.bytes.Bytes needs { Libm } fails { Fault } {
     if exports.is_empty() { fail fault("scene has no parts to export") }
     let out = std.bytes.Bytes.new()
     out.push_str("# Exported by sculta-core 0.4 (multi-object scene)\n# up: Z\n")
-    let done = ObjCounts { verts: 0, normals: 0 }
+    let done = ObjCounts { verts: 0, normals: 0, uvs: 0 }
     for x in exports {
         let m = s.smoothed(s.meshes.at(x.mesh).placed(x.place))
         if m.verts.is_empty() || m.faces.is_empty() { continue }

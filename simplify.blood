@@ -155,6 +155,7 @@ fn Shell.flat_vertices(m: Shell, normals: [V3], is_fixed: [bool]) -> Vec<bool> {
 fn Collapse.find_planes(mut c: Collapse, m: Shell, u: u64) -> bool {
     c.planes.clear()
     let kin: [u64; 2] = [0, 0]
+    let tags: [u32; 2] = [0, 0]
     let first = m.from[(c.rings.head[u] / 3).to_u64()]
     let other: Option<Origin> = .None
     let at = c.rings.head[u]
@@ -178,7 +179,8 @@ fn Collapse.find_planes(mut c: Collapse, m: Shell, u: u64) -> bool {
         if k == c.planes.len() {
             c.planes.push(n)
             kin[k] = from.lineage
-        } else if kin[k] != from.lineage {
+            tags[k] = from.tag
+        } else if kin[k] != from.lineage || (tags[k] != from.tag && (tags[k] | from.tag) & TINTED != 0) {
             return false
         }
     }

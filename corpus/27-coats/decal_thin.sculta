@@ -1,0 +1,1 @@
+a = box(2, 2, 2) | decal_anchor("x", (0, 1))

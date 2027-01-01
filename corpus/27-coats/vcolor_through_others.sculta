@@ -1,0 +1,6 @@
+base = box(2) | cut(cyl(0.5, 3)) | vcolor(low=(1, 0, 0), high=(0, 0, 1))
+a = base | decimate(0.5)
+b = base | bevel("vertical", 0.1) | move(5, 0, 0)
+c = base | imprint(circle2d(0.8, segs=12)) | move(10, 0, 0)
+d = base | extrude("top", 0.3) | mirror(x) | move(15, 0, 0)
+e = base | subsurf(1) | move(20, 0, 0)

@@ -1,0 +1,2 @@
+a = box(1)
+decal_anchor("x", (1, 1), part="b", at=(0, 0, 0))

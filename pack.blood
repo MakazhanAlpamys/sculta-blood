@@ -3,13 +3,29 @@ namespace sculta
 /// The triangles of one material as glTF stores them, Y up and in metres.
 struct Pack {
     mat: u64
+    /// The only pack of its mesh, with nothing but places and normals.
+    is_whole: bool
     places: Vec<[f32; 3]>
     normals: Vec<[f32; 3]>
+    /// Where the vertices lie on a picture, V down. Empty without one.
+    uvs: Vec<[f32; 2]>
+    tangents: Vec<[f32; 4]>
+    /// Linear colours. Empty when no face has colours of its own.
+    colors: Vec<[u16; 4]>
     corners: Vec<u32>
     /// Per triangle: `NO_SURFACE` or the surface it lies on, and whether both look the same way.
     surfaces: Vec<(u32, bool)>
     /// The first triangle of every quad.
     quads: Vec<u32>
+}
+
+/// What makes a vertex of a pack different from others.
+@derive(Copy)
+struct PackVertex {
+    place: [f32; 3]
+    normal: [f32; 3]
+    uv: [f32; 2]
+    color: [u16; 4]
 }
 
 /// The coordinates of `p` in glTF's axes.
@@ -45,7 +61,7 @@ fn first_at_place(places: [[f32; 3]]) -> Vec<u32> {
 }
 
 /// Split the mesh into one pack per material that has triangles, in the order of the materials.
-/// Corners with the same place and normal share a vertex. `k` is the length of a model unit.
+/// Corners with the same place, normal, picture point and colour share a vertex. `k` is the length of a model unit.
 fn Mesh.packs(m: Mesh, k: f64) -> Vec<Pack> needs { Libm } {
     let normals = m.corner_normals()
     let places = Vec.with_capacity<[f32; 3]>(m.verts.len())
@@ -60,9 +76,12 @@ fn Mesh.packs(m: Mesh, k: f64) -> Vec<Pack> needs { Libm } {
     // current pack have numbers from `base` on.
     let heads = Vec.filled<u32>(m.verts.len(), std.u32.MAX)
     let links = Vec.new<u32>()
+    let around = m.turning_frame(k)
     let out = Vec.new<Pack>()
     for g in 0..groups.len() {
-        let pack = Pack { mat: g, places: [], normals: [], corners: [], surfaces: [], quads: [] }
+        let has_uvs = m.tangents is .Some(_) || groups[g].any({ f => m.has_uvs(f.to_u64()) })
+        let has_colors = groups[g].any({ f => m.has_colors(f.to_u64()) })
+        let pack = Pack { mat: g, is_whole: groups.len() == 1 && !has_uvs && !has_colors, places: [], normals: [], uvs: [], tangents: [], colors: [], corners: [], surfaces: [], quads: [] }
         let base = links.len().to_u32()
         for id in groups[g] {
             let f = id.to_u64()
@@ -70,14 +89,23 @@ fn Mesh.packs(m: Mesh, k: f64) -> Vec<Pack> needs { Libm } {
             let surface = m.surface_of(f, is_exact)
             let first = pack.corners.len() / 3
             let tris = m.corner_tris(f)
+            let flat = if has_uvs && around is .None && !m.has_uvs(f) { m.normal(f) } else { ZERO }
+            let own = if has_uvs || has_colors { m.packed_skin(f) } else { Skin { uvs: [], colors: [] } }
             for t in tris {
                 let ids = [0u32, 0, 0]
                 let turn = [t.a, t.b, t.c]
                 for slot in 0..3 {
                     let c = from + turn[slot].to_u64()
                     let v = m.loops[c].to_u64()
-                    let normal = unit_f32(to_y_up(normals[c])) ?? m.spare_normal(f, t)
-                    ids[slot] = pack.weld(places[v], normal, mut heads[same[v].to_u64()], mut links, base)
+                    let x = PackVertex { place: places[v], normal: unit_f32(to_y_up(normals[c])) ?? m.spare_normal(f, t), uv: [0.0, 0.0], color: [0, 0, 0, 0] }
+                    if has_uvs {
+                        let uv: [f32; 2] = if !own.uvs.is_empty() { own.uvs[turn[slot].to_u64()] } else if around is .Some(frame) { frame.uv(m.verts[v].mul(k)) } else { m.side_point(f, t, flat, m.verts[v].mul(k)) }
+                        x.uv = [uv[0], 1.0 - uv[1]]
+                    }
+                    if has_colors { x.color = packed_color(if own.colors.is_empty() { [1.0, 1.0, 1.0, 1.0] } else { own.colors[turn[slot].to_u64()] }) }
+                    ids[slot] = pack.weld(x, mut heads[same[v].to_u64()], mut links, base)
+                    if has_uvs && pack.uvs.len() < pack.places.len() { pack.uvs.push(x.uv) }
+                    if has_colors && pack.colors.len() < pack.places.len() { pack.colors.push(x.color) }
                 }
                 if ids[0] == ids[1] || ids[1] == ids[2] || ids[2] == ids[0] { continue }
                 for v in ids { pack.corners.push(v) }
@@ -85,7 +113,9 @@ fn Mesh.packs(m: Mesh, k: f64) -> Vec<Pack> needs { Libm } {
             }
             if m.corners(f).len() == 4 && tris.len() == 2 && pack.corners.len() / 3 == first + 2 { pack.quads.push(first.to_u32()) }
         }
-        if !pack.corners.is_empty() { out.push(move pack) }
+        if pack.corners.is_empty() { continue }
+        if has_uvs { pack.tangents = if m.tangents is .Some(.Around(at, axis)) { pack.tangents_around(at.mul(k), axis) } else { pack.tangents_along_uvs() } }
+        out.push(move pack)
     }
     out
 }
@@ -103,28 +133,55 @@ fn Mesh.spare_normal(m: Mesh, f: u64, t: Tri) -> [f32; 3] {
     unit_f32(to_y_up(if n.len_sq() > 1e-18 { n } else { m.normal(f) })) ?? [0.0, 1.0, 0.0]
 }
 
-/// The vertex of the pack with this place and normal.
-fn Pack.weld(mut p: Pack, place: [f32; 3], normal: [f32; 3], mut head: u32, mut links: Vec<u32>, base: u32) -> u32 {
+/// The vertex of the pack that equals `x`, among those at its place. A new one gets its picture point
+/// and colour from the caller.
+fn Pack.weld(mut p: Pack, x: PackVertex, mut head: u32, mut links: Vec<u32>, base: u32) -> u32 {
     let at = head
     while at != std.u32.MAX && at >= base {
-        if same_direction(p.normals[(at - base).to_u64()], normal) { return at - base }
+        let i = (at - base).to_u64()
+        let is_same = same_direction(p.normals[i], x.normal) && (p.uvs.is_empty() || p.uvs[i] == x.uv) && (p.colors.is_empty() || p.colors[i] == x.color)
+        if is_same { return at - base }
         at = links[at.to_u64()]
     }
     links.push(head)
     head = (links.len() - 1).to_u32()
-    p.places.push(place)
-    p.normals.push(normal)
+    p.places.push(x.place)
+    p.normals.push(x.normal)
     head - base
 }
 
-/// The lowest and the highest coordinates.
+/// Whether some vertices are see-through.
+fn Pack.is_see_through(p: Pack) -> bool { p.colors.any({ c => c[3] < 65535 }) }
+
+/// Which of 8 lanes decides the sign of a zero, best first.
+const LANES: [u64; 8] = [4, 0, 5, 1, 6, 2, 7, 3]
+
+/// The lowest and the highest coordinates. When some vertices have 0 there and others -0, the compiled
+/// loops of upstream decide which one is written: for a pack that is the whole mesh, without picture
+/// points and colours, the last one. The loop for other packs goes in steps of 8 vertices and compares
+/// the lanes at the end.
 fn Pack.bounds(p: Pack) -> ([f32; 3], [f32; 3]) {
     let low = [std.f32.INFINITY, std.f32.INFINITY, std.f32.INFINITY]
     let high = [std.f32.NEG_INFINITY, std.f32.NEG_INFINITY, std.f32.NEG_INFINITY]
-    for v in p.places {
-        for i in 0..3 {
-            if v[i] < low[i] { low[i] = v[i] }
-            if v[i] > high[i] { high[i] = v[i] }
+    let in_lanes = if p.is_whole { 0 } else { p.places.len() / 8 * 8 }
+    for i in 0..3 {
+        for lane in LANES {
+            let a = std.f32.INFINITY
+            let b = std.f32.NEG_INFINITY
+            let at = lane
+            while at < in_lanes {
+                let x = p.places[at][i]
+                if x <= a { a = x }
+                if x >= b { b = x }
+                at += 8
+            }
+            if a < low[i] { low[i] = a }
+            if b > high[i] { high[i] = b }
+        }
+        for at in in_lanes..p.places.len() {
+            let x = p.places[at][i]
+            if x <= low[i] { low[i] = x }
+            if x >= high[i] { high[i] = x }
         }
     }
     (low, high)

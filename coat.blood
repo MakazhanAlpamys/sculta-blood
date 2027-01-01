@@ -1,0 +1,470 @@
+namespace sculta
+
+const MAX_LAMBDA_CALLS: u64 = 262_144
+
+/// The lambda or the function of the script that `fn=` names.
+fn Eval.callable(e: Eval, v: Val, ctx: str) -> Lambda fails { Fault } {
+    match v {
+        .Lambda(l) => l.clone()
+        .Str(name) => {
+            for m in e.macros {
+                if e.names.text(m.name) == name { return Lambda { params: m.params.map({ p => p.name }), start: m.start, end: m.end } }
+            }
+            fail fault("$ctx: fn=\"$name\" is not a defined macro (pass a lambda like fn=(p, n) -> ... or define `def $name(p, n) = ...`)")
+        }
+        _ => fail fault("$ctx: fn= expects a lambda like `(p, n) -> ...` or a `def` function name")
+    }
+}
+
+fn Eval.call_lambda(mut e: Eval, l: Lambda, args: [Val], line: u64) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
+    if e.macro_depth >= MAX_MACRO_DEPTH { fail fault("line $line: lambda evaluation depth exceeds limit ($MAX_MACRO_DEPTH)") }
+    let back = e.pos
+    let mark = e.locals.len()
+    e.macro_depth += 1
+    for i in 0..std.num.min(l.params.len(), args.len()) { e.locals.push(Local { name: l.params[i], val: args[i].clone() }) }
+    e.pos = l.start
+    let out = e.expr()?
+    if e.pos != l.end { fail e.stray("in lambda body") }
+    e.locals.truncate(mark)
+    e.pos = back
+    e.macro_depth -= 1
+    out
+}
+
+/// Which faces `faces=` or `tag=` picks; all without them.
+fn Mesh.marked_faces(m: Mesh, v: Option<view Val>, ctx: str) -> Vec<bool> needs { Libm } fails { Fault } {
+    let .Some(given) = v else { return Vec.filled<bool>(m.faces.len(), true) }
+    let pick = FaceSel.parse(given.as_text(ctx)?) catch { Fault { msg, .. } => fail fault("$ctx: $msg") }
+    let b = m.bounds()
+    let out = Vec.with_capacity<bool>(m.faces.len())
+    for f in 0..m.faces.len() { out.push(m.picks(f, pick, b)) }
+    out
+}
+
+/// Ask the lambda of `fn=` about every corner of the picked faces: its place and its normal.
+fn Eval.ask_corners(mut e: Eval, m: Mesh, a: Args, l: Lambda, line: u64) -> Vec<Option<Vec<Val>>> needs { Libm, std.sys.Fs } fails { Fault } {
+    let chosen = m.marked_faces(a.key(["faces", "tag"]), a.ctx)?
+    let normals = m.corner_normals()
+    let calls: u64 = 0
+    let out = Vec.with_capacity<Option<Vec<Val>>>(m.faces.len())
+    for f in 0..m.faces.len() {
+        if !chosen[f] {
+            out.push(.None)
+            continue
+        }
+        let answers = Vec.new<Val>()
+        let from = m.start(f)
+        let around = m.corners(f)
+        for i in 0..around.len() {
+            calls += 1
+            if calls > MAX_LAMBDA_CALLS { fail fault("${a.ctx}: fn= corner evaluation count exceeds limit ($MAX_LAMBDA_CALLS)") }
+            let p = m.at(around[i])
+            let n = normals[from + i]
+            answers.push(e.call_lambda(l, [.List([.Num(p.x), .Num(p.y), .Num(p.z)]), .List([.Num(n.x), .Num(n.y), .Num(n.z)])], line)?)
+        }
+        out.push(.Some(move answers))
+    }
+    out
+}
+
+/// `mesh | uv(fn=(p, n) -> (u, v))`.
+fn Eval.map_uvs(mut e: Eval, id: u32, a: Args, l: Lambda, line: u64) -> Mesh needs { Libm, std.sys.Fs } fails { Fault } {
+    let m = e.scene.meshes.at(id).to_owned()
+    let answers = e.ask_corners(m, a, l, line)?
+    for f in 0..m.faces.len() {
+        let .Some(list) = answers[f] else { continue }
+        let uvs = Vec.with_capacity<[f32; 2]>(list.len())
+        for x in list {
+            let .List(p) = x else { fail fault("${a.ctx}: expected 2-tuple (x, y)") }
+            if p.len() != 2 { fail fault("${a.ctx}: expected 2-tuple (x, y)") }
+            let u = p[0].as_num(a.ctx)?
+            let v = p[1].as_num(a.ctx)?
+            if !u.is_finite() || !v.is_finite() { fail fault("${a.ctx}: fn= returned non-finite UV (${num(u)}, ${num(v)})") }
+            uvs.push([u.to_f32(), v.to_f32()])
+        }
+        m.set_uvs(f, move uvs)
+    }
+    m.tidy_skins()
+    m
+}
+
+/// `mesh | vcolor(fn=(p, n) -> (r, g, b))`.
+fn Eval.map_colors(mut e: Eval, id: u32, a: Args, l: Lambda, line: u64) -> Mesh needs { Libm, std.sys.Fs } fails { Fault } {
+    let multiplies = a.flag_key("multiply", false)?
+    let m = e.scene.meshes.at(id).to_owned()
+    let answers = e.ask_corners(m, a, l, line)?
+    for f in 0..m.faces.len() {
+        let .Some(list) = answers[f] else { continue }
+        let colors = Vec.with_capacity<[f32; 4]>(list.len())
+        for i in 0..list.len() {
+            let c = list[i].as_rgba(a.ctx)?
+            for k in 0..4 { c[k] = unit32(c[k]) }
+            if multiplies && m.skin_of(f) is .Some(s) && i < s.colors.len() {
+                for k in 0..4 { c[k] = c[k] * s.colors[i][k] }
+            }
+            colors.push(c)
+        }
+        m.set_colors(f, move colors)
+    }
+    m.tidy_skins()
+    m
+}
+
+/// `mesh | box_uv(scale)`: a picture put on from the side that each face looks to.
+fn Mesh.box_uvs(mut m: Mesh, a: Args) fails { Fault } {
+    let ctx = a.ctx
+    let scale = a.num_or(0, ["scale", "s"], 1.0)?
+    let grain = ""
+    if a.key(["axis"]) is .Some(v) {
+        let word = chars_of(v.as_text(ctx)?)
+        if !word.is_empty() { grain = std.text.ascii_lower_str(word[0]) }
+        if !word.is_empty() && !(grain is "x" | "y" | "z") {
+            let _ = a.rect(ctx)?
+            check_uv_scale(scale, ctx)?
+            fail fault("$ctx: box_uv: axis must be x, y, or z (got '${word[0]}')")
+        }
+    }
+    let rect = a.rect(ctx)?
+    check_uv_scale(scale, ctx)?
+    if rect is .Some(r) && (!(r[0].is_finite() && r[1].is_finite() && r[2].is_finite() && r[3].is_finite()) || r[2] <= r[0] || r[3] <= r[1]) {
+        fail fault("$ctx: box_uv: rect=(u0, v0, u1, v1) must be finite with u1 > u0 and v1 > v0")
+    }
+    if m.faces.is_empty() { fail fault("$ctx: box_uv: empty mesh") }
+    for f in 0..m.faces.len() {
+        let around = m.corners(f)
+        if around.len() < 3 { continue }
+        let n = ZERO
+        for i in 0..around.len() { n = n.add(newell_edge(m.at(around[i]), m.at(around[(i + 1) % around.len()]))) }
+        let along_grain = match grain {
+            "x" => !(n.x.abs() >= n.y.abs() && n.x.abs() >= n.z.abs())
+            "y" => !(n.y.abs() >= n.x.abs() && n.y.abs() >= n.z.abs())
+            "z" => !(n.z.abs() >= n.x.abs() && n.z.abs() >= n.y.abs())
+            _ => false
+        }
+        let flat = Vec.with_capacity<P2>(around.len())
+        for v in around {
+            let p = m.at(v)
+            flat.push(if along_grain { grain_uv(p, n, grain, scale) } else { side_uv(p, n, scale) })
+        }
+        let uvs = Vec.with_capacity<[f32; 2]>(flat.len())
+        if rect is .Some(r) {
+            let lo = P2 { x: INF, y: INF }
+            let hi = P2 { x: NEG_INF, y: NEG_INF }
+            for p in flat {
+                lo = P2 { x: lo.x.min(p.x), y: lo.y.min(p.y) }
+                hi = P2 { x: hi.x.max(p.x), y: hi.y.max(p.y) }
+            }
+            let du = (hi.x - lo.x).max(1e-9)
+            let dv = (hi.y - lo.y).max(1e-9)
+            for p in flat {
+                let u = r[0] + (p.x - lo.x) / du * (r[2] - r[0])
+                // Along the grain the picture keeps its scale and repeats.
+                let v = if along_grain { r[1] + p.y } else { r[1] + (p.y - lo.y) / dv * (r[3] - r[1]) }
+                uvs.push([u.to_f32(), v.to_f32()])
+            }
+        } else {
+            for p in flat { uvs.push([p.x.to_f32(), p.y.to_f32()]) }
+        }
+        m.set_uvs(f, move uvs)
+    }
+    m.tidy_skins()
+}
+
+fn check_uv_scale(scale: f64, ctx: str) fails { Fault } {
+    if !scale.is_finite() || scale <= 0.0 { fail fault("$ctx: box_uv: scale must be finite and > 0 (got ${num(scale)})") }
+}
+
+/// `rect=(u0, v0, u1, v1)`.
+fn Args.rect(a: Args, ctx: str) -> Option<[f64; 4]> fails { Fault } {
+    let .Some(v) = a.arg(1, ["rect", "atlas"]) else { return .None }
+    let .List(xs) = v else { fail fault("$ctx: rect must be a 4-tuple (u0, v0, u1, v1)") }
+    if xs.len() != 4 { fail fault("$ctx: rect must be a 4-tuple (u0, v0, u1, v1)") }
+    .Some([xs[0].as_num(ctx)?, xs[1].as_num(ctx)?, xs[2].as_num(ctx)?, xs[3].as_num(ctx)?])
+}
+
+fn grain_uv(p: V3, n: V3, grain: str, scale: f64) -> P2 {
+    let q = match grain {
+        "x" => P2 { x: if n.z.abs() >= n.y.abs() { p.y } else { p.z }, y: p.x }
+        "y" => P2 { x: if n.z.abs() >= n.x.abs() { p.x } else { p.z }, y: p.y }
+        _ => P2 { x: if n.x.abs() >= n.y.abs() { p.y } else { p.x }, y: p.z }
+    }
+    P2 { x: q.x * scale, y: q.y * scale }
+}
+
+fn side_uv(p: V3, n: V3, scale: f64) -> P2 {
+    if n.z.abs() >= n.x.abs() && n.z.abs() >= n.y.abs() { return P2 { x: (if n.z >= 0.0 { p.x } else { -p.x }) * scale, y: p.y * scale } }
+    if n.x.abs() >= n.y.abs() { return P2 { x: (if n.x >= 0.0 { p.y } else { -p.y }) * scale, y: p.z * scale } }
+    P2 { x: (if n.y >= 0.0 { -p.x } else { p.x }) * scale, y: p.z * scale }
+}
+
+/// `mesh | tangents(mode)`.
+fn Mesh.set_tangents(mut m: Mesh, a: Args) fails { Fault } {
+    let ctx = a.ctx
+    let word = if a.arg(0, ["mode"]) is .Some(v) { v.as_text(ctx)? } else { "mikk" }
+    match std.text.ascii_lower_str(bare(word)) {
+        "mikk" | "uv" | "auto" => {
+            if a.has("origin") || a.has("at") || a.has("axis") || a.pos.len() > 1 { fail fault("$ctx: origin=/axis= apply only to tangents(\"radial\", origin=, axis=)") }
+            m.tangents = .Some(.Picture)
+        }
+        "radial" | "spun" | "aniso_radial" => {
+            let (at, axis) = m.turning_axis()
+            if a.arg(1, ["origin", "at"]) is .Some(v) { at = v.as_point(ctx)? }
+            if a.arg(2, ["axis"]) is .Some(v) { axis = v.as_direction(ctx)? }
+            if axis.len_sq() <= 1e-18 { fail fault("$ctx: axis vector must be non-zero") }
+            m.tangents = .Some(.Around(at, axis.normalized()))
+        }
+        other => fail fault("$ctx: unknown tangent mode '$other' (expected \"mikk\" or \"radial\")")
+    }
+}
+
+/// The decal that `decal_anchor(name, size)` describes. `box` is that of its part.
+fn decal_call(a: Args, box: Option<Bounds>) -> Decal fails { Fault } {
+    let ctx = a.ctx
+    let .Some(title) = a.arg(0, ["name"]) else { fail fault("$ctx: missing anchor name") }
+    let name = title.as_text(ctx)?
+    let .Some(extent) = a.arg(1, ["size"]) else { fail fault("$ctx: missing size=(width, height[, depth])") }
+    let size = ZERO
+    if extent is .List(xs) && xs.len() == 2 {
+        let w = xs[0].as_num(ctx)?
+        let h = xs[1].as_num(ctx)?
+        size = v3(w, h, (0.25 * w.min(h)).max(1e-3))
+    } else {
+        size = extent.as_point(ctx)?
+    }
+    let normal = if a.arg(3, ["normal"]) is .Some(v) { v.as_direction(ctx)? } else { Z_AXIS }
+    let at = ZERO
+    if a.arg(2, ["at", "origin"]) is .Some(v) {
+        at = v.as_point(ctx)?
+    } else if box is .Some(b) {
+        let n = if normal.len_sq() > 1e-18 { normal.normalized() } else { Z_AXIS }
+        let half = b.size().mul(0.5)
+        at = b.center().add(n.mul(n.x.abs() * half.x + n.y.abs() * half.y + n.z.abs() * half.z))
+    } else {
+        fail fault("$ctx: missing at=(x,y,z) anchor position")
+    }
+    let up: Option<V3> = .None
+    if a.arg(4, ["up"]) is .Some(v) { up = .Some(v.as_direction(ctx)?) }
+    let mode: Option<str> = .None
+    if a.arg(5, ["mode"]) is .Some(v) { mode = .Some(v.as_text(ctx)?) }
+    if bare(name).is_empty() { fail fault("$ctx: decal_anchor: name must not be empty") }
+    let start = "$ctx: decal_anchor '$name':"
+    if !at.is_finite() || !normal.is_finite() || !size.is_finite() || !(size.x > 1e-9 && size.y > 1e-9 && size.z > 1e-9) {
+        fail fault("$start origin, normal, and positive size=[w,h,d] must be finite")
+    }
+    if normal.length() <= 1e-12 { fail fault("$start normal vector must be non-zero") }
+    let n = normal.div(normal.length())
+    let top = any_upright(n)
+    if up is .Some(u) {
+        if !u.is_finite() || u.len_sq() <= 1e-18 { fail fault("$start up vector must be finite and non-zero") }
+        let flat = u.sub(n.mul(n.dot(u)))
+        if flat.length() <= 1e-9 { fail fault("$start up vector ${tuple3(u)} cannot be parallel to normal ${tuple3(n)}") }
+        top = flat.div(flat.length())
+    }
+    if mode is .Some(x) && bare(x).is_empty() { mode = .None }
+    Decal { name, at, normal: n, up: top, size, mode }
+}
+
+fn tuple3(p: V3) -> str { "(${fixed(p.x, 3)},${fixed(p.y, 3)},${fixed(p.z, 3)})" }
+
+/// `decal_anchor(name, size)` as a statement: a decal on a part that is there already.
+fn Scene.decal_on_part(mut s: Scene, a: Args) needs { Libm } fails { Fault } {
+    let last = s.last_part()
+    let is_lost = last is .None && !a.has("part")
+    let name = if a.key(["part"]) is .Some(v) { v.as_text(a.ctx)? } else { last ?? "" }
+    let box: Option<Bounds> = .None
+    if s.find(name) is .Some(id) && !s.meshes.at(id).verts.is_empty() { box = .Some(s.meshes.at(id).bounds()) }
+    let d = decal_call(a, box)?
+    if is_lost { fail fault("${a.ctx}: scene has no parts to export") }
+    let (i, found) = s.slot(name)
+    if !found {
+        let why = unknown_part(s, name)
+        fail fault("${a.ctx}: ${why.msg}")
+    }
+    let m = s.meshes.at(s.state.parts[i].mesh).to_owned()
+    m.put_decal(d)
+    let id = s.meshes.put(move m)
+    s.meshes.keep(.Mesh(id))
+    s.state.parts[i].mesh = id
+    s.revision += 1
+}
+
+/// How `vcolor` makes colours.
+struct Dye {
+    color: Option<[f32; 4]>
+    /// The colours at both ends of the part.
+    ends: Option<([f32; 4], [f32; 4])>
+    /// Colours at given heights.
+    ramp: Vec<(f64, [f32; 4])>
+    axis: u8
+    /// Where the light comes from, if there is any.
+    sun: Option<V3>
+    shadow: Option<[f32; 4]>
+    ambient: f32
+    steps: u64
+    ao: f32
+    multiplies: bool
+}
+
+fn color_between(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] { [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t] }
+
+/// A colour argument, with a warning if it is out of range.
+fn Eval.dye_color(mut e: Eval, v: Val, what: str, ctx: str) -> [f32; 4] fails { Fault } {
+    let c = v.as_rgba(ctx)?
+    e.check_range(ctx, what, [c[0], c[1], c[2]], 0.0, 1.0)
+    e.check_range(ctx, "alpha", [c[3]], 0.0, 1.0)
+    c
+}
+
+fn Eval.dye(mut e: Eval, a: Args) -> Dye fails { Fault } {
+    let ctx = a.ctx
+    let c = Dye { color: .None, ends: .None, ramp: [], axis: 2, sun: .None, shadow: .None, ambient: 0.35, steps: 0, ao: 0.0, multiplies: false }
+    if a.arg(0, ["color"]) is .Some(v) { c.color = .Some(e.dye_color(v, "color", ctx)?) }
+    let low: Option<[f32; 4]> = .None
+    let high: Option<[f32; 4]> = .None
+    if a.key(["low"]) is .Some(v) { low = .Some(e.dye_color(v, "low", ctx)?) }
+    if a.key(["high"]) is .Some(v) { high = .Some(e.dye_color(v, "high", ctx)?) }
+    if low.is_some() != high.is_some() { fail fault("$ctx: gradient requires both low= and high= colors") }
+    if low is .Some(x) && high is .Some(y) { c.ends = .Some((x, y)) }
+    let has_ramp = false
+    if a.key(["ramp"]) is .Some(v) {
+        has_ramp = true
+        if c.ends is .Some(_) { fail fault("$ctx: use ramp= or low=/high=, not both") }
+        let usage = "$ctx: ramp= takes a list of (position, color) pairs, such as [(0, (0.3, 0.5, 0.2)), (8, (0.95, 0.95, 0.95))]"
+        let .List(items) = v else { fail fault(usage) }
+        for x in items {
+            let .List(pair) = x else { fail fault(usage) }
+            if pair.len() != 2 { fail fault(usage) }
+            let at = pair[0].as_num(ctx)?
+            c.ramp.push((at, e.dye_color(pair[1], "ramp", ctx)?))
+        }
+    }
+    if a.key(["axis"]) is .Some(v) {
+        let word = v.as_text(ctx)?
+        c.axis = match std.text.ascii_lower_str(word) {
+            "x" => 0
+            "y" => 1
+            "z" => 2
+            _ => fail fault("$ctx: axis must be x, y, or z (got '$word')")
+        }
+    }
+    if a.key(["sun"]) is .Some(v) { c.sun = .Some(v.as_point(ctx)?) }
+    if a.key(["shadow"]) is .Some(v) { c.shadow = .Some(e.dye_color(v, "shadow", ctx)?) }
+    c.ambient = a.key32("ambient", 0.35)?
+    if a.key(["steps"]) is .Some(v) { c.steps = count_of(v.as_num(ctx)?, ctx)? }
+    c.ao = a.key32("ao", 0.0)?
+    if a.key(["faces"]) is .Some(v) { let _ = FaceSel.parse(v.as_text(ctx)?) catch { Fault { msg, .. } => fail fault("$ctx: $msg") } }
+    c.multiplies = a.flag_key("multiply", false)?
+    if !(c.ambient >= 0.0 && c.ambient <= 1.0) { fail fault("$ctx: vcolor: ambient must be in [0, 1] (got ${num32(c.ambient)})") }
+    if !(c.ao >= 0.0 && c.ao <= 1.0) { fail fault("$ctx: vcolor: ao must be in [0, 1] (got ${num32(c.ao)})") }
+    if c.steps == 1 { fail fault("$ctx: vcolor: steps must be 0 (smooth) or >= 2 (toon bands)") }
+    if has_ramp { check_ramp(c.ramp, ctx)? }
+    if c.sun is .Some(_) || c.steps >= 2 || c.shadow is .Some(_) {
+        let way = c.sun ?? v3(0.4, -0.4, 0.8)
+        if way.len_sq() <= 1e-12 || !way.is_finite() { fail fault("$ctx: vcolor: sun direction must be a finite non-zero vector") }
+        c.sun = .Some(way.normalized())
+    }
+    c
+}
+
+fn check_ramp(ramp: [(f64, [f32; 4])], ctx: str) fails { Fault } {
+    if ramp.len() < 2 { fail fault("$ctx: vcolor: ramp needs at least 2 stops (got ${ramp.len()})") }
+    for i in 0..ramp.len() {
+        let (at, c) = ramp[i]
+        if !at.is_finite() { fail fault("$ctx: vcolor: ramp stop ${i + 1} position is not finite") }
+        if !(c[0].is_finite() && c[1].is_finite() && c[2].is_finite() && c[3].is_finite()) { fail fault("$ctx: vcolor: ramp stop ${i + 1} color is not finite") }
+        if i > 0 && at < ramp[i - 1].0 {
+            fail fault("$ctx: vcolor: ramp positions must not decrease (stop ${i + 1} at ${num(at)} is below stop $i at ${num(ramp[i - 1].0)})")
+        }
+    }
+}
+
+/// The colour of a ramp at `x`. Two stops at one place make a sharp edge there.
+fn ramp_color(ramp: [(f64, [f32; 4])], x: f64) -> [f32; 4] {
+    let last = ramp[ramp.len() - 1]
+    if x < ramp[0].0 { return ramp[0].1 }
+    if x == ramp[0].0 {
+        let c = ramp[0].1
+        for i in 1..ramp.len() {
+            if ramp[i].0 != ramp[0].0 { break }
+            c = ramp[i].1
+        }
+        return c
+    }
+    if x >= last.0 { return last.1 }
+    let chosen = last.1
+    for i in 1..ramp.len() {
+        let (from, a) = ramp[i - 1]
+        let (to, b) = ramp[i]
+        if !(x >= from && x <= to) { continue }
+        chosen = if (to - from).abs() <= 1e-15 { b } else { color_between(a, b, ((x - from) / (to - from)).max(0.0).min(1.0).to_f32()) }
+        if x < to { break }
+    }
+    chosen
+}
+
+/// The least coordinate of a box along an axis, and its size there.
+fn span_on(b: Bounds, axis: u8) -> (f64, f64) { if b.is_valid() { (b.min.on(axis), (b.max.on(axis) - b.min.on(axis)).max(1e-9)) } else { (0.0, 1.0) } }
+
+/// Colour the corners of the chosen faces.
+fn Mesh.dyed(m: Mesh, c: Dye, chosen: [bool]) -> Mesh needs { Libm } {
+    let out = m.clone()
+    let b = m.bounds()
+    let (from, span) = span_on(b, c.axis)
+    let (floor, height) = span_on(b, 2)
+    let is_smooth = m.all_spans().any({ s => positive(s.angle) is .Some(_) })
+    let normals = if is_smooth { m.corner_normals() } else { Vec.new<V3>() }
+    for f in 0..m.faces.len() {
+        if !chosen[f] { continue }
+        let around = m.corners(f)
+        let has_old = around.is_empty() || m.has_colors(f)
+        let colors = Vec.with_capacity<[f32; 4]>(around.len())
+        for i in 0..around.len() {
+            let p = m.at(around[i])
+            let n = if is_smooth { normals[m.start(f) + i] } else { m.normal(f) }
+            let old: [f32; 4] = if has_old && m.skin_of(f) is .Some(s) { s.colors[i] } else { [1.0, 1.0, 1.0, 1.0] }
+            let x: [f32; 4] = [1.0, 1.0, 1.0, 1.0]
+            if !c.ramp.is_empty() {
+                x = ramp_color(c.ramp, p.on(c.axis))
+            } else if c.ends is .Some((lo, hi)) {
+                x = color_between(lo, hi, ((p.on(c.axis) - from) / span).max(0.0).min(1.0).to_f32())
+            } else if c.color is .Some(k) {
+                x = k
+            } else if has_old && !c.multiplies {
+                x = old
+            }
+            if c.sun is .Some(sun) { c.shade(mut x, n.dot(sun).max(-1.0).min(1.0).to_f32()) }
+            if c.ao > 1e-6 {
+                let under = unit32(0.5 * (1.0 - n.z.to_f32()))
+                let level = ((p.z - floor) / height).max(0.0).min(1.0).to_f32()
+                let shut = unit32(0.55 * under + 0.45 * (1.0 - Libm.powf(level, 0.6)))
+                let k = unit32(1.0 - c.ao * shut)
+                for j in 0..3 { x[j] = x[j] * k }
+            }
+            if c.multiplies && has_old {
+                for j in 0..4 { x[j] = x[j] * old[j] }
+            }
+            for j in 0..4 { x[j] = unit32(x[j]) }
+            colors.push(x)
+        }
+        out.set_colors(f, move colors)
+    }
+    out.tidy_skins()
+    out
+}
+
+/// Darken a colour as light at the angle with cosine `facing` does.
+fn Dye.shade(c: Dye, mut x: [f32; 4], facing: f32) {
+    let lit = unit32(0.5 * facing + 0.5)
+    if c.steps >= 2 {
+        let s = c.steps.to_f32()
+        lit = (lit * s).floor().min(s - 1.0) / (s - 1.0)
+    }
+    for j in 0..3 { x[j] = if c.shadow is .Some(dark) { dark[j] + (x[j] - dark[j]) * lit } else { x[j] * (c.ambient + (1.0 - c.ambient) * lit) } }
+}
+
+/// `mesh | vcolor(...)` without `fn=`.
+fn Eval.dye_call(mut e: Eval, id: u32, a: Args) -> Mesh needs { Libm } fails { Fault } {
+    let c = e.dye(a)?
+    let m = e.scene.meshes.at(id)
+    m.dyed(c, m.marked_faces(a.key(["faces"]), a.ctx)?)
+}

@@ -424,6 +424,7 @@ fn Mesh.crumpled(m: Mesh, tris: [Tri], from: [u32], goal: u64, is_guarded: bool,
         }
         out.add_piece(m, from[i].to_u64(), q, op)
     }
+    out.color_like(m)
     out.ensure_outward()
     out
 }

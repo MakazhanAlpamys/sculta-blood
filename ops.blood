@@ -110,7 +110,7 @@ fn Mesh.paint(mut m: Mesh, mat: Material, a: Args) needs { Libm } fails { Fault 
 }
 
 /// `target | op(args)`. `pair` names the two operands in a message.
-fn Eval.pipe_op(mut e: Eval, op: str, move target: Val, a: Args, line: u64, pair: str) -> Val needs { Libm } fails { Fault } {
+fn Eval.pipe_op(mut e: Eval, op: str, move target: Val, a: Args, line: u64, pair: str) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
     if is_sketch_op(op) { return e.sketch_op(op, target, a)? }
     let bare = a.pos.is_empty() && a.kw.is_empty()
     if target is .List(_) && bare && op is "hull" | "merge" {
@@ -119,15 +119,15 @@ fn Eval.pipe_op(mut e: Eval, op: str, move target: Val, a: Args, line: u64, pair
     }
     let id = e.one_mesh(target, "line $line: pipe into '$op'")?
     if target is .List(_) && bare && op is "add" | "union" { return .Mesh(id) }
-    let v = e.pipe_step(op, id, a) catch { Fault { msg, strict } => fail Fault { msg: with_usage(op, msg), strict } }
+    let v = e.pipe_step(op, id, a, line) catch { Fault { msg, strict } => fail Fault { msg: with_usage(op, msg), strict } }
     if v is .Mesh(id) && e.scene.meshes.take_shift(id) is .Some(s) { e.accept_shift(s, "line $line: | $op()", e.target_or("result"), pair)? }
     v
 }
 
-fn Eval.pipe_step(mut e: Eval, op: str, id: u32, a: Args) -> Val needs { Libm } fails { Fault } {
+fn Eval.pipe_step(mut e: Eval, op: str, id: u32, a: Args, line: u64) -> Val needs { Libm, std.sys.Fs } fails { Fault } {
     a.check(pipe_rule(op))?
     let op_id = if op is "move" | "translate" | "align_z0" | "mat" | "material" { 0 } else { e.scene.next_op() }
-    let made = if op is "add" | "union" | "cut" | "sub" | "diff" | "intersect" { e.apply_boolean(op, id, a, op_id)? } else { e.change(op, id, a, op_id)? }
+    let made = if op is "add" | "union" | "cut" | "sub" | "diff" | "intersect" { e.apply_boolean(op, id, a, op_id)? } else { e.change(op, id, a, op_id, line)? }
     .Mesh(e.scene.meshes.put(move made))
 }
 
@@ -146,7 +146,7 @@ fn Eval.one_mesh(mut e: Eval, v: Val, ctx: str) -> u32 needs { Libm } fails { Fa
 }
 
 /// Apply an operation to a mesh that nobody else sees.
-fn Eval.change(mut e: Eval, op: str, id: u32, a: Args, op_id: u32) -> Mesh needs { Libm } fails { Fault } {
+fn Eval.change(mut e: Eval, op: str, id: u32, a: Args, op_id: u32, line: u64) -> Mesh needs { Libm, std.sys.Fs } fails { Fault } {
     let ctx = a.ctx
     match op {
         "move" | "translate" => {
@@ -347,14 +347,39 @@ fn Eval.change(mut e: Eval, op: str, id: u32, a: Args, op_id: u32) -> Mesh needs
         }
         "repair" => {
             let how = Repairs { weld: a.num_or(0, ["weld_tol", "tol"], 0.0)?, fills_holes: a.flag_or(1, ["fill_holes"], true)?, turns_faces: a.flag_or(2, ["fix_winding"], true)? }
-            let (m, line) = e.scene.meshes.at(id).healed(how, e.target_or("mesh"))
-            e.scene.notes.push(line)
+            let (m, note) = e.scene.meshes.at(id).healed(how, e.target_or("mesh"))
+            e.scene.notes.push(note)
             m
         }
         "imprint" => e.imprint_call(id, a, op_id)?
         "grid_on" => lattice_call(e.scene.meshes.at(id), a, op_id)?
         "deform" => deform_call(e.scene.meshes.at(id), a, op_id)?
         "map_surface" => e.map_call(id, a, op_id)?
+        "unwrap" | "uv" => {
+            let .Some(v) = a.key(["fn"]) else { fail not_ported(ctx) }
+            let l = e.callable(v, ctx)?
+            e.map_uvs(id, a, l, line)?
+        }
+        "box_uv" => {
+            let m = e.scene.meshes.take(id)
+            m.box_uvs(a)?
+            m
+        }
+        "vcolor" | "bake_color" => {
+            let .Some(v) = a.key(["fn"]) else { return e.dye_call(id, a)? }
+            let l = e.callable(v, ctx)?
+            e.map_colors(id, a, l, line)?
+        }
+        "tangents" => {
+            let m = e.scene.meshes.take(id)
+            m.set_tangents(a)?
+            m
+        }
+        "decal_anchor" | "anchor" => {
+            let m = e.scene.meshes.take(id)
+            m.put_decal(decal_call(a, if m.verts.is_empty() { .None } else { .Some(m.bounds()) })?)
+            m
+        }
         "bisect" => {
             let normal = if a.arg(0, ["normal"]) is .Some(v) { v.as_point(ctx)? } else { Z_AXIS }
             let offset = a.num_or(1, ["offset"], 0.0)?
@@ -362,7 +387,7 @@ fn Eval.change(mut e: Eval, op: str, id: u32, a: Args, op_id: u32) -> Mesh needs
             e.scene.meshes.at(id).bisect(normal, offset, drops_inner, op_id) catch { Fault { msg, .. } => fail fault("$ctx: $msg") }
         }
         _ => {
-            if word_in(PIPE_NAMES, op) || op == "box_uv" { fail not_ported(ctx) }
+            if word_in(PIPE_NAMES, op) { fail not_ported(ctx) }
             fail fault("$ctx: unknown pipeline op '$op'${unknown_name_hint(op, PIPE_NAMES.split(" "))}")
         }
     }

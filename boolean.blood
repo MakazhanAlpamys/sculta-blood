@@ -19,6 +19,8 @@ fn Frame.to_model(f: Frame, p: V3) -> V3 { if f.is_active { p.mul(f.scale).add(f
 struct Labels {
     sets: Vec<Vec<str>>
     items: Vec<(u32, u32)>
+    /// Faces with colours of their own.
+    tints: Vec<Tint>
 }
 
 fn Labels.set(mut l: Labels, tags: [str], extra: str) -> u32 {
@@ -39,6 +41,13 @@ fn Labels.label(mut l: Labels, set: u32, op: u32) -> u32 {
     }
     l.items.push((set, op))
     (l.items.len() - 1).to_u32()
+}
+
+/// The label of face `f` of `m`, given that of its tags and operation.
+fn Labels.with_colors(mut l: Labels, m: Mesh, f: u64, frame: Frame, label: u32) -> u32 {
+    if !m.has_colors(f) { return label }
+    l.tints.push(Tint.of(m, f, frame, label))
+    TINTED | (l.tints.len() - 1).to_u32()
 }
 
 /// The palettes that the result of a boolean of `a` and `b` uses.
@@ -102,18 +111,18 @@ struct Body {
 
 fn Body.of(a: Mesh, b: Mesh, frame: Frame) -> Body {
     let soup = Soup.new()
-    let labels = Labels { sets: [], items: [] }
+    let labels = Labels { sets: [], items: [], tints: [] }
     let sets = Vec.filled(a.tag_sets.len(), NONE)
-    for f in 0..a.faces.len() { soup.add_face(a, f, frame, a.faces[f].origin(labels.of_face(a, f, mut sets))) }
+    for f in 0..a.faces.len() { soup.add_face(a, f, frame, a.faces[f].origin(labels.of_face(a, f, mut sets, frame))) }
     let count = soup.tris.len()
     Body { solid: Operand.of(move soup.tris, move soup.from), count, seam: Seam.none(), labels: move labels, palette: Palette.of(a, b), surf_count: a.surfaces.len().to_u32() }
 }
 
 /// The label of a face of A. `sets` remembers the number of each tag set.
-fn Labels.of_face(mut l: Labels, a: Mesh, f: u64, mut sets: Vec<u32>) -> u32 {
+fn Labels.of_face(mut l: Labels, a: Mesh, f: u64, mut sets: Vec<u32>, frame: Frame) -> u32 {
     let t = a.faces[f].tags.to_u64()
     if sets[t] == NONE { sets[t] = l.set(a.tag_sets[t], "") }
-    l.label(sets[t], a.faces[f].op)
+    l.with_colors(a, f, frame, l.label(sets[t], a.faces[f].op))
 }
 
 /// What a boolean is asked to do besides its operands.
@@ -128,16 +137,17 @@ struct Job {
 fn Body.tool(mut body: Body, b: Mesh, job: Job, tag: str) -> Operand {
     let soup = Soup.new()
     let labels = Vec.filled(b.tag_sets.len(), NONE)
+    let as_is = Frame { center: ZERO, scale: 1.0, inv: 1.0, is_active: false }
     for f in 0..b.faces.len() {
         let t = b.faces[f].tags.to_u64()
         if labels[t] == NONE {
             let set = body.labels.set(b.tag_sets[t], tag)
             labels[t] = body.labels.label(set, job.id)
         }
-        let from = b.faces[f].origin(labels[t])
+        let from = b.faces[f].origin(body.labels.with_colors(b, f, as_is, labels[t]))
         if !body.palette.of_b.is_empty() { from.mat = body.palette.of_b.get_cloned(from.mat.to_u64()) ?? 0 }
         if from.surf != NO_SURFACE { from.surf += body.surf_count }
-        soup.add_face(b, f, Frame { center: ZERO, scale: 1.0, inv: 1.0, is_active: false }, from)
+        soup.add_face(b, f, as_is, from)
     }
     Operand.of(move soup.tris, move soup.from)
 }
@@ -208,6 +218,7 @@ fn Body.to_mesh(body: Body, s: Shell, a: Mesh, b: Mesh, frame: Frame) -> Mesh {
     m.materials = body.palette.materials.clone()
     m.surfaces = a.surfaces.clone()
     m.surfaces.append_copy(b.surfaces)
+    m.join_marks(b)
     m
 }
 
@@ -216,8 +227,15 @@ fn Mesh.add_shell_faces(mut m: Mesh, s: Shell, labels: Labels, to: [u32]) {
     for i in 0..s.tris.len() {
         for v in s.tris[i] { m.loops.push(if to.len() > 0 { to[v.to_u64()] } else { v }) }
         let o = s.from[i]
-        let label = labels.items[o.tag.to_u64()]
-        m.faces.push(Face { end: m.loops.len().to_u32(), tags: label.0, surf: o.surf, op: label.1, lineage: o.lineage, mat: o.mat, same_sense: o.same_sense })
+        let tag = o.tag
+        let skin = NO_SKIN
+        if tag & TINTED != 0 {
+            let tint = labels.tints[(tag & ~TINTED).to_u64()]
+            skin = m.add_skin(tint.skin(s.verts, s.tris[i]))
+            tag = tint.label
+        }
+        let label = labels.items[tag.to_u64()]
+        m.faces.push(Face { end: m.loops.len().to_u32(), tags: label.0, surf: o.surf, op: label.1, lineage: o.lineage, skin, mat: o.mat, same_sense: o.same_sense })
     }
 }
 
@@ -226,6 +244,8 @@ fn Mesh.take_settings(mut m: Mesh, a: Mesh) {
     m.weighted_normals = a.weighted_normals
     m.smooth_spans = a.smooth_spans.clone()
     m.pivot = a.pivot
+    m.tangents = a.tangents
+    m.decals = a.decals.clone()
 }
 
 /// Twice the volume over the area, times 2/3: the thickness of a plate, whichever way it is turned.

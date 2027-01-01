@@ -1,0 +1,6 @@
+a = box(1)
+b = cyl(1, 2)
+decal_anchor("x", (1, 0.5))
+decal_anchor("x", (1, 0.25), normal="front", part="a", mode="foil")
+decal_anchor("y", (1, 0.25, 0.1), at=(1, 2, 3), up=x, mode=" ")
+c = a | move(3, 0, 0)

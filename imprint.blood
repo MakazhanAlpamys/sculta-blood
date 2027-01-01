@@ -412,7 +412,8 @@ fn Mesh.imprinted(m: Mesh, what: [Drawing], pick: Option<FaceSel>, tag: str, op:
     for f in chosen { is_chosen[f.to_u64()] = true }
     let out = m.to_pieces()
     out.surfaces = m.surfaces.clone()
-    out.smooth_spans = m.smooth_spans.clone()
+    out.dress_like(m)
+    out.skins = m.skins.clone()
     out.placements = m.placements
     let cuts = EdgeCuts { at: Map.new() }
     let has_any = false
@@ -436,17 +437,44 @@ fn Mesh.split_neighbours(mut m: Mesh, cuts: EdgeCuts, op: u32) {
     let from: u64 = 0
     for f in 0..m.faces.len() {
         let end = m.faces[f].end.to_u64()
+        let start = loops.len()
+        // The new corners lie at these places between the old ones.
+        let spots = Vec.new<(u64, f32)>()
         for i in from..end {
             loops.push(m.loops[i])
+            spots.push((i - from, 0.0))
             if m.faces[f].op == op { continue }
             let own = cuts.at.lookup((m.loops[if i + 1 < end { i + 1 } else { from }], m.loops[i])) ?? []
             own.sort_by({ x, y => if x.0 > y.0 { Ordering.Less } else if x.0 < y.0 { Ordering.Greater } else { Ordering.Equal } })
-            for x in own { loops.push(x.1) }
+            for x in own {
+                loops.push(x.1)
+                spots.push((i - from, (1.0 - x.0).to_f32()))
+            }
         }
+        if loops.len() - start != end - from && m.skin_of(f) is .Some(s) { m.faces[f].skin = m.add_skin(s.at_spots(spots, end - from)) }
         m.faces[f].end = loops.len().to_u32()
         from = end
     }
     m.loops = loops
+}
+
+/// The lists of a skin at places between corner `spot.0` and the next one, for a face that had `count`
+/// corners.
+fn Skin.at_spots(s: Skin, spots: [(u64, f32)], count: u64) -> Skin {
+    let out = s.clone()
+    if s.uvs.len() == count {
+        out.uvs.clear()
+        for (i, t) in spots {
+            let a = s.uvs[i]
+            let b = s.uvs[(i + 1) % count]
+            out.uvs.push(if t == 0.0 { a } else { [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] })
+        }
+    }
+    if s.colors.len() == count {
+        out.colors.clear()
+        for (i, t) in spots { out.colors.push(if t == 0.0 { s.colors[i] } else { color_between(s.colors[i], s.colors[(i + 1) % count], t) }) }
+    }
+    out
 }
 
 /// `imprint`: lines given as points, as lists of points, or as a mesh seen from above.

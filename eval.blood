@@ -491,7 +491,7 @@ fn Eval.pipe(mut e: Eval, compares: bool) -> Val needs { Libm, std.sys.Fs } fail
     v
 }
 
-fn keeps_verdict(op: str) -> bool { op is "move" | "translate" | "align_z0" | "rot" | "rotate" | "scale" | "mat" | "material" | "color" | "smooth" | "flat" | "pivot" | "group" }
+fn keeps_verdict(op: str) -> bool { op is "move" | "translate" | "align_z0" | "rot" | "rotate" | "scale" | "mat" | "material" | "color" | "smooth" | "flat" | "pivot" | "group" | "decal_anchor" | "anchor" }
 
 /// The text of a string or number that `+` joins to a string.
 fn joined_text(v: Val, ctx: str) -> str fails { Fault } {

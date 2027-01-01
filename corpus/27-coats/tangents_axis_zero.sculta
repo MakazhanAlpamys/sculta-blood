@@ -1,0 +1,1 @@
+a = box(2, 2, 2) | tangents("radial", axis=(0,0,0))

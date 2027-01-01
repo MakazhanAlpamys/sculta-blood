@@ -4,6 +4,7 @@ pub fn Mesh.translate(mut m: Mesh, d: V3) {
     if d == ZERO { return }
     for v in mut m.verts { v = v.add(d) }
     for s in mut m.surfaces { s.origin = s.origin.add(d) }
+    m.move_marks(d)
     m.doubt_far()
 }
 
@@ -19,6 +20,7 @@ pub fn Mesh.rotate_deg(mut m: Mesh, rx: f64, ry: f64, rz: f64) needs { Libm } {
     let r = Mat3.euler_deg(rx, ry, rz)
     for v in mut m.verts { v = r.apply(v) }
     for s in mut m.surfaces { s = s.rotated(r) }
+    m.turn_marks(r)
     m.doubt_far()
 }
 
@@ -36,6 +38,7 @@ pub fn Mesh.scale(mut m: Mesh, k: V3) needs { Libm } {
         if f.surf != NO_SURFACE && lost[f.surf.to_u64()] { f.surf = NO_SURFACE }
     }
     if k.x * k.y * k.z < 0.0 { m.reverse_corners() }
+    m.scale_marks(k)
     m.is_clear = m.is_clear && k.x > 0.0 && k.x == k.y && k.y == k.z
 }
 
@@ -50,6 +53,7 @@ fn Mesh.reverse_corners(mut m: Mesh) {
         }
         from = to
     }
+    m.reverse_skins()
 }
 
 /// Turn the mesh inside out.
@@ -255,6 +259,8 @@ pub fn Mesh.append(mut m: Mesh, other: Mesh) {
     }
     let sets = Vec.with_capacity<u32>(other.tag_sets.len())
     for s in other.tag_sets { sets.push(m.tag_set(s)) }
+    let skin_base = m.skins.len().to_u32()
+    for s in other.skins { m.skins.push(s.clone()) }
     let loop_base = m.loops.len().to_u32()
     for v in other.loops { m.loops.push(v + base) }
     for f in other.faces {
@@ -263,12 +269,14 @@ pub fn Mesh.append(mut m: Mesh, other: Mesh) {
             end: f.end + loop_base
             tags: sets[f.tags.to_u64()]
             surf: if f.surf == NO_SURFACE { NO_SURFACE } else { f.surf + surf_base }
+            skin: if f.skin == NO_SKIN { NO_SKIN } else { f.skin + skin_base }
             lineage: m.next_lineage
             mat: if mats.is_empty() { f.mat } else if mat < mats.len() { mats[mat] } else { mats[0] }
             ..f
         })
         m.next_lineage += 1
     }
+    m.join_marks(other)
 }
 
 /// Tag counts, sorted by tag.

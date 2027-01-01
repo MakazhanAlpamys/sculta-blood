@@ -1,0 +1,142 @@
+namespace sculta
+
+/// In a label: the rest is the number of a `Tint` and not of a pair of tags and operation.
+const TINTED: u32 = 1 << 31
+
+/// A triangle with the colours of its corners.
+struct ColorTri {
+    v: [V3; 3]
+    colors: [[f32; 4]; 3]
+}
+
+/// A coloured face that a boolean takes apart. The corners of its pieces get the colours that the face
+/// has where they lie, once the result is clean.
+struct Tint {
+    /// The label that the face would have without colours.
+    label: u32
+    tris: Vec<ColorTri>
+}
+
+fn Tint.of(m: Mesh, f: u64, frame: Frame, label: u32) -> Tint {
+    let c = m.corners(f)
+    let out = Tint { label, tris: [] }
+    let .Some(s) = m.skin_of(f) else { return out }
+    for t in m.corner_tris(f) {
+        let ids = [t.a.to_u64(), t.b.to_u64(), t.c.to_u64()]
+        out.tris.push(ColorTri { v: [frame.to_work(m.at(c[ids[0]])), frame.to_work(m.at(c[ids[1]])), frame.to_work(m.at(c[ids[2]]))], colors: [s.colors[ids[0]], s.colors[ids[1]], s.colors[ids[2]]] })
+    }
+    out
+}
+
+/// The colour at `p`: that of the closest point of the face.
+fn Tint.at(t: Tint, p: V3) -> [f32; 4] {
+    let best: [f32; 4] = [1.0, 1.0, 1.0, 1.0]
+    let least: Option<f64> = .None
+    for x in t.tris {
+        let .Some((sq, w)) = shares_at(p, x.v) else { continue }
+        if least is .Some(y) && !(sq < y) { continue }
+        least = .Some(sq)
+        best = blended_color(w, x.colors)
+    }
+    best
+}
+
+/// The colours of the corners of a face as a skin.
+fn Tint.skin(t: Tint, verts: [V3], corners: [u32]) -> Skin {
+    let colors = Vec.with_capacity<[f32; 4]>(corners.len())
+    for v in corners { colors.push(t.at(verts[v.to_u64()])) }
+    Skin { uvs: [], colors: move colors }
+}
+
+/// How far `p` is from a triangle, squared, and the shares of the corners in the closest point. `None`
+/// for a triangle without area.
+fn shares_at(p: V3, t: [V3; 3]) -> Option<(f64, [f64; 3])> {
+    let q = closest_on(p, t[0], t[1], t[2])
+    let a = t[1].sub(t[0])
+    let b = t[2].sub(t[0])
+    let d = q.sub(t[0])
+    let aa = a.dot(a)
+    let ab = a.dot(b)
+    let bb = b.dot(b)
+    let den = aa * bb - ab * ab
+    if !den.is_finite() || den.abs() <= 1e-300 { return .None }
+    let da = d.dot(a)
+    let db = d.dot(b)
+    let u = ((bb * da - ab * db) / den).max(0.0).min(1.0)
+    let v = ((aa * db - ab * da) / den).max(0.0).min(1.0 - u)
+    .Some((q.sub(p).len_sq(), [1.0 - u - v, u, v]))
+}
+
+fn blended_color(w: [f64; 3], c: [[f32; 4]; 3]) -> [f32; 4] {
+    let out: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    for k in 0..4 { out[k] = (w[0] * c[0][k].to_f64() + w[1] * c[1][k].to_f64() + w[2] * c[2][k].to_f64()).to_f32() }
+    out
+}
+
+/// Copy the skins of `from` without their picture points. Returns the new number of each.
+fn Mesh.take_colors(mut m: Mesh, from: Mesh) -> Vec<u32> {
+    let to = Vec.with_capacity<u32>(from.skins.len())
+    for s in from.skins { to.push(m.add_skin(Skin { uvs: [], colors: s.colors.clone() })) }
+    to
+}
+
+fn new_skin(to: [u32], old: u32) -> u32 { if old == NO_SKIN { NO_SKIN } else { to[old.to_u64()] } }
+
+/// Give the faces the colours of the surface of `from`, for an operation that makes all faces anew.
+/// Each corner looks from a point just inside its face, so that a corner on the border of two colours
+/// takes the one on its side. A face next to one without colours gets none.
+fn Mesh.color_like(mut m: Mesh, from: Mesh) {
+    let has_any = false
+    for f in 0..from.faces.len() {
+        if from.has_colors(f) { has_any = true }
+    }
+    if !has_any { return }
+    let panels = Vec.with_capacity<Panel>(from.faces.len() * 2)
+    let colors = Vec.with_capacity<Option<[[f32; 4]; 3]>>(from.faces.len() * 2)
+    for f in 0..from.faces.len() {
+        let c = from.corners(f)
+        let has_own = from.has_colors(f)
+        for t in from.corner_tris(f) {
+            let ids = [t.a.to_u64(), t.b.to_u64(), t.c.to_u64()]
+            let v = [from.at(c[ids[0]]), from.at(c[ids[1]]), from.at(c[ids[2]])]
+            panels.push(Panel { v, box: Bounds.of(v) })
+            colors.push(if has_own && from.skin_of(f) is .Some(s) { .Some([s.colors[ids[0]], s.colors[ids[1]], s.colors[ids[2]]]) } else { .None })
+        }
+    }
+    let tree = tree_of(panels)
+    for f in 0..m.faces.len() {
+        let around = m.corners(f).to_vec()
+        let middle = ZERO
+        for v in around { middle = middle.add(m.at(v)) }
+        middle = middle.mul(1.0 / std.num.max(around.len(), 1).to_f64())
+        let found = Vec.with_capacity<[f32; 4]>(around.len())
+        for v in around {
+            let p = m.at(v)
+            let .Some(i) = nearest_panel(tree, panels, p.add(middle.sub(p).mul(0.01))) else { break }
+            let .Some((_, w)) = shares_at(p, panels[i].v) else { break }
+            let .Some(c) = colors[i] else { break }
+            found.push(blended_color(w, c))
+        }
+        if found.len() == around.len() { m.set_colors(f, move found) } else { m.set_colors(f, []) }
+    }
+}
+
+fn nearest_panel(tree: Bvh, panels: [Panel], p: V3) -> Option<u64> {
+    let spot = Bounds { min: p, max: p }
+    let best: Option<u64> = .None
+    let least = INF
+    let walk = Search.new(tree, Query.box(spot), spot.gap_sq(tree.root), false)
+    while walk.next(tree, least) is .Some(leaf) {
+        for i in leaf.0..leaf.1 {
+            let id = tree.order[i].to_u64()
+            let t = panels[id]
+            if spot.gap_sq(t.box) >= least { continue }
+            let sq = closest_on(p, t.v[0], t.v[1], t.v[2]).sub(p).len_sq()
+            if sq < least {
+                least = sq
+                best = .Some(id)
+            }
+        }
+    }
+    best
+}

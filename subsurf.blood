@@ -120,7 +120,7 @@ fn Mesh.subdivide_once(m: Mesh, crease: Option<Crease>, op: u32) -> Mesh {
             out.loops.push(next)
             out.loops.push((nv + f).to_u32())
             out.loops.push(prev)
-            out.faces.push(Face { end: out.loops.len().to_u32(), surf: NO_SURFACE, op, same_sense: true, ..face })
+            out.faces.push(Face { end: out.loops.len().to_u32(), surf: NO_SURFACE, op, skin: NO_SKIN, same_sense: true, ..face })
         }
         from = end
     }

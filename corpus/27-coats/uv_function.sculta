@@ -1,0 +1,5 @@
+def wrap(p, n) = (atan2(p[1], p[0]) / 6.2832, p[2])
+a = cyl(1, 2) | uv(fn=wrap)
+b = cyl(1, 2) | uv(fn="wrap") | move(3, 0, 0)
+c = box(1) | uv(fn=(p, n) -> (p[0] + n[2], p[1]), faces="top") | move(6, 0, 0)
+d = unwrap(box(1), fn=(p) -> [p[0], 0.5]) | move(9, 0, 0)

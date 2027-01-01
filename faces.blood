@@ -225,6 +225,8 @@ pub fn Mesh.inset_faces(m: Mesh, chosen: [u32], amount: f64, depth: f64, op: u32
     out.placements = 1
     out.intents = 0
     out.smooth_spans.clear()
+    out.tangents = .None
+    out.decals.clear()
     out.is_clear = false
     for group in m.flat_groups(chosen) {
         if group.len() == 1 { out.inset_face(m, group[0].to_u64(), amount, depth, op)? } else { out.inset_group(m, group, amount, depth, op)? }
@@ -305,7 +307,7 @@ fn Mesh.inset_face(mut out: Mesh, m: Mesh, f: u64, amount: f64, depth: f64, op: 
         out.faces[out.faces.len() - 1].mat = face.mat
     }
     for i in 0..n { out.loops.push(first + i.to_u32()) }
-    out.faces.push(Face { end: out.loops.len().to_u32(), tags: out.plus_tag(face.tags, "inner"), surf: NO_SURFACE, op, same_sense: true, ..face })
+    out.faces.push(Face { end: out.loops.len().to_u32(), tags: out.plus_tag(face.tags, "inner"), surf: NO_SURFACE, op, skin: NO_SKIN, same_sense: true, ..face })
 }
 
 /// A boundary loop of a flat group and the loop inside its border.
@@ -397,7 +399,7 @@ fn Mesh.inset_group(mut out: Mesh, m: Mesh, group: [u32], amount: f64, depth: f6
         let b = outers[o]
         if holes_of[o].is_empty() && turns_left(b.inner) {
             for i in 0..b.inner.len() { out.loops.push(b.first + i.to_u32()) }
-            out.faces.push(Face { end: out.loops.len().to_u32(), tags, surf: NO_SURFACE, op, same_sense: true, ..face })
+            out.faces.push(Face { end: out.loops.len().to_u32(), tags, surf: NO_SURFACE, op, skin: NO_SKIN, same_sense: true, ..face })
             continue
         }
         let first: Vec<u32> = [b.first]
@@ -412,7 +414,7 @@ fn Mesh.inset_group(mut out: Mesh, m: Mesh, group: [u32], amount: f64, depth: f6
             out.loops.push(t.a)
             out.loops.push(t.b)
             out.loops.push(t.c)
-            out.faces.push(Face { end: out.loops.len().to_u32(), tags, surf: NO_SURFACE, op, same_sense: true, ..face })
+            out.faces.push(Face { end: out.loops.len().to_u32(), tags, surf: NO_SURFACE, op, skin: NO_SKIN, same_sense: true, ..face })
         }
     }
 }

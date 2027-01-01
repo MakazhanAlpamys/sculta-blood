@@ -22,6 +22,8 @@ pub struct Face {
     pub op: u32
     /// Pieces of one original face share a lineage.
     pub lineage: u64
+    /// Index into `Mesh.skins`, or `NO_SKIN`.
+    pub skin: u32 = NO_SKIN
     pub mat: u16
     /// Whether the outward normal of the solid agrees with that of the surface.
     pub same_sense: bool
@@ -66,11 +68,14 @@ pub struct Mesh {
     pub tag_sets: Vec<Vec<str>>
     pub surfaces: Vec<Surface>
     pub materials: Vec<Material>
+    skins: Vec<Skin>
     pub next_lineage: u64
     pub smooth_angle: Option<f64>
     pub weighted_normals: bool
     pub smooth_spans: Vec<SmoothSpan>
     pub pivot: Option<Pivot>
+    tangents: Option<TangentMode>
+    decals: Vec<Decal>
     /// Copies that were placed apart on purpose; lint reads it.
     pub placements: u64
     /// What the script says is meant to be so: `SEATED`, `REVEAL`, `DISPLAY` and `SHEET`.
@@ -90,11 +95,14 @@ pub fn Mesh.new() -> Mesh {
         tag_sets: []
         surfaces: []
         materials: []
+        skins: []
         next_lineage: 1
         smooth_angle: .Some(35.0)
         weighted_normals: true
         smooth_spans: []
         pivot: .None
+        tangents: .None
+        decals: []
         placements: 1
         intents: 0
         is_clear: false
@@ -102,13 +110,15 @@ pub fn Mesh.new() -> Mesh {
     }
 }
 
-/// Take over the materials, the shading and the pivot of `other`.
+/// Take over the materials, the shading, the decals and the pivot of `other`.
 fn Mesh.dress_like(mut m: Mesh, other: Mesh) {
     m.materials = other.materials.clone()
     m.smooth_angle = other.smooth_angle
     m.weighted_normals = other.weighted_normals
     m.smooth_spans = other.smooth_spans.clone()
     m.pivot = other.pivot
+    m.tangents = other.tangents
+    m.decals = other.decals.clone()
 }
 
 pub fn Mesh.add_vert(mut m: Mesh, p: V3) -> u32 {

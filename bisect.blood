@@ -37,7 +37,7 @@ fn Clip.meet(mut c: Clip, m: Mesh, u: u32, v: u32) -> u32 {
 fn Clip.add(mut c: Clip, a: u32, b: u32, d: u32, face: Face) {
     if a == b || b == d || d == a { return }
     for v in [a, b, d] { c.mesh.loops.push(v) }
-    c.mesh.faces.push(Face { end: c.mesh.loops.len().to_u32(), ..face })
+    c.mesh.faces.push(Face { end: c.mesh.loops.len().to_u32(), skin: NO_SKIN, ..face })
     c.mesh.next_lineage += 1
 }
 

@@ -72,9 +72,7 @@ How the code is laid out:
 - Queries: `queries` dispatches; `instances`, `section`, `gap` + `search` (clearance), `features` + `facts`, `chords`.
 
 Known differences:
-- Not there, and refused with a message: `bevel(shape=)` on edges other than rims and uprights, `gear(internal=true)`,
-  `text3d(font=)`, `clearance(analytic=true)`. None is in the core `spec`.
-- Vertex colours do not pass through booleans (colours come with `vcolor`, phase 6).
+- Not there, and refused with a message: `bevel(shape=)` on edges other than rims and uprights.
 - Above 100 000 triangles in one box tree the Rust library may pick medians in another way after 16 unlucky rounds.
   Not seen so far.
 
@@ -120,8 +118,7 @@ How the code is laid out:
 Known differences:
 - When a file cannot be read or written the reason has the words of Blood ("No such file or directory"), not of Windows.
 - `.gltf`, `.3mf`, `.step` and the other formats are refused with "not implemented in sculta-blood yet" (phase 6).
-- Texture coordinates, textures, vertex colours, cameras, lights and decals are not in the files, since the operations
-  that make them belong to phase 6.
+- Textures are not in the files, since the operations that make them belong to phase 6.
 
 Speed (`python scripts/bench.py --files FILE...`, best of 7, extra time for the export with writing the file):
 
@@ -241,11 +238,19 @@ Done, with corpus folder and kind of `fuzz.py`:
 - Shafts in holes as true cylinders (`12-queries/exact_*`, `fits`): `fit` (`clearance(analytic=true)`).
 - Letters from a TrueType file (`24-files/font_*`): `typeface` (`text3d(font=)`). Checked with 1000 texts in the fonts of
   Windows, 400 of them in damaged files. `corpus/24-files/tiny.ttf` is our own, made by `scripts/tiny_font.py`.
+- Picture points, vertex colours, tangents and decals (`27-coats`, `coats`): `skin` (what a face carries at its corners, and
+  the marks of a mesh), `coat` (`uv(fn=)`, `box_uv`, `vcolor`, `bake_color`, `tangents`, `decal_anchor`, and how a script's
+  function is called), `tint` (colours through booleans and `decimate`), `tangent` (what the GLB needs). 5000 random scripts
+  with `--files --text` and 300 with `--pictures`, none differs.
 
 Known differences of phase 6:
 - The sign of a zero in the bounding box of `--json`, where some vertices have 0 and others -0 (8 of 6000 mirrored parts that
   were made for this case). Which of them wins depends on how upstream's compiler unrolled the loop; `Bounds.of` follows the
-  usual one of its copies.
+  usual one of its copies. For the positions in a GLB the rule is known exactly (`Pack.bounds`: eight lanes, then the rest).
+- `uv` and `unwrap` without `fn=`, and textures in `mat`, are refused with "not implemented in sculta-blood yet".
+- Repair hints ("fix line 3: ...") have a limit of 400 ms of real time, in upstream too. On a busy computer either program can
+  give fewer of them: the reference did so in 1 of 200 runs of `17-messages/budget_three_lines_exact`, 12 at a time. When only
+  `17-messages/budget_*` differ, run that folder alone.
 
 `unstable` is the quicksort of the Rust library (ipnsort). Upstream sorts candidates with equal keys by it, so the order it
 leaves them in shows in answers: the closest points of `clearance` and the number of creases that `subsurf` reports.

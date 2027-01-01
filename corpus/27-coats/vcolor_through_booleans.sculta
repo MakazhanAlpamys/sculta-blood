@@ -1,0 +1,4 @@
+ball = sphere(0.7, segs=16) | vcolor(low=(1, 0, 0), high=(0, 0, 1))
+a = box(1) | vcolor((0, 1, 0)) | cut(ball)
+b = box(1) | add(ball) | cut(cyl(0.2, 3)) | move(3, 0, 0)
+c = box(1) | vcolor(low=(1, 1, 0), high=(0, 1, 1), axis="x") | cut(box(0.5, 0.5, 2)) | cut(box(5, 5, 1) | move(0, 0, 0.8)) | move(6, 0, 0)

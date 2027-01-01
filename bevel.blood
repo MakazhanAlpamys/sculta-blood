@@ -535,7 +535,7 @@ fn Chamfer.add_old_faces(mut c: Chamfer, m: Mesh) {
                 for v in c.rail(s[0], s[1]).chain { c.out.push_corner(from, v) }
             }
         }
-        if c.out.close_corners(from) { c.out.faces.push(Face { end: c.out.loops.len().to_u32(), ..m.faces[f] }) }
+        if c.out.close_corners(from) { c.out.faces.push(Face { end: c.out.loops.len().to_u32(), skin: NO_SKIN, ..m.faces[f] }) }
     }
 }
 

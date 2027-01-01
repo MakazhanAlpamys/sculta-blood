@@ -1,0 +1,47 @@
+namespace sculta
+
+/// The mesh of part `a` after a script; an empty mesh if the script fails.
+fn mesh_after(src: str) -> Mesh needs { Libm, std.sys.Fs } {
+    let e = Eval.new()
+    e.run(src) catch { Fault { .. } => return Mesh.new() }
+    e.scene.meshes.at(e.scene.find("a") ?? 0).to_owned()
+}
+
+/// The number of faces with a colour at every corner.
+fn painted(m: Mesh) -> u64 {
+    let n: u64 = 0
+    for f in 0..m.faces.len() { if m.has_colors(f) { n += 1 } }
+    n
+}
+
+test "colours stay with their faces" {
+    provide { Libm, std.sys.MemFs } {
+        let dye = "vcolor(low=(1, 0, 0), high=(0, 0, 1))"
+        assert painted(mesh_after("a = box(1) | $dye")) == 6
+        let cut = mesh_after("a = box(2) | $dye | cut(box(1, 1, 3))")
+        assert cut.faces.len() > 0
+        assert cut.has_any_color()
+        assert painted(mesh_after("a = box(2) | cut(box(1, 1, 3))")) == 0
+    }
+}
+
+test "an answer for every corner is kept as its picture point" {
+    provide { Libm, std.sys.MemFs } {
+        let m = mesh_after("a = box(2) | uv(fn=(p, n) -> (p[0], p[2]))")
+        assert m.faces.len() == 6
+        for f in 0..m.faces.len() {
+            assert m.has_uvs(f)
+        }
+    }
+}
+
+test "turning over the faces turns over their picture points" {
+    provide { Libm, std.sys.MemFs } {
+        let m = mesh_after("a = box(2) | uv(fn=(p, n) -> (p[0], p[2]))")
+        let before = m.skins[m.faces[0].skin.to_u64()].uvs.clone()
+        m.reverse_skins()
+        let after = m.skins[m.faces[0].skin.to_u64()].uvs.clone()
+        assert before.len() == 4 && after.len() == 4
+        for i in 0..4 { assert before[i][0] == after[3 - i][0] && before[i][1] == after[3 - i][1] }
+    }
+}

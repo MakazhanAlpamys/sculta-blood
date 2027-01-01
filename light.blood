@@ -82,6 +82,8 @@ struct Finish {
     shadowing: f32
 }
 
+fn Finish.is_like(a: Finish, b: Finish) -> bool { a.diffuse == b.diffuse && a.front == b.front }
+
 fn unlit(c: f32) -> f32 needs { Libm } { to_linear(c.clamp(0.0, 1.0)) }
 
 fn Finish.of(color: [f32; 3], glow: [f32; 3], metallic: f32, roughness: f32) -> Finish needs { Libm } {

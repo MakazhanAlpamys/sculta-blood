@@ -153,9 +153,35 @@ fn Mesh.is_twin(a: Mesh, b: Mesh) -> bool {
     if a.verts.len() != b.verts.len() || a.faces.len() != b.faces.len() || a.loops.len() != b.loops.len() { return false }
     if a.smooth_angle != b.smooth_angle || a.weighted_normals != b.weighted_normals || a.materials != b.materials { return false }
     for f in 0..a.faces.len() {
-        if a.faces[f].end != b.faces[f].end || a.faces[f].mat != b.faces[f].mat { return false }
+        if a.faces[f].end != b.faces[f].end || a.faces[f].mat != b.faces[f].mat || !a.has_skin_of(b, f) { return false }
     }
-    a.loops == b.loops
+    a.loops == b.loops && has_same_tangents(a.tangents, b.tangents)
+}
+
+/// Whether face `f` of both meshes has the same picture points and colours, to four decimals.
+fn Mesh.has_skin_of(a: Mesh, b: Mesh, f: u64) -> bool {
+    if a.faces[f].skin == NO_SKIN && b.faces[f].skin == NO_SKIN { return true }
+    let none = Skin { uvs: [], colors: [] }
+    let s = if a.skin_of(f) is .Some(x) { x.to_owned() } else { none.clone() }
+    let t = if b.skin_of(f) is .Some(x) { x.to_owned() } else { none.clone() }
+    if s.uvs.len() != t.uvs.len() || s.colors.len() != t.colors.len() { return false }
+    for i in 0..s.uvs.len() {
+        for k in 0..2 { if grid_of(s.uvs[i][k]) != grid_of(t.uvs[i][k]) { return false } }
+    }
+    for i in 0..s.colors.len() {
+        for k in 0..4 { if grid_of(s.colors[i][k]) != grid_of(t.colors[i][k]) { return false } }
+    }
+    true
+}
+
+fn grid_of(x: f32) -> f32 { (x * 1e4).round() + 0.0 }
+
+fn has_same_tangents(a: Option<TangentMode>, b: Option<TangentMode>) -> bool {
+    match (a, b) {
+        (.None, .None) | (.Some(.Picture), .Some(.Picture)) => true
+        (.Some(.Around(p, u)), .Some(.Around(q, v))) => spot_of(p) == spot_of(q) && spot_of(u) == spot_of(v)
+        _ => false
+    }
 }
 
 /// How to place `a` so that it looks like `b`, a mesh with the same faces.

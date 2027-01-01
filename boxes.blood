@@ -47,8 +47,17 @@ fn Mesh.with_other_diagonals(m: Mesh) -> Option<Mesh> {
     let out = m.clone()
     for f in 0..6 {
         for i in 0..4 { out.loops[4 * f + i] = m.loops[4 * f + (i + 1) % 4] }
+        if m.skin_of(f) is .Some(s) { out.faces[f].skin = out.add_skin(s.turned()) }
     }
     .Some(move out)
+}
+
+/// The skin of a face that starts one corner later.
+fn Skin.turned(s: Skin) -> Skin {
+    let out = Skin { uvs: [], colors: [] }
+    for i in 0..s.uvs.len() { out.uvs.push(s.uvs[(i + 1) % s.uvs.len()]) }
+    for i in 0..s.colors.len() { out.colors.push(s.colors[(i + 1) % s.colors.len()]) }
+    out
 }
 
 /// The number of a vertex at `p`, which is added if there is none.
@@ -130,12 +139,14 @@ fn combine_boxes(a: Mesh, b: Mesh, ba: Bounds, bb: Bounds, op: BoolOp, tag: str,
                     for n in 0..4 { out.loops.push(c[if below { n } else { 3 - n }]) }
                     let face = both.faces[source]
                     out.faces.push(Face { end: out.loops.len().to_u32(), ..face })
+                    out.recolor_last(both, source)
                 }
             }
         }
     }
     for f in uncut { out.add_whole_side(both, f) }
     out.part()
+    out.tidy_skins()
     .Some(move out)
 }
 
@@ -184,6 +195,15 @@ fn Mesh.add_whole_side(mut m: Mesh, from: Mesh, f: u64) {
     }
     let face = from.faces[f]
     m.faces.push(Face { end: m.loops.len().to_u32(), ..face })
+    if m.corners(m.faces.len() - 1).len() != 4 { m.recolor_last(from, f) }
+}
+
+/// Colour the last face, which is a piece of face `f` of `from`.
+fn Mesh.recolor_last(mut m: Mesh, from: Mesh, f: u64) {
+    let last = m.faces.len() - 1
+    if m.faces[last].skin == NO_SKIN { return }
+    let as_is = Frame { center: ZERO, scale: 1.0, inv: 1.0, is_active: false }
+    m.faces[last].skin = if from.has_colors(f) { m.add_skin(Tint.of(from, f, as_is, 0).skin(m.verts, m.corners(last))) } else { NO_SKIN }
 }
 
 fn is_within(x: f64, a: f64, b: f64) -> bool { x >= a.min(b) && x <= a.max(b) }
@@ -212,7 +232,7 @@ fn Mesh.part(mut m: Mesh) -> bool needs { Libm } {
 /// The cut or intersection with a box of which only one face reaches into `a`, as a cut along that
 /// plane. `None` in all other cases.
 fn cut_by_one_side(a: Mesh, b: Mesh, ba: Bounds, bb: Bounds, op: BoolOp, tag: str, id: u32) -> Option<Mesh> needs { Libm } {
-    if op == .Union || a.faces.is_empty() { return .None }
+    if op == .Union || a.faces.is_empty() || a.has_any_color() || b.has_any_color() { return .None }
     let .Some(sides) = b.box_sides(bb) else { return .None }
     let eps = 1e-6 * ba.size().length().max(1e-6)
     let found = false

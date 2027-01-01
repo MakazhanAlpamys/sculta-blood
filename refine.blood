@@ -171,7 +171,7 @@ fn Mesh.with_finer_wall(m: Mesh, w: Wall, n: u64) -> Option<Mesh> needs { Libm }
                 let high = chain(cuts, c[(first + 3) % 4], c[(first + 2) % 4], n)
                 for k in 0..n {
                     for v in [low[k], low[k + 1], high[k + 1], high[k]] { out.loops.push(v) }
-                    out.faces.push(Face { end: out.loops.len().to_u32(), ..face })
+                    out.faces.push(Face { end: out.loops.len().to_u32(), skin: NO_SKIN, ..face })
                 }
                 continue
             }
@@ -185,7 +185,7 @@ fn Mesh.with_finer_wall(m: Mesh, w: Wall, n: u64) -> Option<Mesh> needs { Libm }
                 out.loops.push(c[i])
             }
         }
-        out.faces.push(Face { end: out.loops.len().to_u32(), ..face })
+        out.faces.push(Face { end: out.loops.len().to_u32(), skin: NO_SKIN, ..face })
     }
     .Some(move out)
 }
